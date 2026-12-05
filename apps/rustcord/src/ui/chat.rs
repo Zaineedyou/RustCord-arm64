@@ -23,6 +23,10 @@ pub enum UiAction {
     /// "Wave to …" in a new DM: Wumpus's wave sticker, sent as Discord's greeting.
     Wave(Id),
     OpenContext { channel: Id, msg: Id, pos: Pos2 },
+    /// A long press on a message pinned its action bar (touch screens).
+    PinMessage { msg: Id },
+    /// Something else was pressed: the pinned action bar goes away.
+    UnpinMessage,
     Reveal(Id, usize),
     LoadOlder(Id),
     Retry(Id),
@@ -1160,7 +1164,16 @@ impl RustCord {
         match action {
             UiAction::OpenContext { channel, msg, pos } => {
                 super::claim_menu_media(&self.ctx);
+                self.pinned_msg = None;
                 self.context_menu = Some(ContextMenu { channel, msg, pos, opened_frame: self.ctx.cumulative_pass_nr() })
+            }
+            UiAction::PinMessage { msg } => {
+                self.pinned_msg = Some(msg);
+                self.ctx.request_repaint();
+            }
+            UiAction::UnpinMessage => {
+                self.pinned_msg = None;
+                self.ctx.request_repaint();
             }
             UiAction::Reveal(id, k) => {
                 self.revealed.insert((id, k));
@@ -1612,6 +1625,18 @@ impl RustCord {
         let Some(cm) = self.store.messages.get(&ch) else { return };
         // Last frame's toolbar position; the hovered row re-registers it below.
         let prev_toolbar = self.hover_toolbar.take();
+        // A pinned action bar (long press on a touch screen) stays after the
+        // finger lifts and goes away when something else is pressed, like
+        // Discord's phone app.
+        if self.pinned_msg.is_some() {
+            let pressed = ui.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None });
+            // Only the bar itself stays: pressing the message or anything else
+            // takes it away.
+            let keep = pressed.is_some_and(|p| prev_toolbar.is_some_and(|(_, bar)| bar.contains(p)));
+            if pressed.is_some() && !keep {
+                actions.push(UiAction::UnpinMessage);
+            }
+        }
         // Heights of message rows from earlier frames, so rows far outside
         // the view are skipped (just their space reserved) instead of being
         // laid out and re-parsed every frame.
@@ -2097,6 +2122,7 @@ impl RustCord {
             };
             if r.on_hover_text(tip).clicked() {
                 actions.push(action);
+                actions.push(UiAction::UnpinMessage);
             }
         }
     }
@@ -2745,6 +2771,17 @@ impl RustCord {
 
         // Hover background, deleted overlay, hover time and toolbar.
         let rect = Rect::from_min_max(pos2(left, top), pos2(ui.max_rect().right(), ui.cursor().top()));
+        // A finger is a pointer that never hovers: while it is down egui sets
+        // `hover_pos`, so the toolbar would follow the touch across the
+        // messages while scrolling. On a phone it only appears when a long
+        // press pins it (`pinned`, below), until a tap somewhere else unpins it.
+        let finger = super::finger_down(ui);
+        let touch = finger || super::phone_screen();
+        let pinned = self.pinned_msg == Some(m.id);
+        if touch && !pinned && ui.rect_contains_pointer(rect) && long_press_at(ui).is_some() {
+            actions.push(UiAction::PinMessage { msg: m.id });
+            ui.ctx().request_repaint();
+        }
         // The toolbar sticks out above its message, so while the pointer is on
         // last frame's toolbar, its message keeps the hover.
         let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -2753,7 +2790,11 @@ impl RustCord {
             _ => false,
         };
         let hovered = self.context_menu.is_none()
-            && if on_toolbar {
+            && if pinned {
+                true
+            } else if finger {
+                false
+            } else if on_toolbar {
                 prev_toolbar.is_some_and(|(id, _)| id == m.id)
             } else {
                 ui.rect_contains_pointer(rect)
@@ -4683,4 +4724,39 @@ impl RustCord {
             _ => {}
         }
     }
+}
+
+/// Where a finger has been held still long enough to mean a long press.
+/// egui's own long press is per widget, but a message is many widgets, and
+/// its action bar belongs to none of them.
+fn long_press_at(ui: &Ui) -> Option<Pos2> {
+    // The same limit egui uses for its clicks, so the release that follows
+    // isn't taken for a click on whatever is under the finger.
+    let longest = ui.ctx().options(|o| o.input_options.max_click_duration);
+    if !longest.is_finite() {
+        return None;
+    }
+    let mut wake_in = None;
+    let origin_at = ui.input(|i| {
+        let p = &i.pointer;
+        if !p.primary_down() || !i.any_touches() {
+            return None;
+        }
+        let origin = p.press_origin()?;
+        let start = p.press_start_time()?;
+        let moved = p.interact_pos().map_or(f32::INFINITY, |now| (now - origin).length());
+        if i.time - start < longest {
+            // Nothing else asks for a frame while the finger rests, so make
+            // sure one comes when the press is long enough.
+            if moved < 6.0 {
+                wake_in = Some((start + longest - i.time).max(0.0) + 0.01);
+            }
+            return None;
+        }
+        (moved < 6.0).then_some(origin)
+    });
+    if let Some(secs) = wake_in {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(secs));
+    }
+    origin_at
 }
