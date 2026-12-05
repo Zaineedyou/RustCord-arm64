@@ -1023,7 +1023,9 @@ impl RustCord {
 
     #[cfg(target_os = "linux")]
     fn bellatrix_pick_paths(bytes: &[u8]) -> Result<Vec<PathBuf>, String> {
-        serde_json::from_slice(bytes).map_err(|error| format!("The phone file picker returned an invalid selection: {error}"))
+        let paths: Vec<String> =
+            serde_json::from_slice(bytes).map_err(|error| format!("The phone file picker returned an invalid selection: {error}"))?;
+        Ok(paths.into_iter().map(PathBuf::from).collect())
     }
 
     // ---- audio ------------------------------------------------------------

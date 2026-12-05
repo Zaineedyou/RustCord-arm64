@@ -28,7 +28,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Test
-        run: cargo test --locked -p rustcord
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked -p rustcord 2>&1 | tee /tmp/rustcord-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E '^test .* FAILED|^error:|^failures:|panicked at|^test result:' /tmp/rustcord-test.log | tail -20 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit "$status"
 
       - name: Build
         env:
