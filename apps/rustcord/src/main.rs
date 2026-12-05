@@ -66,6 +66,11 @@ fn app_icon() -> egui::IconData {
 
 fn main() -> eframe::Result<()> {
     #[cfg(target_os = "linux")]
+    if std::env::args().any(|arg| arg == "--rustcord-login-helper") {
+        login_view::run_linux_helper();
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
     linux::prefer_x11();
     // The uninstaller's "delete my saved login": end every saved session at
     // Discord and forget it, with no window.
