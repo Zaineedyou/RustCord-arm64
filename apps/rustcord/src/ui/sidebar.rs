@@ -471,18 +471,19 @@ impl RustCord {
         // Icons that carry a mention badge (for Discord's red "NEW" pill when
         // one is scrolled out of view).
         let mut mention_rects: Vec<Rect> = Vec::new();
-        // Touch drags scroll; mouse drags still move servers and folders.
-        let touch_drag = ui.input(|input| {
-            input.events.iter().any(|event| {
-                matches!(
-                    event,
-                    egui::Event::Touch {
-                        phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
-                        ..
-                    }
-                )
-            })
-        });
+        // Phone-mode and touch drags scroll; desktop mouse drags still reorder.
+        let touch_drag = std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some()
+            || ui.input(|input| {
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Touch {
+                            phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
+                            ..
+                        }
+                    )
+                })
+            });
         let scroll = ScrollArea::vertical()
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .auto_shrink([false, false])
