@@ -64,6 +64,25 @@ fn app_icon() -> egui::IconData {
     }
 }
 
+/// Whether a real GPU is reachable through Vulkan. Bellatrix gives OpenGL
+/// only the CPU rasterizer (llvmpipe, a whole core per full-window repaint),
+/// but the phone's GPU (Turnip) is available through Vulkan, so the window is
+/// drawn with wgpu there instead.
+fn vulkan_gpu_present() -> bool {
+    let instance = eframe::wgpu::Instance::new(eframe::wgpu::InstanceDescriptor {
+        backends: eframe::wgpu::Backends::VULKAN,
+        ..Default::default()
+    });
+    instance.enumerate_adapters(eframe::wgpu::Backends::VULKAN).iter().any(|adapter| {
+        matches!(
+            adapter.get_info().device_type,
+            eframe::wgpu::DeviceType::IntegratedGpu
+                | eframe::wgpu::DeviceType::DiscreteGpu
+                | eframe::wgpu::DeviceType::VirtualGpu
+        )
+    })
+}
+
 fn main() -> eframe::Result<()> {
     #[cfg(target_os = "linux")]
     if std::env::args().any(|arg| arg == "--rustcord-login-helper") {
@@ -106,7 +125,28 @@ fn main() -> eframe::Result<()> {
     let viewport = viewport.with_decorations(false);
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    // Bellatrix's OpenGL is the CPU rasterizer, so a full-window repaint
+    // costs a core there; its GPU is reachable through Vulkan, so draw with
+    // wgpu when there is one. `RUSTCORD_RENDERER=glow|wgpu` overrides it.
+    let forced = std::env::var("RUSTCORD_RENDERER").ok();
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if phone_mode {
+        // Never fall back to Vulkan's software rasterizer (lavapipe): it is
+        // slower than OpenGL's llvmpipe.
+        wgpu_options.supported_backends = eframe::wgpu::Backends::VULKAN;
+    }
+    let use_wgpu = match forced.as_deref() {
+        Some("glow") => false,
+        Some("wgpu") => true,
+        _ => phone_mode && vulkan_gpu_present(),
+    };
+    let renderer = if use_wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
+    log::info!(
+        "renderer: {} ({})",
+        if use_wgpu { "wgpu" } else { "OpenGL" },
+        if use_wgpu { "Vulkan, the phone's GPU" } else { "the CPU rasterizer under Bellatrix" }
+    );
+    let options = eframe::NativeOptions { viewport, renderer, wgpu_options, ..Default::default() };
 
     let result = eframe::run_native(
         "RustCord",
@@ -117,6 +157,7 @@ fn main() -> eframe::Result<()> {
             if phone_mode {
                 cc.egui_ctx.set_zoom_factor(0.85);
             }
+            crate::ui::set_glow_renderer(cc.wgpu_render_state.is_none());
             Ok(Box::new(app::RustCord::new(cc, demo, backend, launch)))
         }),
     );

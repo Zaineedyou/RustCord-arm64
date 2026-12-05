@@ -18,6 +18,12 @@ static WAYLAND_DISPLAY_FOR_LOGIN: OnceLock<Option<OsString>> = OnceLock::new();
 /// environment isn't safe once one does): desktop sessions with both display
 /// protocols keep X11 for embedded child WebViews; phone sessions use Wayland.
 pub fn prefer_x11() {
+    // Bellatrix has no DRM node for hardware WSI, so Vulkan's Wayland
+    // swapchain must copy the picture itself (Mesa's "sw" WSI). The launcher
+    // sets it, but a session started another way gets it here too.
+    if std::env::var_os("RUSTCORD_PHONE_MODE").is_some() && std::env::var_os("MESA_VK_WSI_DEBUG").is_none() {
+        std::env::set_var("MESA_VK_WSI_DEBUG", "sw");
+    }
     let wayland_display = std::env::var_os("WAYLAND_DISPLAY");
     let _ = WAYLAND_DISPLAY_FOR_LOGIN.set(wayland_display.clone());
     // WebKitGTK's DMA-BUF renderer fails inside an X11 window on some setups

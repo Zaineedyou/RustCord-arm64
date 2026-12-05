@@ -1185,6 +1185,16 @@ pub fn fill_squircle(painter: &egui::Painter, r: Rect, color: Color32) {
     painter.add(egui::Shape::convex_polygon(squircle(r), color, Stroke::NONE));
 }
 
+/// Whether text goes through the glow shader's colour (ClearType)
+/// antialiasing. The wgpu renderer always draws glyphs in grayscale, so
+/// `gray_text` must not add paint callbacks there: egui-wgpu doesn't know
+/// them and would warn on every frame.
+static GLOW_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_glow_renderer(glow: bool) {
+    GLOW_TEXT.store(glow, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Text painted in `ui`'s layer after `gray_text(ui, true)` and before
 /// `gray_text(ui, false)` is antialiased in grayscale instead of per LCD
 /// subpixel (ClearType). Discord's app (Chromium) only uses ClearType where a
@@ -1194,6 +1204,9 @@ pub fn fill_squircle(painter: &egui::Painter, r: Rect, color: Color32) {
 pub fn gray_text(ui: &Ui, on: bool) {
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, OnceLock};
+    if !GLOW_TEXT.load(Ordering::Relaxed) {
+        return;
+    }
     type Callback = Arc<eframe::egui_glow::CallbackFn>;
     static CALLBACKS: OnceLock<(Callback, Callback)> = OnceLock::new();
     let (start, end) = CALLBACKS.get_or_init(|| {

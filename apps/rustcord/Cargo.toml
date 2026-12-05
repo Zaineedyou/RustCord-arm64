@@ -11,7 +11,9 @@ rencord = { path = "../../crates/rencord" }
 voice = { path = "../../crates/voice" }
 chrono = "0.4"
 directories = "5"
-eframe = "0.29"
+# Glow (OpenGL) stays the default renderer; wgpu draws with Vulkan on phones,
+# where Bellatrix's OpenGL is only the CPU rasterizer.
+eframe = { version = "0.29", features = ["wgpu"] }
 egui_extras = { version = "0.29", features = ["image", "file", "gif", "svg", "datepicker"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # Pasting pictures and files into the message box (egui only pastes text).
