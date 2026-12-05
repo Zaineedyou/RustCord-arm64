@@ -167,5 +167,17 @@ fn main() -> eframe::Result<()> {
         Ok(()) => log::info!("RustCord exited normally (window closed)"),
         Err(e) => log::error!("RustCord exited with an error: {e}"),
     }
+    // A window that never opened is worse than a slower one: if the Vulkan
+    // path failed (no usable swapchain on this phone's driver), start again
+    // with OpenGL.
+    #[cfg(unix)]
+    if use_wgpu && result.is_err() {
+        log::warn!("wgpu/Vulkan didn't start; starting again with OpenGL");
+        use std::os::unix::process::CommandExt as _;
+        if let Ok(exe) = std::env::current_exe() {
+            let error = std::process::Command::new(exe).env("RUSTCORD_RENDERER", "glow").args(std::env::args_os().skip(1)).exec();
+            log::error!("could not start again with OpenGL: {error}");
+        }
+    }
     result
 }
