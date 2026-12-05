@@ -90,13 +90,16 @@ fn main() -> eframe::Result<()> {
     let backend = backend::Backend::spawn(demo);
     let launch = app::Launch::begin(&backend, demo);
 
+    let phone_mode = std::env::var_os("RUSTCORD_PHONE_MODE").is_some();
+    let min_size = if phone_mode { [400.0, 240.0] } else { [940.0, 560.0] };
     let viewport = egui::ViewportBuilder::default()
         .with_title(if demo { "RustCord (demo)" } else { "RustCord" })
         // Linux: matches rustcord.desktop, so the dock shows RustCord's icon.
         .with_app_id("rustcord")
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([940.0, 560.0])
+        .with_min_inner_size(min_size)
         .with_icon(app_icon());
+    let viewport = if phone_mode { viewport.with_maximized(true) } else { viewport };
     // Discord's desktop app draws its own title bar. On macOS it keeps the
     // window's traffic lights, over the left end of that bar.
     #[cfg(not(target_os = "macos"))]
@@ -111,6 +114,9 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             #[cfg(target_os = "linux")]
             linux::keep_x_errors_apart(cc);
+            if phone_mode {
+                cc.egui_ctx.set_zoom_factor(0.85);
+            }
             Ok(Box::new(app::RustCord::new(cc, demo, backend, launch)))
         }),
     );

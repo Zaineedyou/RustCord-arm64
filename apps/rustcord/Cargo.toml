@@ -20,9 +20,8 @@ env_logger = "0.11"
 # READY snapshot cache (zlib) and memory-mapped system fonts.
 flate2 = "1"
 memmap2 = "0.9"
-# The saved login: Windows Credential Manager, the macOS Keychain, and on Linux
-# the desktop's keyring (Secret Service: GNOME Keyring, KWallet), which survives
-# a restart, unlike the kernel keyring alone.
+# The saved login: Windows Credential Manager, the macOS Keychain, and the
+# Linux desktop keyring. Bellatrix phone mode uses a private local file instead.
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native-sync-persistent", "crypto-rust"] }
 log = "0.4"
 mimalloc = { version = "0.1", default-features = false }

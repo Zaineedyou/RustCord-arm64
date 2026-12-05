@@ -257,8 +257,9 @@ fn rail_button(ui: &mut Ui, t: &Theme, svg: &'static [u8], key: &str) -> Respons
 }
 
 /// Collapsed folder: a tinted tile with up to four mini server icons.
-fn folder_tile(ui: &mut Ui, t: &Theme, color: Color32, icons: &[(Option<String>, String)], unread: bool, mentions: u32) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 48.0), Sense::click_and_drag());
+fn folder_tile(ui: &mut Ui, t: &Theme, color: Color32, icons: &[(Option<String>, String)], unread: bool, mentions: u32, draggable: bool) -> Response {
+    let sense = if draggable { Sense::click_and_drag() } else { Sense::click() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 48.0), sense);
     let tile = Rect::from_min_size(pos2(rect.center().x - 20.0, rect.top()), vec2(40.0, 40.0));
     super::fill_squircle(ui.painter(), tile, color.gamma_multiply(0.4));
     let mini_px = super::cdn_size(15.0 * ui.ctx().pixels_per_point());
@@ -581,7 +582,7 @@ impl RustCord {
                             if self.store.guild_mentions(*g) > 0 {
                                 mention_rects.push(r.rect);
                             }
-                            let r = r.interact(Sense::drag());
+                            let r = if touch_drag { r } else { r.interact(Sense::drag()) };
                             drops.push((r.rect, RailDrop::Server(*g)));
                             if drag_began(ui, &r) {
                                 drag_start = Some(RailDrag::Server(*g));
@@ -607,7 +608,8 @@ impl RustCord {
                     let mentions: u32 = ids.iter().map(|g| self.store.guild_mentions(*g)).sum();
                     if expanded {
                         let top = ui.cursor().top();
-                        let (rect, r) = ui.allocate_exact_size(vec2(72.0, 48.0), Sense::click_and_drag());
+                        let header_sense = if touch_drag { Sense::click() } else { Sense::click_and_drag() };
+                        let (rect, r) = ui.allocate_exact_size(vec2(72.0, 48.0), header_sense);
                         let header = Rect::from_min_size(pos2(rect.center().x - 20.0, rect.top()), vec2(40.0, 40.0));
                         let bg_idx = ui.painter().add(egui::Shape::Noop);
                         ui.painter().text(header.center(), Align2::CENTER_CENTER, icon::FOLDER, icon_font(22.0), fcolor);
@@ -638,7 +640,7 @@ impl RustCord {
                             if self.store.guild_mentions(*g) > 0 {
                                 mention_rects.push(r.rect);
                             }
-                            let r = r.interact(Sense::drag());
+                            let r = if touch_drag { r } else { r.interact(Sense::drag()) };
                             drops.push((r.rect, RailDrop::Server(*g)));
                             if drag_began(ui, &r) {
                                 drag_start = Some(RailDrag::Server(*g));
@@ -659,7 +661,7 @@ impl RustCord {
                         spans.push((Rect::from_x_y_ranges(rect.x_range(), top..=bottom), bg, fid));
                     } else {
                         let icons: Vec<_> = ids.iter().map(|g| icon_for(&self.store, *g)).collect();
-                        let r = folder_tile(ui, &t, fcolor, &icons, unread, mentions);
+                        let r = folder_tile(ui, &t, fcolor, &icons, unread, mentions, !touch_drag);
                         if mentions > 0 {
                             mention_rects.push(r.rect);
                         }
