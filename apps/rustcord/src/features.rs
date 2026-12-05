@@ -928,6 +928,10 @@ impl RustCord {
     /// A file for the next message. How big it may be is Discord's call
     /// (Nitro, server boosts, rollouts): it says so when the message is sent.
     pub fn add_upload(&mut self, channel: Id, name: String, data: discord::model::UploadData, size: u64) {
+        self.add_upload_with_uri(channel, name, data, size, None);
+    }
+
+    fn add_upload_with_uri(&mut self, channel: Id, name: String, data: discord::model::UploadData, size: u64, uri: Option<String>) {
         // Like Discord: no files where you can't attach them (the message
         // would be refused with "Missing Permissions" once sent).
         let perms = self.store.channels.get(&channel).and_then(|c| self.store.channel_perms(c));
@@ -943,7 +947,7 @@ impl RustCord {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         list.push(PendingUpload {
-            uri: format!("bytes://upload/{n}/{name}"),
+            uri: uri.unwrap_or_else(|| format!("bytes://upload/{n}/{name}")),
             is_image: is_image_name(&name),
             data,
             size,
@@ -969,22 +973,27 @@ impl RustCord {
     pub fn add_upload_paths(&mut self, channel: Id, paths: Vec<PathBuf>) {
         for path in paths {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
-            // Pictures are read for their preview; anything else is read
-            // while it's sent.
-            let read = if is_image_name(&name) {
-                std::fs::read(&path).map(|b| (b.len() as u64, discord::model::UploadData::Memory(b.into())))
-            } else {
-                std::fs::metadata(&path).map(|m| (m.len(), discord::model::UploadData::Disk(path.clone())))
-            };
-            match read {
-                Ok((size, data)) => self.add_upload(channel, name, data, size),
+            match std::fs::metadata(&path) {
+                Ok(metadata) if metadata.is_file() => {
+                    let uri = is_image_name(&name).then(|| format!("file://{}", path.to_string_lossy()));
+                    self.add_upload_with_uri(channel, name, discord::model::UploadData::Disk(path), metadata.len(), uri);
+                }
+                Ok(_) => self.toast(format!("{name} isn't a file"), true),
                 Err(e) => self.toast(format!("Couldn't read {name}: {e}"), true),
             }
         }
     }
 
-    /// Native file dialog (the composer's "+" button).
+    /// File picker (the composer's "+" button).
     pub fn pick_files(&mut self, channel: Id) {
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("RUSTCORD_PHONE_MODE").is_some() {
+            match bellatrix_pick_files() {
+                Ok(paths) => self.add_upload_paths(channel, paths),
+                Err(error) => self.toast(error, true),
+            }
+            return;
+        }
         if let Some(paths) = rfd::FileDialog::new().set_title("Upload a file").pick_files() {
             self.add_upload_paths(channel, paths);
         }
@@ -997,6 +1006,24 @@ impl RustCord {
                 self.ctx.forget_image(&u.uri);
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn bellatrix_pick_files() -> Result<Vec<PathBuf>, String> {
+        let output = std::process::Command::new("bellatrix")
+            .arg("pick")
+            .output()
+            .map_err(|error| format!("Couldn't open the phone file picker: {error}"))?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if detail.is_empty() { "The phone file picker failed.".into() } else { format!("The phone file picker failed: {detail}") });
+        }
+        bellatrix_pick_paths(&output.stdout)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn bellatrix_pick_paths(bytes: &[u8]) -> Result<Vec<PathBuf>, String> {
+        serde_json::from_slice(bytes).map_err(|error| format!("The phone file picker returned an invalid selection: {error}"))
     }
 
     // ---- audio ------------------------------------------------------------
@@ -1572,5 +1599,21 @@ mod tests {
         assert_eq!(merge_changed(Some(json!({ "zoom": 1.5 })), None, &now), now);
         // A field the file doesn't have yet (a newer RustCord's) is added.
         assert_eq!(merge_changed(Some(json!({ "zoom": 1.5 })), Some(&now), &now), json!({ "zoom": 1.5, "hour24": true }));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bellatrix_picker_returns_selected_paths() {
+        let paths = super::RustCord::bellatrix_pick_paths(br#"["/root/Downloads/photo.jpg","/root/Downloads/clip.mp4"]"#).unwrap();
+        assert_eq!(
+            paths,
+            vec![std::path::PathBuf::from("/root/Downloads/photo.jpg"), std::path::PathBuf::from("/root/Downloads/clip.mp4")]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bellatrix_picker_rejects_invalid_output() {
+        assert!(super::RustCord::bellatrix_pick_paths(b"not json").is_err());
     }
 }

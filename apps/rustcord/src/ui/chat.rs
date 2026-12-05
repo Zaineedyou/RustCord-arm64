@@ -642,17 +642,19 @@ fn upload_tile(ui: &mut Ui, t: &crate::style::Theme, u: &crate::features::Pendin
     let (rect, _) = ui.allocate_exact_size(vec2(176.0, 168.0), Sense::hover());
     ui.painter().rect(rect, 8.0, t.bg_secondary, Stroke::new(1.0_f32, t.bg_tertiary));
     let preview = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(160.0, 108.0));
-    if let (true, discord::model::UploadData::Memory(bytes)) = (u.is_image, &u.data) {
+    if u.is_image {
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(preview)
                 .layout(Layout::centered_and_justified(egui::Direction::TopDown)),
         );
-        child.add(
-            egui::Image::from_bytes(u.uri.clone(), egui::load::Bytes::Shared(bytes.clone()))
-                .max_size(preview.size())
-                .rounding(4.0),
-        );
+        let image = match &u.data {
+            discord::model::UploadData::Memory(bytes) => {
+                egui::Image::from_bytes(u.uri.clone(), egui::load::Bytes::Shared(bytes.clone()))
+            }
+            discord::model::UploadData::Disk(_) => egui::Image::from_uri(u.uri.clone()),
+        };
+        child.add(image.max_size(preview.size()).rounding(4.0));
     } else {
         ui.painter().rect_filled(preview, 4.0, t.bg_secondary_alt);
         ui.painter().text(preview.center(), Align2::CENTER_CENTER, icon::FILE, icon_font(48.0), t.text_muted);
