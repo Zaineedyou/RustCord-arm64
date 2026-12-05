@@ -988,7 +988,7 @@ impl RustCord {
     pub fn pick_files(&mut self, channel: Id) {
         #[cfg(target_os = "linux")]
         if std::env::var_os("RUSTCORD_PHONE_MODE").is_some() {
-            match bellatrix_pick_files() {
+            match Self::bellatrix_pick_files() {
                 Ok(paths) => self.add_upload_paths(channel, paths),
                 Err(error) => self.toast(error, true),
             }
@@ -1018,7 +1018,7 @@ impl RustCord {
             let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
             return Err(if detail.is_empty() { "The phone file picker failed.".into() } else { format!("The phone file picker failed: {detail}") });
         }
-        bellatrix_pick_paths(&output.stdout)
+        Self::bellatrix_pick_paths(&output.stdout)
     }
 
     #[cfg(target_os = "linux")]
