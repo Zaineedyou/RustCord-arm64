@@ -34,11 +34,9 @@ jobs:
           cargo test --locked -p rustcord 2>&1 | tee /tmp/rustcord-test.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            {
-              echo '```text'
-              tail -80 /tmp/rustcord-test.log
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            tail -20 /tmp/rustcord-test.log | while IFS= read -r line; do
+              printf '::error title=Rust test output::%s\n' "$line"
+            done
           fi
           exit "$status"
 
