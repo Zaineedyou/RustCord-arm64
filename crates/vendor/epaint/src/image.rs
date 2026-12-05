@@ -320,10 +320,25 @@ impl FontImage {
     }
 
     /// Returns the textures as `sRGBA` premultiplied pixels, row by row, top to bottom.
+    ///
+    /// `gamma` is epaint's exponent over the coverage itself (`None` for its
+    /// default), as in upstream epaint. RustCord's texels already hold
+    /// coverage ^ [`Self::GAMMA`] (see [`Self::opacity`]), so the exponent is
+    /// applied on top of that. `None` gives text the weight Chrome gives
+    /// Discord's (0.40, as in the glow shader), which is what egui-wgpu
+    /// uploads.
     #[inline]
-    pub fn srgba_pixels(&self) -> impl ExactSizeIterator<Item = Color32> + '_ {
+    pub fn srgba_pixels(&self, gamma: Option<f32>) -> impl ExactSizeIterator<Item = Color32> + '_ {
+        let exponent = gamma.unwrap_or(0.40) / Self::GAMMA;
+        let mut table = [0u8; 256];
+        for (stored, out) in table.iter_mut().enumerate() {
+            *out = fast_round((stored as f32 / 255.0).powf(exponent) * 255.0);
+        }
         // We want to multiply with `vec4(alpha)` in the fragment shader:
-        self.pixels.iter().map(|&a| Color32::from_rgba_premultiplied(a, a, a, a))
+        self.pixels.iter().map(move |&a| {
+            let a = table[a as usize];
+            Color32::from_rgba_premultiplied(a, a, a, a)
+        })
     }
 
     /// Clone a sub-region as a new image.
