@@ -471,11 +471,22 @@ impl RustCord {
         // Icons that carry a mention badge (for Discord's red "NEW" pill when
         // one is scrolled out of view).
         let mut mention_rects: Vec<Rect> = Vec::new();
-        // No drag-to-scroll (Discord's rail has none): a drag moves a server or folder.
+        // Touch drags scroll; mouse drags still move servers and folders.
+        let touch_drag = ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Touch {
+                        phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
+                        ..
+                    }
+                )
+            })
+        });
         let scroll = ScrollArea::vertical()
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .auto_shrink([false, false])
-            .drag_to_scroll(false)
+            .drag_to_scroll(touch_drag)
             .max_height(list_h)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
