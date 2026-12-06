@@ -186,6 +186,25 @@ fn drag_began(ui: &Ui, resp: &Response) -> bool {
         })
 }
 
+/// A finger drags to scroll, it doesn't move a server or channel around:
+/// on Bellatrix (phone mode and touch scrolling) rows must not take drags,
+/// or the list reorders them instead of scrolling. A mouse still does.
+fn touch_drag(ui: &Ui) -> bool {
+    std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some()
+        || std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+        || ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Touch {
+                        phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
+                        ..
+                    }
+                )
+            })
+        })
+}
+
 /// Red "N" mention badge in a list row (Discord's: no ring).
 pub fn mention_badge(ui: &Ui, anchor: egui::Pos2, count: u32) {
     if count == 0 {
@@ -328,8 +347,9 @@ fn rail_button(ui: &mut Ui, t: &Theme, svg: &'static [u8], key: &str) -> Respons
 }
 
 /// Collapsed folder: a tinted tile with up to four mini server icons.
-fn folder_tile(ui: &mut Ui, t: &Theme, color: Color32, icons: &[(Option<String>, String)], unread: bool, mentions: u32) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 48.0), Sense::click_and_drag());
+fn folder_tile(ui: &mut Ui, t: &Theme, color: Color32, icons: &[(Option<String>, String)], unread: bool, mentions: u32, draggable: bool) -> Response {
+    let sense = if draggable { Sense::click_and_drag() } else { Sense::click() };
+    let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 48.0), sense);
     if !rail_row_shown(ui, rect) {
         return resp;
     }
@@ -626,11 +646,12 @@ impl RustCord {
         // Icons that carry a mention badge (for Discord's red "NEW" pill when
         // one is scrolled out of view).
         let mut mention_rects: Vec<Rect> = Vec::new();
-        // No drag-to-scroll (Discord's rail has none): a drag moves a server or folder.
+        // Phone-mode and touch drags scroll; desktop mouse drags still reorder.
+        let touch_drag = touch_drag(ui);
         let scroll = ScrollArea::vertical()
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .auto_shrink([false, false])
-            .drag_to_scroll(false)
+            .drag_to_scroll(touch_drag)
             .max_height(list_h)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -749,7 +770,7 @@ impl RustCord {
                             if mentions > 0 {
                                 mention_rects.push(r.rect);
                             }
-                            let r = r.interact(Sense::drag());
+                            let r = if touch_drag { r } else { r.interact(Sense::drag()) };
                             drops.push((r.rect, RailDrop::Server(*g)));
                             if drag_began(ui, &r) {
                                 drag_start = Some(RailDrag::Server(*g));
@@ -774,7 +795,8 @@ impl RustCord {
                     let expanded = self.expanded_folders.contains(&fid);
                     if expanded {
                         let top = ui.cursor().top();
-                        let (rect, r) = ui.allocate_exact_size(vec2(72.0, 48.0), Sense::click_and_drag());
+                        let header_sense = if touch_drag { Sense::click() } else { Sense::click_and_drag() };
+                        let (rect, r) = ui.allocate_exact_size(vec2(72.0, 48.0), header_sense);
                         let header = Rect::from_min_size(pos2(rect.center().x - 20.0, rect.top()), vec2(40.0, 40.0));
                         let bg_idx = ui.painter().add(egui::Shape::Noop);
                         ui.painter().text(header.center(), Align2::CENTER_CENTER, icon::FOLDER, icon_font(22.0), fcolor);
@@ -807,7 +829,7 @@ impl RustCord {
                             if mentions > 0 {
                                 mention_rects.push(r.rect);
                             }
-                            let r = r.interact(Sense::drag());
+                            let r = if touch_drag { r } else { r.interact(Sense::drag()) };
                             drops.push((r.rect, RailDrop::Server(*g)));
                             if drag_began(ui, &r) {
                                 drag_start = Some(RailDrag::Server(*g));
@@ -832,7 +854,7 @@ impl RustCord {
                         let unread = shown && ids.iter().any(|g| self.store.guild_unread(*g));
                         let mentions: u32 = ids.iter().map(|g| self.store.guild_mentions(*g)).sum();
                         let icons: Vec<_> = if shown { ids.iter().map(|g| icon_for(&self.store, *g)).collect() } else { Vec::new() };
-                        let r = folder_tile(ui, &t, fcolor, &icons, unread, mentions);
+                        let r = folder_tile(ui, &t, fcolor, &icons, unread, mentions, !touch_drag);
                         if mentions > 0 {
                             mention_rects.push(r.rect);
                         }
@@ -1478,6 +1500,9 @@ impl RustCord {
             }
         }
         let can_manage = self.store.has_perm(gid, discord::model::permissions::MANAGE_CHANNELS);
+        // On a phone a drag on the list scrolls it: moving channels around
+        // waits for a desktop mouse (or the server settings page).
+        let movable = can_manage && !touch_drag(ui);
         // While Members / Server Boosts / Server Shop shows, no channel is selected.
         let page_open = self.guild_page_active();
         let can_invite = self.store.has_perm(gid, discord::model::permissions::CREATE_INSTANT_INVITE);
@@ -1507,8 +1532,8 @@ impl RustCord {
                     let collapsed = self.collapsed.contains(id);
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
                     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let resp = if can_manage { resp.interact(Sense::drag()) } else { resp };
-                    if can_manage {
+                    let resp = if movable { resp.interact(Sense::drag()) } else { resp };
+                    if movable {
                         targets.push((r, *id, true));
                         if drag_began(ui, &resp) {
                             drag_start = Some(*id);
@@ -1590,7 +1615,7 @@ impl RustCord {
                         marks_w: if nsfw_tag { NSFW_TAG_W } else { 0.0 } + if typing.is_some() { TYPING_DOTS_W } else { 0.0 },
                     };
                     let mut out = channel_row_ex(ui, t, selected, unread, muted, mentions, glyph, name, ex);
-                    if can_manage {
+                    if movable {
                         out.resp = out.resp.interact(Sense::drag());
                         targets.push((out.resp.rect, *id, false));
                         if drag_began(ui, &out.resp) {

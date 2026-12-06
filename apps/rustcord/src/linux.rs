@@ -1,10 +1,10 @@
 //! What RustCord needs on Linux that Windows does by itself.
 //!
-//! The embedded web pages (Discord's login page, captchas, media players) are
-//! WebKitGTK views. wry places them inside RustCord's window through X11, so
-//! RustCord runs as an X11 window (XWayland on a Wayland desktop), and GTK has
-//! to be started on the UI thread and given its events every frame.
+//! Captchas and media players use X11 child WebViews. On Bellatrix, RustCord
+//! runs as a native Wayland window so touch scrolling and the on-screen
+//! keyboard work; the login page is a separate GTK Wayland window.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::linux::net::SocketAddrExt;
@@ -17,11 +17,21 @@ use std::time::{Duration, Instant};
 static GTK_READY: AtomicBool = AtomicBool::new(false);
 
 static FORCED_X11: AtomicBool = AtomicBool::new(false);
+static NATIVE_WAYLAND: AtomicBool = AtomicBool::new(false);
+static WAYLAND_DISPLAY_FOR_LOGIN: OnceLock<Option<OsString>> = OnceLock::new();
 
 /// First thing in `main`, before any other thread exists (changing the
-/// environment isn't safe once one does): winit and GTK pick Wayland when they
-/// can, and the child web views need X11.
+/// environment isn't safe once one does): desktop sessions with both display
+/// protocols keep X11 for embedded child WebViews; phone sessions use Wayland.
 pub fn prefer_x11() {
+    // Bellatrix has no DRM node for hardware WSI, so Vulkan's Wayland
+    // swapchain must copy the picture itself (Mesa's "sw" WSI). The launcher
+    // sets it, but a session started another way gets it here too.
+    if std::env::var_os("RUSTCORD_PHONE_MODE").is_some() && std::env::var_os("MESA_VK_WSI_DEBUG").is_none() {
+        std::env::set_var("MESA_VK_WSI_DEBUG", "sw");
+    }
+    let wayland_display = std::env::var_os("WAYLAND_DISPLAY");
+    let _ = WAYLAND_DISPLAY_FOR_LOGIN.set(wayland_display.clone());
     // WebKitGTK's DMA-BUF renderer fails inside an X11 window on some setups
     // (NVIDIA under XWayland: GLXBadWindow as the login page opens, issue
     // #15); its older renderer draws the pages fine. A value the person set
@@ -33,7 +43,13 @@ pub fn prefer_x11() {
         std::env::remove_var("WAYLAND_DISPLAY");
         std::env::set_var("GDK_BACKEND", "x11");
         FORCED_X11.store(true, Ordering::Relaxed);
+    } else if wayland_display.is_some() {
+        NATIVE_WAYLAND.store(true, Ordering::Relaxed);
     }
+}
+
+pub fn wayland_display_for_login() -> Option<OsString> {
+    WAYLAND_DISPLAY_FOR_LOGIN.get().cloned().flatten()
 }
 
 /// Before the window exists, on the UI thread: start GTK. Without it (no
@@ -41,6 +57,8 @@ pub fn prefer_x11() {
 pub fn init() {
     if FORCED_X11.load(Ordering::Relaxed) {
         log::info!("linux: running as an X11 window (XWayland), for the embedded web pages");
+    } else if NATIVE_WAYLAND.load(Ordering::Relaxed) {
+        log::info!("linux: running as a native Wayland window");
     }
     match gtk::init() {
         Ok(()) => GTK_READY.store(true, Ordering::Relaxed),
@@ -73,6 +91,9 @@ pub fn keep_x_errors_apart(cc: &eframe::CreationContext<'_>) {
 
 /// `Err` with a message for the person when web pages can't be shown.
 pub fn web_pages_available() -> Result<(), String> {
+    if NATIVE_WAYLAND.load(Ordering::Relaxed) {
+        return Err("Embedded captcha and media pages require X11 and are unavailable in native Wayland mode.".into());
+    }
     if GTK_READY.load(Ordering::Relaxed) {
         Ok(())
     } else {

@@ -1,8 +1,8 @@
 //! Saved accounts, for switching between them as Discord's "Switch Accounts" does.
 //!
-//! Each account's token is kept in the OS credential store (Windows Credential
-//! Manager) under its user ID. `accounts.json` in the config folder holds only
-//! what the switcher shows (ID, names, avatar) and which account is active.
+//! Each account's token is kept in the OS credential store under its user ID.
+//! On Linux phones without a credential service, it falls back to a private
+//! per-account file. `accounts.json` holds only switcher metadata.
 //! Each account has its own folder for what belongs to it alone: its place in
 //! the app and last status (config), and its account snapshot and cached
 //! messages (cache, see `cache.rs`).
@@ -11,6 +11,8 @@ use base64::Engine;
 use discord::model::{Id, User};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+use std::path::Path;
 
 /// Discord's own limit on accounts to switch between.
 pub const MAX: usize = 5;
@@ -83,14 +85,89 @@ fn entry_name(id: Id) -> String {
     format!("{LEGACY_ENTRY}:{id}")
 }
 
+#[cfg(target_os = "linux")]
+fn phone_mode() -> bool {
+    std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn phone_mode() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn fallback_token_path(id: Id) -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("credentials").join(format!("{id}.token")))
+}
+
+#[cfg(target_os = "linux")]
+fn read_fallback_token(path: &Path) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let metadata = std::fs::metadata(path).ok()?;
+    if metadata.permissions().mode() & 0o077 != 0 {
+        log::error!("accounts: refusing to read a credential file without private permissions");
+        return None;
+    }
+    let token = std::fs::read_to_string(path).ok()?;
+    (!token.is_empty()).then_some(token)
+}
+
+#[cfg(target_os = "linux")]
+fn write_fallback_token(path: &Path, token: &str) -> std::io::Result<()> {
+    use std::fs::{self, OpenOptions, Permissions};
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    let parent = path.parent().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "credential path has no parent"))?;
+    fs::create_dir_all(parent)?;
+    fs::set_permissions(parent, Permissions::from_mode(0o700))?;
+
+    let temporary = parent.join(format!(".credential-{:016x}.tmp", rand::random::<u64>()));
+    let result = (|| {
+        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+        file.write_all(token.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, path)?;
+        fs::set_permissions(path, Permissions::from_mode(0o600))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
 /// The saved token of this account.
 pub fn token(id: Id) -> Option<String> {
-    entry(&entry_name(id))?.get_password().ok()
+    #[cfg(target_os = "linux")]
+    if phone_mode() {
+        return fallback_token_path(id).and_then(|path| read_fallback_token(&path));
+    }
+    entry(&entry_name(id)).and_then(|e| e.get_password().ok())
 }
 
 /// Keep this account's token for next time; false (and logged) when the OS
 /// credential store won't keep it.
 fn store_token(id: Id, token: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    if phone_mode() {
+        let Some(path) = fallback_token_path(id) else {
+            log::error!("accounts: couldn't determine the private credential file path");
+            return false;
+        };
+        return match write_fallback_token(&path, token) {
+            Ok(()) => {
+                log::info!("accounts: saved login in a private local file");
+                true
+            }
+            Err(error) => {
+                log::error!("accounts: couldn't save login in the private local file: {error}");
+                false
+            }
+        };
+    }
+
     match entry(&entry_name(id)).ok_or(keyring::Error::NoEntry).and_then(|e| e.set_password(token)) {
         Ok(()) => true,
         Err(e) => {
@@ -132,6 +209,9 @@ impl Saved {
     /// (it is removed when the account logs out).
     fn adopt_legacy() -> Self {
         let mut saved = Self::default();
+        if phone_mode() {
+            return saved;
+        }
         let Some(token) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) else { return saved };
         let Some(id) = token_user(&token) else {
             log::warn!("accounts: the saved login isn't in a known form; log in again");
@@ -205,21 +285,35 @@ impl Saved {
     /// Every saved account, plus a single-login version's login if one is left.
     fn all_logins(&self) -> Vec<(Option<Id>, String)> {
         let mut out: Vec<(Option<Id>, String)> = self.list.iter().filter_map(|a| token(a.id).map(|t| (Some(a.id), t))).collect();
-        if let Some(t) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) {
-            out.push((None, t));
+        if !phone_mode() {
+            if let Some(t) = entry(LEGACY_ENTRY).and_then(|e| e.get_password().ok()) {
+                out.push((None, t));
+            }
         }
         out
     }
 
     /// Forget an account: its login, and everything kept for it here.
     pub fn forget(&mut self, id: Id) {
-        if let Some(e) = entry(&entry_name(id)) {
-            let _ = e.delete_credential();
+        if !phone_mode() {
+            if let Some(e) = entry(&entry_name(id)) {
+                let _ = e.delete_credential();
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(path) = fallback_token_path(id) {
+            if let Err(error) = std::fs::remove_file(path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    log::error!("accounts: couldn't remove the private credential file: {error}");
+                }
+            }
         }
         // A single-login version's credential for the same account goes too.
-        if let Some(e) = entry(LEGACY_ENTRY) {
-            if e.get_password().ok().as_deref().and_then(token_user) == Some(id) {
-                let _ = e.delete_credential();
+        if !phone_mode() {
+            if let Some(e) = entry(LEGACY_ENTRY) {
+                if e.get_password().ok().as_deref().and_then(token_user) == Some(id) {
+                    let _ = e.delete_credential();
+                }
             }
         }
         if let Some(dir) = config_folder(id) {
@@ -245,5 +339,19 @@ mod tests {
         assert_eq!(token_user(&format!("{first}.Gx1y2z.signature")), Some(Id(123456789012345678)));
         assert_eq!(token_user("not-a-token"), None);
         assert_eq!(token_user(""), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fallback_token_files_are_private_and_survive_reopen() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("rustcord-token-test-{}-{:016x}", std::process::id(), rand::random::<u64>()));
+        let path = dir.join("credentials/account.token");
+        write_fallback_token(&path, "test-token").expect("save token");
+        assert_eq!(read_fallback_token(&path).as_deref(), Some("test-token"));
+        assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(dir).expect("remove test credentials");
     }
 }

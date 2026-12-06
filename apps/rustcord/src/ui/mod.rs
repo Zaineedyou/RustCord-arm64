@@ -1246,6 +1246,32 @@ pub fn fill_squircle(painter: &egui::Painter, r: Rect, color: Color32) {
     painter.add(egui::Shape::convex_polygon(squircle(r), color, Stroke::NONE));
 }
 
+/// Whether text goes through the glow shader's colour (ClearType)
+/// antialiasing. The wgpu renderer always draws glyphs in grayscale, so
+/// `gray_text` must not add paint callbacks there: egui-wgpu doesn't know
+/// them and would warn on every frame.
+static GLOW_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_glow_renderer(glow: bool) {
+    GLOW_TEXT.store(glow, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this is a phone's screen, where the pointer is a finger: Bellatrix
+/// sets these in its wrapper. Held down, a finger makes egui set `hover_pos`
+/// too, which lights up every row as if a mouse were over it, so message
+/// actions wait for a long press here.
+pub fn phone_screen() -> bool {
+    static PHONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PHONE.get_or_init(|| {
+        std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some() || std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+    })
+}
+
+/// Whether the pointer is a finger right now (down on a touch screen).
+pub fn finger_down(ui: &Ui) -> bool {
+    ui.input(|i| i.any_touches())
+}
+
 /// Text painted in `ui`'s layer after `gray_text(ui, true)` and before
 /// `gray_text(ui, false)` is antialiased in grayscale instead of per LCD
 /// subpixel (ClearType). Discord's app (Chromium) only uses ClearType where a
@@ -1255,6 +1281,9 @@ pub fn fill_squircle(painter: &egui::Painter, r: Rect, color: Color32) {
 pub fn gray_text(ui: &Ui, on: bool) {
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, OnceLock};
+    if !GLOW_TEXT.load(Ordering::Relaxed) {
+        return;
+    }
     type Callback = Arc<eframe::egui_glow::CallbackFn>;
     static CALLBACKS: OnceLock<(Callback, Callback)> = OnceLock::new();
     let (start, end) = CALLBACKS.get_or_init(|| {

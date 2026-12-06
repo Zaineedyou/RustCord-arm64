@@ -68,9 +68,33 @@ fn app_icon() -> egui::IconData {
     }
 }
 
+/// Whether a real GPU is reachable through Vulkan. Bellatrix gives OpenGL
+/// only the CPU rasterizer (llvmpipe, a whole core per full-window repaint),
+/// but the phone's GPU (Turnip) is available through Vulkan, so the window is
+/// drawn with wgpu there instead.
+fn vulkan_gpu_present() -> bool {
+    let instance = eframe::wgpu::Instance::new(eframe::wgpu::InstanceDescriptor {
+        backends: eframe::wgpu::Backends::VULKAN,
+        ..Default::default()
+    });
+    instance.enumerate_adapters(eframe::wgpu::Backends::VULKAN).iter().any(|adapter| {
+        matches!(
+            adapter.get_info().device_type,
+            eframe::wgpu::DeviceType::IntegratedGpu
+                | eframe::wgpu::DeviceType::DiscreteGpu
+                | eframe::wgpu::DeviceType::VirtualGpu
+        )
+    })
+}
+
 fn main() -> eframe::Result<()> {
     // Before anything (the log, the saved accounts) is written there.
     cache::make_folders_private();
+    #[cfg(target_os = "linux")]
+    if std::env::args().any(|arg| arg == "--rustcord-login-helper") {
+        login_view::run_linux_helper();
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     linux::prefer_x11();
     // The uninstaller's "delete my saved login": end every saved session at
@@ -91,13 +115,16 @@ fn main() -> eframe::Result<()> {
     let backend = backend::Backend::spawn(demo);
     let launch = app::Launch::begin(&backend, demo);
 
+    let phone_mode = std::env::var_os("RUSTCORD_PHONE_MODE").is_some();
+    let min_size = if phone_mode { [400.0, 240.0] } else { [940.0, 560.0] };
     let viewport = egui::ViewportBuilder::default()
         .with_title(if demo { "RustCord (demo)" } else { "RustCord" })
         // Linux: matches rustcord.desktop, so the dock shows RustCord's icon.
         .with_app_id("rustcord")
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([940.0, 560.0])
+        .with_min_inner_size(min_size)
         .with_icon(app_icon());
+    let viewport = if phone_mode { viewport.with_maximized(true) } else { viewport };
     // Discord's desktop app draws its own title bar. On macOS it keeps the
     // window's traffic lights, over the left end of that bar. On Windows it
     // can be Windows' own instead (see window_frame.rs).
@@ -105,7 +132,28 @@ fn main() -> eframe::Result<()> {
     let viewport = viewport.with_decorations(cfg!(windows) && features::windows_title_bar(accounts::config_dir().as_deref()));
     #[cfg(target_os = "macos")]
     let viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    // Bellatrix's OpenGL is the CPU rasterizer, so a full-window repaint
+    // costs a core there; its GPU is reachable through Vulkan, so draw with
+    // wgpu when there is one. `RUSTCORD_RENDERER=glow|wgpu` overrides it.
+    let forced = std::env::var("RUSTCORD_RENDERER").ok();
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if phone_mode {
+        // Never fall back to Vulkan's software rasterizer (lavapipe): it is
+        // slower than OpenGL's llvmpipe.
+        wgpu_options.supported_backends = eframe::wgpu::Backends::VULKAN;
+    }
+    let use_wgpu = match forced.as_deref() {
+        Some("glow") => false,
+        Some("wgpu") => true,
+        _ => phone_mode && vulkan_gpu_present(),
+    };
+    let renderer = if use_wgpu { eframe::Renderer::Wgpu } else { eframe::Renderer::Glow };
+    log::info!(
+        "renderer: {} ({})",
+        if use_wgpu { "wgpu" } else { "OpenGL" },
+        if use_wgpu { "Vulkan, the phone's GPU" } else { "the CPU rasterizer under Bellatrix" }
+    );
+    let options = eframe::NativeOptions { viewport, renderer, wgpu_options, ..Default::default() };
 
     let result = eframe::run_native(
         "RustCord",
@@ -118,6 +166,13 @@ fn main() -> eframe::Result<()> {
             }
             #[cfg(target_os = "macos")]
             tray::add_edit_menu();
+            if phone_mode {
+                cc.egui_ctx.set_zoom_factor(0.85);
+            }
+            crate::ui::set_glow_renderer(cc.wgpu_render_state.is_none());
+            // Icons: the glow shader marks icon glyphs with a negative v, wgpu
+            // samples the atlas as it is (see epaint's `set_gray_v_sign`).
+            egui::epaint::text::set_gray_v_sign(cc.wgpu_render_state.is_none());
             Ok(Box::new(app::RustCord::new(cc, demo, backend, launch)))
         }),
     );
@@ -126,6 +181,18 @@ fn main() -> eframe::Result<()> {
     match &result {
         Ok(()) => log::info!("RustCord exited normally (window closed)"),
         Err(e) => log::error!("RustCord exited with an error: {e}"),
+    }
+    // A window that never opened is worse than a slower one: if the Vulkan
+    // path failed (no usable swapchain on this phone's driver), start again
+    // with OpenGL.
+    #[cfg(unix)]
+    if use_wgpu && result.is_err() {
+        log::warn!("wgpu/Vulkan didn't start; starting again with OpenGL");
+        use std::os::unix::process::CommandExt as _;
+        if let Ok(exe) = std::env::current_exe() {
+            let error = std::process::Command::new(exe).env("RUSTCORD_RENDERER", "glow").args(std::env::args_os().skip(1)).exec();
+            log::error!("could not start again with OpenGL: {error}");
+        }
     }
     result
 }
