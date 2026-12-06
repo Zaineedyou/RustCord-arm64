@@ -1048,8 +1048,10 @@ fn tessellate_glyphs(point_scale: PointScale, job: &LayoutJob, row: &Row, mesh: 
 
             let rect = Rect::from_min_max(left_top, left_top + uv_rect.size);
             // RustCord: a negative v marks a glyph the shader draws without
-            // LCD antialiasing (it takes the absolute value).
-            let v_sign = if uv_rect.gray { -1.0 } else { 1.0 };
+            // LCD antialiasing (it takes the absolute value). Only the glow
+            // shader reads it; wgpu samples the texture as it is, so there the
+            // v stays positive (see `set_gray_v_sign`).
+            let v_sign = if uv_rect.gray && super::gray_v_sign() { -1.0 } else { 1.0 };
             let uv = Rect::from_min_max(
                 pos2(uv_rect.min[0] as f32, v_sign * uv_rect.min[1] as f32),
                 pos2(uv_rect.max[0] as f32, v_sign * uv_rect.max[1] as f32),

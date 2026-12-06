@@ -158,6 +158,9 @@ fn main() -> eframe::Result<()> {
                 cc.egui_ctx.set_zoom_factor(0.85);
             }
             crate::ui::set_glow_renderer(cc.wgpu_render_state.is_none());
+            // Icons: the glow shader marks icon glyphs with a negative v, wgpu
+            // samples the atlas as it is (see epaint's `set_gray_v_sign`).
+            egui::epaint::text::set_gray_v_sign(cc.wgpu_render_state.is_none());
             Ok(Box::new(app::RustCord::new(cc, demo, backend, launch)))
         }),
     );
