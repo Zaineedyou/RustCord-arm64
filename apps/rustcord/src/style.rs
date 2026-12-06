@@ -986,7 +986,88 @@ pub fn install_fonts(ctx: &egui::Context) {
     }
     icons.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     fonts.families.insert(FontFamily::Name(ICONS.into()), icons);
+
+    // RustCord: the system's own UI font when asked for (the launcher's, say):
+    // `RUSTCORD_UI_FONT` names a family fontconfig knows. Its faces go first
+    // in every text family; whatever it lacks keeps the fonts above.
+    if let Some(family) = std::env::var("RUSTCORD_UI_FONT").ok().map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
+        install_ui_font(&mut fonts, &family);
+    }
     ctx.set_fonts(fonts);
+}
+
+/// RustCord: the faces fontconfig has for `family`: (file, style, weight).
+fn fontconfig_faces(family: &str) -> Vec<(String, String, f32)> {
+    let Ok(out) = std::process::Command::new("fc-list").arg(family).arg("-f").arg("%{file}\t%{style}\t%{weight}\n").output() else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split('\t');
+            let file = parts.next()?.trim();
+            let style = parts.next().unwrap_or_default().trim();
+            let weight = parts.next().and_then(|w| w.trim().parse().ok()).unwrap_or(80.0);
+            (!file.is_empty()).then(|| (file.to_owned(), style.to_owned(), weight))
+        })
+        .collect()
+}
+
+/// RustCord: the file of the face with one of `styles`, else the upright one of
+/// `weight`, else any upright face (see `install_ui_font`).
+fn face_for(faces: &[(String, String, f32)], styles: &[&str], weight: f32) -> Option<String> {
+    styles
+        .iter()
+        .find_map(|style| faces.iter().find(|(_, s, _)| s.eq_ignore_ascii_case(style)))
+        .or_else(|| faces.iter().find(|(_, s, w)| (*w - weight).abs() < 0.5 && !s.to_ascii_lowercase().contains("italic")))
+        .or_else(|| faces.iter().find(|(_, s, _)| !s.to_ascii_lowercase().contains("italic")))
+        .map(|(file, _, _)| file.clone())
+}
+
+/// RustCord: puts the system font `family` in front of every text family, so
+/// RustCord is drawn in the font the rest of the phone uses (see
+/// `install_fonts`). Faces it doesn't have keep the built-in ones, and
+/// everything it can't draw (emoji, other scripts) still falls through.
+fn install_ui_font(fonts: &mut FontDefinitions, family: &str) {
+    let faces = fontconfig_faces(family);
+    let Some(regular) = face_for(&faces, &["Regular"], 80.0) else {
+        log::warn!("fonts: fontconfig has no {family:?}");
+        return;
+    };
+    let mut load = |key: &str, file: String| -> Option<String> {
+        match std::fs::read(&file) {
+            Ok(bytes) => {
+                fonts.font_data.insert(key.to_owned(), FontData::from_owned(bytes));
+                log::info!("fonts: {key} from {file}");
+                Some(key.to_owned())
+            }
+            Err(e) => {
+                log::warn!("fonts: {file}: {e}");
+                None
+            }
+        }
+    };
+    let bold = face_for(&faces, &["Bold"], 200.0).and_then(|f| load("ui-font-bold", f));
+    let italic = face_for(&faces, &["Italic"], 80.0).and_then(|f| load("ui-font-italic", f));
+    let bold_italic = face_for(&faces, &["Bold Italic"], 200.0).and_then(|f| load("ui-font-bold-italic", f));
+    let medium = face_for(&faces, &["Medium"], 100.0).and_then(|f| load("ui-font-medium", f));
+    let Some(regular) = load("ui-font", regular) else { return };
+    let bold = bold.unwrap_or_else(|| regular.clone());
+    let italic = italic.unwrap_or_else(|| regular.clone());
+    let bold_italic = bold_italic.unwrap_or_else(|| bold.clone());
+    let medium = medium.unwrap_or_else(|| regular.clone());
+    let fronts = [
+        (FontFamily::Proportional, regular.clone()),
+        (FontFamily::Monospace, regular),
+        (FontFamily::Name(BOLD.into()), bold.clone()),
+        (FontFamily::Name(MEDIUM.into()), medium),
+        (FontFamily::Name(STRONG.into()), bold),
+        (FontFamily::Name(ITALIC.into()), italic),
+        (FontFamily::Name(STRONG_ITALIC.into()), bold_italic),
+    ];
+    for (family, key) in fronts {
+        fonts.families.entry(family).or_default().insert(0, key);
+    }
 }
 
 /// Arial, for Hebrew and Arabic only (see `install_fonts`).
