@@ -128,6 +128,25 @@ fn drag_began(ui: &Ui, resp: &Response) -> bool {
         })
 }
 
+/// A finger drags to scroll, it doesn't move a server or channel around:
+/// on Bellatrix (phone mode and touch scrolling) rows must not take drags,
+/// or the list reorders them instead of scrolling. A mouse still does.
+fn touch_drag(ui: &Ui) -> bool {
+    std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some()
+        || std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+        || ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Touch {
+                        phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
+                        ..
+                    }
+                )
+            })
+        })
+}
+
 /// Red "N" mention badge in a list row (Discord's: no ring).
 pub fn mention_badge(ui: &Ui, anchor: egui::Pos2, count: u32) {
     if count == 0 {
@@ -473,18 +492,7 @@ impl RustCord {
         // one is scrolled out of view).
         let mut mention_rects: Vec<Rect> = Vec::new();
         // Phone-mode and touch drags scroll; desktop mouse drags still reorder.
-        let touch_drag = std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some()
-            || ui.input(|input| {
-                input.events.iter().any(|event| {
-                    matches!(
-                        event,
-                        egui::Event::Touch {
-                            phase: egui::TouchPhase::Start | egui::TouchPhase::Move,
-                            ..
-                        }
-                    )
-                })
-            });
+        let touch_drag = touch_drag(ui);
         let scroll = ScrollArea::vertical()
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden)
             .auto_shrink([false, false])
@@ -1301,6 +1309,9 @@ impl RustCord {
             }
         }
         let can_manage = self.store.has_perm(gid, discord::model::permissions::MANAGE_CHANNELS);
+        // On a phone a drag on the list scrolls it: moving channels around
+        // waits for a desktop mouse (or the server settings page).
+        let movable = can_manage && !touch_drag(ui);
         // While Members / Server Boosts / Server Shop shows, no channel is selected.
         let page_open = self.guild_page_active();
         let can_invite = self.store.has_perm(gid, discord::model::permissions::CREATE_INSTANT_INVITE);
@@ -1329,8 +1340,8 @@ impl RustCord {
                     ui.add_space(16.0);
                     let collapsed = self.collapsed.contains(id);
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
-                    let resp = if can_manage { resp.interact(Sense::drag()) } else { resp };
-                    if can_manage {
+                    let resp = if movable { resp.interact(Sense::drag()) } else { resp };
+                    if movable {
                         targets.push((r, *id, true));
                         if drag_began(ui, &resp) {
                             drag_start = Some(*id);
@@ -1387,7 +1398,7 @@ impl RustCord {
                         can_edit: can_manage,
                     };
                     let mut out = channel_row_ex(ui, t, selected, unread, muted, mentions, glyph, name, ex);
-                    if can_manage {
+                    if movable {
                         out.resp = out.resp.interact(Sense::drag());
                         targets.push((out.resp.rect, *id, false));
                         if drag_began(ui, &out.resp) {

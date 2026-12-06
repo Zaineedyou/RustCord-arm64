@@ -2792,7 +2792,7 @@ impl RustCord {
         let hovered = self.context_menu.is_none()
             && if pinned {
                 true
-            } else if finger {
+            } else if touch {
                 false
             } else if on_toolbar {
                 prev_toolbar.is_some_and(|(id, _)| id == m.id)
@@ -4739,7 +4739,9 @@ fn long_press_at(ui: &Ui) -> Option<Pos2> {
     let mut wake_in = None;
     let origin_at = ui.input(|i| {
         let p = &i.pointer;
-        if !p.primary_down() || !i.any_touches() {
+        // Bellatrix turns a finger into a mouse (no Touch events reach egui),
+        // so phone mode counts as touch here too.
+        if !p.primary_down() || !(i.any_touches() || super::phone_screen()) {
             return None;
         }
         let origin = p.press_origin()?;
