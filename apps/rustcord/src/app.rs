@@ -204,6 +204,9 @@ pub struct RustCord {
     /// Touch: the message whose action bar a long press pinned. It stays
     /// after the finger lifts, until something else is pressed.
     pub pinned_msg: Option<Id>,
+    /// Touch swipe-to-reply: the message the finger went down on (its press
+    /// origin, so a new press recaptures) and whether the swipe already fired.
+    pub swipe_reply: Option<(Id, egui::Pos2, bool)>,
     /// Rencord's MessageSelect: the channel and its checked-off messages.
     pub picked_msgs: (Id, std::collections::BTreeSet<Id>),
     /// MessageSelect is on and Ctrl + Shift is held: clicks pick messages.
@@ -673,6 +676,7 @@ impl RustCord {
             revealed: HashSet::new(),
             hover_toolbar: std::cell::Cell::new(None),
             pinned_msg: None,
+            swipe_reply: None,
             picked_msgs: Default::default(),
             picking: false,
             settings_open: false,
