@@ -2916,28 +2916,25 @@ impl RustCord {
             });
             match press {
                 Some((origin, now)) => {
-                    if self.swipe_reply.as_ref().is_none_or(|(_, o, _)| *o != origin) && rect.contains(origin) {
-                        self.swipe_reply = Some((m.id, origin, false));
+                    if self.swipe_reply.get().is_none_or(|(_, o, _)| o != origin) && rect.contains(origin) {
+                        self.swipe_reply.set(Some((m.id, origin, false)));
                     }
-                    if self.swipe_reply.as_ref().is_some_and(|(id, o, _)| *id == m.id && *o == origin) {
+                    if let Some((_, _, fired)) = self.swipe_reply.get().filter(|(id, o, _)| *id == m.id && *o == origin) {
                         let d = now - origin;
                         if d.x > 10.0 && d.x > d.y.abs() * 2.0 {
                             let alpha = (d.x / 72.0).clamp(0.0, 1.0);
                             let c = pos2(rect.left() + 26.0 + d.x.min(72.0) * 0.5, rect.center().y);
                             ui.painter().circle_filled(c, 16.0, t.accent.gamma_multiply(0.25 + 0.75 * alpha));
                             ui.painter().text(c, Align2::CENTER_CENTER, icon::REPLY, icon_font(18.0), Color32::WHITE.gamma_multiply(alpha));
-                            let fired = self.swipe_reply.as_ref().is_some_and(|(_, _, f)| *f);
                             if d.x > 72.0 && !fired {
-                                if let Some((_, _, fired)) = &mut self.swipe_reply {
-                                    *fired = true;
-                                }
+                                self.swipe_reply.set(Some((m.id, origin, true)));
                                 actions.push(UiAction::Reply { channel: m.channel_id, msg: m.id });
                                 ui.ctx().request_repaint();
                             }
                         }
                     }
                 }
-                None => self.swipe_reply = None,
+                None => self.swipe_reply.set(None),
             }
         }
         // The toolbar sticks out above its message, so while the pointer is on
