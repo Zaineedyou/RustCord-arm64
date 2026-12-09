@@ -218,6 +218,9 @@ pub struct RustCord {
     /// Message whose hover toolbar was drawn last frame, and where. The
     /// toolbar overlaps the message above, so it needs to keep hover.
     pub hover_toolbar: std::cell::Cell<Option<(Id, egui::Rect)>>,
+    /// Touch: the message whose action bar a long press pinned. It stays
+    /// after the finger lifts, until something else is pressed.
+    pub pinned_msg: Option<Id>,
     /// Rencord's MessageSelect: the channel and its checked-off messages.
     pub picked_msgs: (Id, std::collections::BTreeSet<Id>),
     /// MessageSelect is on and Ctrl + Shift is held: clicks pick messages.
@@ -743,6 +746,7 @@ impl RustCord {
             context_menu: None,
             revealed: HashSet::new(),
             hover_toolbar: std::cell::Cell::new(None),
+            pinned_msg: None,
             picked_msgs: Default::default(),
             picking: false,
             settings_open: false,
@@ -1571,6 +1575,7 @@ impl RustCord {
         self.reply = None;
         self.editing = None;
         self.context_menu = None;
+        self.pinned_msg = None;
     }
 
     // ---- events -----------------------------------------------------------
@@ -2419,6 +2424,7 @@ impl RustCord {
             self.reply = None;
             self.editing = None;
             self.context_menu = None;
+            self.pinned_msg = None;
             self.emoji_picker = None;
             self.profile = None;
             self.thread_panel = None;
