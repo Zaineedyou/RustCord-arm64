@@ -320,7 +320,41 @@ pub struct VoicePrefs {
     pub overlay_lock_mods: u32,
     /// Where the overlay was put (screen pixels); `None`: the top left of the main screen.
     pub overlay_pos: Option<(i32, i32)>,
+    /// The classic voice changer ("Voice Changer" in Voice & Video settings): plain DSP
+    /// put through the microphone processing last, whenever it is on.
+    pub voice_changer_enabled: bool,
+    /// Pitch multiplier (0.5–2.0).
+    pub vc_pitch: f32,
+    /// Robot ring modulator carrier in Hz (0 = off).
+    pub vc_ring_hz: f32,
+    /// Soft-clipping drive (1.0–4.0).
+    pub vc_drive: f32,
+    /// Tone low-pass cutoff in Hz.
+    pub vc_tone_hz: f32,
+    /// Thinning high-pass in Hz.
+    pub vc_thin_hz: f32,
 }
+
+/// One named set of voice changer knobs, shown as a preset button.
+pub struct VoiceChangerPreset {
+    pub name: &'static str,
+    pub pitch: f32,
+    pub ring_hz: f32,
+    pub drive: f32,
+    pub tone_hz: f32,
+    pub thin_hz: f32,
+}
+
+/// The built-in voice changer presets. "Normal" is the untouched microphone.
+pub const VOICE_CHANGER_PRESETS: &[VoiceChangerPreset] = &[
+    VoiceChangerPreset { name: "Normal", pitch: 1.0, ring_hz: 0.0, drive: 1.0, tone_hz: 16_000.0, thin_hz: 20.0 },
+    VoiceChangerPreset { name: "Chipmunk", pitch: 1.5, ring_hz: 0.0, drive: 1.2, tone_hz: 16_000.0, thin_hz: 20.0 },
+    VoiceChangerPreset { name: "Deep", pitch: 0.7, ring_hz: 0.0, drive: 1.4, tone_hz: 7_000.0, thin_hz: 20.0 },
+    VoiceChangerPreset { name: "Demon", pitch: 0.55, ring_hz: 0.0, drive: 2.4, tone_hz: 4_000.0, thin_hz: 40.0 },
+    VoiceChangerPreset { name: "Robot", pitch: 1.0, ring_hz: 35.0, drive: 2.2, tone_hz: 9_000.0, thin_hz: 60.0 },
+    VoiceChangerPreset { name: "Radio", pitch: 1.0, ring_hz: 0.0, drive: 1.8, tone_hz: 3_400.0, thin_hz: 800.0 },
+    VoiceChangerPreset { name: "Big", pitch: 0.85, ring_hz: 0.0, drive: 1.3, tone_hz: 5_000.0, thin_hz: 20.0 },
+];
 
 impl Default for VoicePrefs {
     fn default() -> Self {
@@ -377,6 +411,12 @@ impl Default for VoicePrefs {
             overlay_lock_key: 0xc0,
             overlay_lock_mods: 4,
             overlay_pos: None,
+            voice_changer_enabled: false,
+            vc_pitch: 1.0,
+            vc_ring_hz: 0.0,
+            vc_drive: 1.0,
+            vc_tone_hz: 16_000.0,
+            vc_thin_hz: 20.0,
         }
     }
 }
@@ -466,6 +506,14 @@ impl VoicePrefs {
             input_sensitivity_db: self.input_sensitivity,
             automatic_sensitivity: self.auto_sensitivity(),
             stream_attenuation: if self.stream_attenuation { self.stream_attenuation_strength.clamp(0.0, 100.0) / 100.0 } else { 0.0 },
+            voice_changer: voice::VoiceChanger {
+                enabled: self.voice_changer_enabled,
+                pitch: self.vc_pitch,
+                ring_hz: self.vc_ring_hz,
+                drive: self.vc_drive,
+                tone_hz: self.vc_tone_hz,
+                thin_hz: self.vc_thin_hz,
+            },
         }
     }
 }
