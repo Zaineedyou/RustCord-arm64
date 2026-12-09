@@ -1125,11 +1125,21 @@ fn centred_without_line_gap(data: FontData) -> FontData {
 
 /// The face of a font collection whose family (name ID 1 or 16) is `family`.
 fn face_named(data: &[u8], family: &str) -> Option<u32> {
+    face_where(data, |n| n == family)
+}
+
+/// The first face of a collection whose family contains `part` (for a
+/// collection whose families are named differently, like Android's Mono CJK).
+fn face_containing(data: &[u8], part: &str) -> Option<u32> {
+    face_where(data, |n| n.contains(part))
+}
+
+fn face_where(data: &[u8], family: impl Fn(&str) -> bool) -> Option<u32> {
     let faces = ttf_parser::fonts_in_collection(data).unwrap_or(1);
     (0..faces).find(|&index| {
         ttf_parser::Face::parse(data, index).is_ok_and(|face| {
             face.names().into_iter().any(|name| {
-                matches!(name.name_id, ttf_parser::name_id::FAMILY | ttf_parser::name_id::TYPOGRAPHIC_FAMILY) && name.to_string().is_some_and(|n| n == family)
+                matches!(name.name_id, ttf_parser::name_id::FAMILY | ttf_parser::name_id::TYPOGRAPHIC_FAMILY) && name.to_string().is_some_and(|n| family(&n))
             })
         })
     })
@@ -1190,6 +1200,11 @@ const SYSTEM_FALLBACKS: &[(&str, &str, bool)] = if cfg!(windows) {
         ("noto-cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", false),
         ("noto-cjk-arch", "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", false),
         ("noto-cjk-fedora", "/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc", false),
+        // Bellatrix binds the phone's own Noto Sans CJK collection here, and
+        // a plain Android root has it at the second path: without either,
+        // Japanese, Korean and Chinese draw as boxes.
+        ("noto-cjk-android", "/usr/share/fonts/android/NotoSansCJK-Regular.ttc", false),
+        ("noto-cjk-system", "/system/fonts/NotoSansCJK-Regular.ttc", false),
         // Thai.
         ("noto-thai", "/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf", false),
         ("noto-thai-arch", "/usr/share/fonts/noto/NotoSansThai-Regular.ttf", false),
@@ -1260,7 +1275,12 @@ fn font_definitions(theme: &ThemeFont, language: Option<Cjk>) -> FontDefinitions
         let file = if cfg!(windows) { windows_fonts().join(path) } else { std::path::PathBuf::from(path) };
         let Some(mut data) = font_file(file) else { continue };
         if let Some(face) = face {
-            data.index = face_named(&data.font, face).unwrap_or(0);
+            // The exact family, else the same language's forms in a
+            // differently named collection (Android's Mono CJK faces).
+            let language = face.rsplit(' ').next().unwrap_or_default();
+            data.index = face_named(&data.font, face)
+                .or_else(|| face_containing(&data.font, &format!("CJK {language}")))
+                .unwrap_or(0);
         }
         if Cjk::of_font(key).is_some() || key.starts_with("noto-cjk") {
             data = centred_without_line_gap(data);
