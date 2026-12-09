@@ -99,6 +99,11 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     #[cfg(target_os = "linux")]
+    if std::env::args().any(|arg| arg == "--rustcord-captcha-helper") {
+        captcha_view::run_linux_helper();
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
     linux::prefer_x11();
     // The uninstaller's "delete my saved login": end every saved session at
     // Discord and forget it, with no window.

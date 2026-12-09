@@ -77,6 +77,12 @@ fn with_env(mut cmd: std::process::Command, env: &[(&str, Option<OsString>)]) ->
     cmd
 }
 
+/// Whether the window runs as a native Wayland window (the phone), where
+/// embedded child WebViews are unavailable and pages need their own window.
+pub fn native_wayland() -> bool {
+    NATIVE_WAYLAND.load(Ordering::Relaxed)
+}
+
 pub fn wayland_display_for_login() -> Option<OsString> {
     WAYLAND_DISPLAY_FOR_LOGIN.get().cloned().flatten()
 }

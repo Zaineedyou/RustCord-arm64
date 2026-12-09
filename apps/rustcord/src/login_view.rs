@@ -569,7 +569,7 @@ fn run_linux_helper_inner() -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn write_helper_ready() -> std::io::Result<()> {
+pub(crate) fn write_helper_ready() -> std::io::Result<()> {
     use std::io::Write;
     let mut stdout = std::io::stdout().lock();
     writeln!(stdout, "READY")?;
@@ -577,7 +577,7 @@ fn write_helper_ready() -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn write_helper_event(kind: &str, value: &str) -> std::io::Result<()> {
+pub(crate) fn write_helper_event(kind: &str, value: &str) -> std::io::Result<()> {
     use base64::Engine as _;
     use std::io::Write;
     if value.len() > MAX_HELPER_MESSAGE_BYTES {
