@@ -1,11 +1,11 @@
 #!/bin/sh
-# Packs a release build into dist/RustCord-<version>-linux-x86_64.tar.gz with
+# Packs a release build into dist/RustCord-<version>-linux-arm64.tar.gz with
 # its .sha256. Run from the repository root after
 # `cargo build --release -p rustcord`.
 set -eu
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-name="RustCord-$version-linux-x86_64"
+name="RustCord-$version-linux-arm64"
 stage="dist/$name"
 
 rm -rf "$stage"

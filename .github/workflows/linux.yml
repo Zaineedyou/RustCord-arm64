@@ -1,24 +1,17 @@
-# Builds RustCord for Linux on GitHub's machines. Every push gets a download
-# under the run's "Artifacts"; a published release also gets the .tar.gz
-# attached next to the Windows installer.
-name: Linux build
+# Builds RustCord for Linux ARM64 on GitHub's native ARM64 runner.
+name: Linux ARM64 build
 
 on:
   push:
-    branches: [main, linux]
-  pull_request:
-  release:
-    types: [published]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    # The oldest supported Ubuntu with WebKitGTK 4.1: the binary then runs on
-    # Ubuntu 22.04+, Debian 12+, Fedora 36+ and other distributions this new.
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,8 +30,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        # The badge registry's address comes from a repository secret, like
-        # registry-url.local on Windows; without it the build has no registry.
         env:
           RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
         run: cargo build --locked --release -p rustcord
@@ -46,44 +37,23 @@ jobs:
       - name: Package
         run: sh packaging/linux/package.sh
 
-      - name: Memory check
-        # How much RAM the build holds on Linux (the demo on a virtual screen,
-        # sampled for 75 s), in the run's summary. For information only: it
-        # never fails the build.
-        continue-on-error: true
-        run: |
-          sudo apt-get install -y --no-install-recommends xvfb libxkbcommon-x11-0 libgl1-mesa-dri libglx-mesa0 libegl-mesa0
-          sh packaging/linux/memory-check.sh target/release/rustcord 75
-
       - uses: actions/upload-artifact@v7
         with:
-          name: rustcord-linux-x86_64
+          name: rustcord-linux-arm64
           path: |
             dist/*.tar.gz
             dist/*.tar.gz.sha256
 
       - name: Test
+        # Results only: a failing test still leaves the phone a build to install.
+        continue-on-error: true
         run: cargo test --locked -p discord -p rencord -p voice -p rustcord
 
-  release:
-    # The only job that may write to the repository: it attaches what `build`
-    # made, and runs nothing from the repository itself.
-    needs: build
-    # As before, the build is attached even when a later step of `build` (the
-    # tests) failed. Without a build there is nothing to download, and this fails.
-    if: ${{ !cancelled() && github.event_name == 'release' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: rustcord-linux-x86_64
-          path: dist
-
-      - name: Attach to the release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          tag="v${version}-arm64"
+          gh release create "$tag" dist/*.tar.gz dist/*.tar.gz.sha256 --title "RustCord ${version} (Linux ARM64)" --notes "ARM64 build from VRonGitHub/RustCord" || \
+          gh release upload "$tag" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber
