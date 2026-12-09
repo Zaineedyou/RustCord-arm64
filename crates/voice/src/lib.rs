@@ -85,7 +85,7 @@ pub use audio::call_input_level_db;
 pub use ogg_opus::decode_ogg_opus;
 pub(crate) use presentation::{PlaybackFrame, Presentation};
 pub use settings::{
-    AudioDevice, AudioDevices, AudioSettings, MicTest, audio_devices, audio_settings,
+    AudioDevice, AudioDevices, AudioSettings, MicTest, VoiceChanger, audio_devices, audio_settings,
     set_audio_settings, set_macos_cameras, set_push_to_talk, set_video_hardware_acceleration,
 };
 

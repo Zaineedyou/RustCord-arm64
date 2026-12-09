@@ -204,6 +204,22 @@ fn mfa_codes_drop_grouping_but_passwords_do_not() {
 }
 
 /// A group label inside a section (Discord: 16 px semibold, e.g. "Default Themes").
+/// One voice changer slider: `set` stores the new value first, then it is applied
+/// live while dragged and saved when let go.
+fn vc_slider(ui: &mut Ui, t: &Theme, voice_ui: &mut crate::voice_call::VoiceUi, id: &str, label: &str, value: &mut f32, max: f32, text: &dyn Fn(f32) -> String, set: impl Fn(&mut crate::voice_call::VoiceUi, f32)) {
+    field_label(ui, t, label);
+    let (track, _) = ui.allocate_exact_size(vec2(ui.available_width().min(420.0), 24.0), Sense::hover());
+    let (changed, done) = super::voice_menu::paint_slider_fmt(ui, t, egui::Id::new(id), track, value, max, text);
+    if changed || done {
+        set(voice_ui, *value);
+        if done {
+            voice_ui.changed();
+        } else {
+            voice_ui.apply();
+        }
+    }
+}
+
 fn subheading(ui: &mut Ui, t: &Theme, text: &str) {
     let text = crate::i18n::tr(text);
     ui.add_space(8.0);
@@ -3410,6 +3426,47 @@ impl RustCord {
         if ptt {
             ui.add_space(8.0);
             self.ptt_shortcut_row(ui, t);
+        }
+
+        ui.add_space(16.0);
+        subheading(ui, t, "Voice Changer");
+        if let Some(on) = toggle_row(ui, t, "Voice Changer", "Classic effects on your microphone — pitch, robot ring modulation, drive and tone. Heard in calls and in the mic test above.", self.voice_ui.prefs.voice_changer_enabled) {
+            self.voice_ui.prefs.voice_changer_enabled = on;
+            self.voice_ui.changed();
+        }
+        if self.voice_ui.prefs.voice_changer_enabled {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                for preset in crate::voice_call::VOICE_CHANGER_PRESETS {
+                    let prefs = &self.voice_ui.prefs;
+                    let selected = (preset.pitch - prefs.vc_pitch).abs() < 0.01
+                        && (preset.ring_hz - prefs.vc_ring_hz).abs() < 0.5
+                        && (preset.drive - prefs.vc_drive).abs() < 0.01
+                        && (preset.tone_hz - prefs.vc_tone_hz).abs() < 1.0
+                        && (preset.thin_hz - prefs.vc_thin_hz).abs() < 1.0;
+                    let fill = if selected { t.accent } else { t.bg_secondary };
+                    if ui.add(egui::Button::new(RichText::new(crate::i18n::tr(preset.name)).size(13.0).color(t.text_normal)).fill(fill)).clicked() {
+                        self.voice_ui.prefs.vc_pitch = preset.pitch;
+                        self.voice_ui.prefs.vc_ring_hz = preset.ring_hz;
+                        self.voice_ui.prefs.vc_drive = preset.drive;
+                        self.voice_ui.prefs.vc_tone_hz = preset.tone_hz;
+                        self.voice_ui.prefs.vc_thin_hz = preset.thin_hz;
+                        self.voice_ui.changed();
+                    }
+                }
+            });
+            // Each slider: applied live while dragged, saved when let go.
+            let mut v = (self.voice_ui.prefs.vc_pitch.clamp(0.5, 2.0) - 0.5) * 100.0;
+            vc_slider(ui, t, &mut self.voice_ui, "vc_pitch", "Pitch", &mut v, 150.0, &|v| format!("{:.2}×", v / 100.0 + 0.5), |ui, v| ui.prefs.vc_pitch = v / 100.0 + 0.5);
+            let mut v = self.voice_ui.prefs.vc_ring_hz.clamp(0.0, 250.0);
+            vc_slider(ui, t, &mut self.voice_ui, "vc_ring", "Ring modulation", &mut v, 250.0, &|v| format!("{v:.0} Hz"), |ui, v| ui.prefs.vc_ring_hz = v);
+            let mut v = (self.voice_ui.prefs.vc_drive.clamp(1.0, 4.0) - 1.0) * 100.0;
+            vc_slider(ui, t, &mut self.voice_ui, "vc_drive", "Drive", &mut v, 300.0, &|v| format!("{:.1}×", v / 100.0 + 1.0), |ui, v| ui.prefs.vc_drive = v / 100.0 + 1.0);
+            let tone = self.voice_ui.prefs.vc_tone_hz.clamp(300.0, 16_000.0);
+            let mut v = ((tone / 300.0).ln() / (16_000.0_f32 / 300.0).ln() * 100.0).clamp(0.0, 100.0);
+            vc_slider(ui, t, &mut self.voice_ui, "vc_tone", "Tone (low-pass)", &mut v, 100.0, &|v| format!("{:.0} Hz", 300.0 * (16_000.0_f32 / 300.0).powf(v / 100.0)), |ui, v| ui.prefs.vc_tone_hz = 300.0 * (16_000.0_f32 / 300.0).powf(v.clamp(0.0, 100.0) / 100.0));
+            let mut v = self.voice_ui.prefs.vc_thin_hz.clamp(20.0, 1_000.0) - 20.0;
+            vc_slider(ui, t, &mut self.voice_ui, "vc_thin", "Thin (high-pass)", &mut v, 980.0, &|v| format!("{:.0} Hz", v + 20.0), |ui, v| ui.prefs.vc_thin_hz = v + 20.0);
         }
         ui.add_space(12.0);
 

@@ -39,6 +39,32 @@ pub struct AudioSettings {
     /// Input sensitivity: the microphone level (dBFS, `-80.0..=0.0`) above which you are sent
     /// and shown as speaking. Quieter sound, such as headphone bleed, is dropped.
     pub input_sensitivity_db: f32,
+    /// The classic voice changer effects (pitch, robot ring modulation, drive and tone),
+    /// applied after the other processing. Off (the default) is the bare microphone.
+    pub voice_changer: VoiceChanger,
+}
+
+/// The voice changer's knobs. Plain DSP, no machine learning: a modulated-delay pitch
+/// shift, a ring modulator, soft clipping and one-pole tone filters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VoiceChanger {
+    /// Whether the effects are on at all.
+    pub enabled: bool,
+    /// Pitch multiplier, `0.5..=2.0` (1 = unchanged; 0.5 an octave down, 2 up).
+    pub pitch: f32,
+    /// Ring modulator carrier in Hz; `0` is off (around 30–60 Hz is the robot sound).
+    pub ring_hz: f32,
+    /// Soft-clipping drive, `1.0..=4.0` (1 = clean).
+    pub drive: f32,
+    /// Low-pass tone cutoff in Hz, `300..=16000` (16000 is effectively open).
+    pub tone_hz: f32,
+    /// High-pass thinning in Hz, `20..=1000` (20 is effectively open; 800 is a telephone).
+    pub thin_hz: f32,
+}
+impl Default for VoiceChanger {
+    fn default() -> Self {
+        Self { enabled: false, pitch: 1.0, ring_hz: 0.0, drive: 1.0, tone_hz: 16_000.0, thin_hz: 20.0 }
+    }
 }
 impl Default for AudioSettings {
     fn default() -> Self {
@@ -52,6 +78,7 @@ impl Default for AudioSettings {
             automatic_gain_control: false,
             listen_to_mic: false,
             input_sensitivity_db: f32::from(crate::audio::SEND_THRESHOLD_DB),
+            voice_changer: VoiceChanger::default(),
         }
     }
 }
@@ -64,6 +91,12 @@ static DEVICES: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None
 static DEVICE_REVISION: AtomicU64 = AtomicU64::new(0);
 static INPUT_GAIN: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static OUTPUT_GAIN: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static VC_ENABLED: AtomicBool = AtomicBool::new(false);
+static VC_PITCH: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static VC_RING: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
+static VC_DRIVE: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static VC_TONE: AtomicU32 = AtomicU32::new(16_000.0f32.to_bits());
+static VC_THIN: AtomicU32 = AtomicU32::new(20.0f32.to_bits());
 static ISOLATION: AtomicBool = AtomicBool::new(false);
 static ECHO_CANCELLATION: AtomicBool = AtomicBool::new(false);
 static GAIN_CONTROL: AtomicBool = AtomicBool::new(false);
@@ -96,6 +129,14 @@ pub fn set_audio_settings(settings: &AudioSettings) {
         crate::audio::SEND_THRESHOLD_DB
     };
     SENSITIVITY.store(sensitivity, Ordering::Release);
+    let vc = &settings.voice_changer;
+    let clamp = |value: f32, min: f32, max: f32, fallback: f32| if value.is_finite() { value.clamp(min, max) } else { fallback };
+    VC_ENABLED.store(vc.enabled, Ordering::Release);
+    VC_PITCH.store(clamp(vc.pitch, 0.5, 2.0, 1.0).to_bits(), Ordering::Release);
+    VC_RING.store(clamp(vc.ring_hz, 0.0, 250.0, 0.0).to_bits(), Ordering::Release);
+    VC_DRIVE.store(clamp(vc.drive, 1.0, 4.0, 1.0).to_bits(), Ordering::Release);
+    VC_TONE.store(clamp(vc.tone_hz, 300.0, 16_000.0, 16_000.0).to_bits(), Ordering::Release);
+    VC_THIN.store(clamp(vc.thin_hz, 20.0, 1_000.0, 20.0).to_bits(), Ordering::Release);
     let mut chosen = devices();
     let wanted = (settings.input_device.clone(), settings.output_device.clone());
     if *chosen != wanted {
@@ -117,6 +158,20 @@ pub fn audio_settings() -> AudioSettings {
         automatic_gain_control: GAIN_CONTROL.load(Ordering::Acquire),
         listen_to_mic: listen_to_mic(),
         input_sensitivity_db: f32::from(send_threshold_db()),
+        voice_changer: voice_changer(),
+    }
+}
+
+/// The voice changer knobs currently in effect.
+pub(crate) fn voice_changer() -> VoiceChanger {
+    let bits = |value: &AtomicU32| f32::from_bits(value.load(Ordering::Acquire));
+    VoiceChanger {
+        enabled: VC_ENABLED.load(Ordering::Acquire),
+        pitch: bits(&VC_PITCH),
+        ring_hz: bits(&VC_RING),
+        drive: bits(&VC_DRIVE),
+        tone_hz: bits(&VC_TONE),
+        thin_hz: bits(&VC_THIN),
     }
 }
 
@@ -207,6 +262,86 @@ pub(crate) fn scale(frame: &mut Frame, gain: f32) {
     }
 }
 
+/// The voice changer's effects on one 48 kHz mono stream: pitch by two modulated delay
+/// taps crossfaded at their wraps (the harmonizer trick, a few percent of a core), then
+/// ring modulation, a thinning high-pass, a tone low-pass and soft clipping.
+struct VoiceFx {
+    delay: Box<[f32; 8192]>,
+    write: usize,
+    /// Modulated-delay phase, wrapping once per pitch period.
+    phase: f32,
+    ring_phase: f32,
+    hp_in: f32,
+    hp_out: f32,
+    lp: f32,
+}
+impl Default for VoiceFx {
+    fn default() -> Self {
+        Self { delay: Box::new([0.0; 8192]), write: 0, phase: 0.0, ring_phase: 0.0, hp_in: 0.0, hp_out: 0.0, lp: 0.0 }
+    }
+}
+impl VoiceFx {
+    fn read(&self, delay: f32) -> f32 {
+        let at = (self.write as f32 - delay).rem_euclid(8192.0);
+        let base = at.floor() as usize;
+        let frac = at - base as f32;
+        let a = self.delay[base % 8192];
+        let b = self.delay[(base + 1) % 8192];
+        a + (b - a) * frac
+    }
+
+    fn apply(&mut self, frame: &mut Frame, vc: &VoiceChanger) {
+        const RATE: f32 = 48_000.0;
+        const RANGE: f32 = 2048.0;
+        const BASE: f32 = 1024.0;
+        let pitch = vc.pitch;
+        let shifting = (pitch - 1.0).abs() > 0.001;
+        let ring_step = if vc.ring_hz > 0.0 { std::f32::consts::TAU * vc.ring_hz / RATE } else { 0.0 };
+        let hp_alpha = {
+            let rc = 1.0 / (std::f32::consts::TAU * vc.thin_hz.max(1.0));
+            rc / (rc + 1.0 / RATE)
+        };
+        let lp_coeff = 1.0 - (-std::f32::consts::TAU * vc.tone_hz / RATE).exp();
+        let drive_norm = vc.drive.tanh();
+        for sample in frame.iter_mut() {
+            let input = if sample.is_finite() { *sample } else { 0.0 };
+            self.delay[self.write] = input;
+            let mut x = if shifting {
+                self.phase = (self.phase + (1.0 - pitch) / RANGE).rem_euclid(1.0);
+                let p = self.phase;
+                let w = 0.5 - 0.5 * (std::f32::consts::TAU * p).cos();
+                self.read(BASE + p * RANGE) * w + self.read(BASE + (p + 0.5).rem_euclid(1.0) * RANGE) * (1.0 - w)
+            } else {
+                input
+            };
+            self.write = (self.write + 1) % 8192;
+            if ring_step > 0.0 {
+                self.ring_phase = (self.ring_phase + ring_step) % std::f32::consts::TAU;
+                x *= self.ring_phase.sin();
+            }
+            if vc.thin_hz > 20.5 {
+                let y = hp_alpha * (self.hp_out + x - self.hp_in);
+                self.hp_in = x;
+                self.hp_out = y;
+                x = y;
+            } else {
+                self.hp_in = x;
+                self.hp_out = x;
+            }
+            if vc.tone_hz < 15_900.0 {
+                self.lp += lp_coeff * (x - self.lp);
+                x = self.lp;
+            } else {
+                self.lp = x;
+            }
+            if vc.drive > 1.001 {
+                x = (x * vc.drive).tanh() / drive_norm;
+            }
+            *sample = if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
+        }
+    }
+}
+
 /// Microphone processing before the send gate: echo cancellation (`echo.rs`, about 9 ms of
 /// added latency), automatic gain control, "Voice Isolation" (RNNoise at 48 kHz, two 10 ms
 /// hops per 20 ms frame, about 10 ms of added latency) and the microphone volume. Each stage
@@ -216,6 +351,7 @@ pub(crate) struct Processing {
     echo: Option<Box<crate::echo::Canceller>>,
     agc: Option<crate::agc::Agc>,
     denoiser: Option<Box<nnnoiseless::DenoiseState<'static>>>,
+    voice_changer: Option<Box<VoiceFx>>,
 }
 impl Processing {
     /// 20 ms the speakers played: the echo canceller's reference (ignored while it is off).
@@ -270,6 +406,13 @@ impl Processing {
             self.denoiser = None;
         }
         scale(frame, input_gain());
+        // Last, after everything meant to clean the voice up: the changer colours it.
+        let changer = voice_changer();
+        if changer.enabled {
+            self.voice_changer.get_or_insert_default().apply(frame, &changer);
+        } else {
+            self.voice_changer = None;
+        }
         raised
     }
 }
@@ -379,8 +522,10 @@ mod tests {
             automatic_gain_control: true,
             listen_to_mic: true,
             input_sensitivity_db: -200.0,
+            voice_changer: VoiceChanger { enabled: true, pitch: 9.0, ring_hz: -5.0, drive: 99.0, tone_hz: 1.0, thin_hz: 99999.0 },
         });
         let now = audio_settings();
+        assert_eq!(now.voice_changer, VoiceChanger { enabled: true, pitch: 2.0, ring_hz: 0.0, drive: 4.0, tone_hz: 300.0, thin_hz: 1_000.0 });
         assert!(now.listen_to_mic && now.echo_cancellation);
         assert_eq!(now.input_sensitivity_db, -80.0);
         assert_eq!(now.input_device.as_deref(), Some("wasapi:mic"));
@@ -450,6 +595,52 @@ mod tests {
         processing.apply(&mut mic);
         assert!(processing.echo.is_none());
         assert_eq!(mic, frame(&echo, 0), "off leaves the microphone as it is");
+    }
+
+    #[test]
+    fn voice_changer_passes_at_neutral_and_shifts_the_pitch() {
+        let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sine = |frames: usize| -> Vec<Frame> {
+            let mut phase = 0.0f32;
+            (0..frames)
+                .map(|_| {
+                    std::array::from_fn(|_| {
+                        phase += std::f32::consts::TAU * 200.0 / 48_000.0;
+                        0.5 * phase.sin()
+                    })
+                })
+                .collect()
+        };
+        let frequency = |samples: &[f32]| -> f32 {
+            let crossings = samples.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+            crossings as f32 * 48_000.0 / samples.len() as f32
+        };
+        // Neutral (the default): samples come through exactly, state or not.
+        let mut fx = VoiceFx::default();
+        let mut frame = sine(1).remove(0);
+        let original = frame;
+        fx.apply(&mut frame, &VoiceChanger::default());
+        assert_eq!(frame, original);
+        // An octave up: a 200 Hz sine comes out near 400 Hz.
+        let changer = VoiceChanger { enabled: true, pitch: 2.0, ..VoiceChanger::default() };
+        let mut frames = sine(50);
+        for frame in &mut frames {
+            fx.apply(frame, &changer);
+        }
+        let heard = frequency(&frames[45..].concat());
+        assert!((320.0..480.0).contains(&heard), "pitch 2 of 200 Hz should be near 400 Hz, heard {heard}");
+        assert!(frames.iter().flatten().all(|s| s.is_finite() && s.abs() <= 1.0));
+        // Through Processing the stage exists only while enabled.
+        let mut settings = AudioSettings::default();
+        settings.voice_changer = changer;
+        set_audio_settings(&settings);
+        let mut processing = Processing::default();
+        let mut frame = sine(1).remove(0);
+        processing.apply(&mut frame);
+        assert!(processing.voice_changer.is_some());
+        set_audio_settings(&AudioSettings::default());
+        processing.apply(&mut frame);
+        assert!(processing.voice_changer.is_none(), "off frees the changer");
     }
 
     /// This machine's device list as RustCord sees it:
