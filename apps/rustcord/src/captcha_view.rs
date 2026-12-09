@@ -216,7 +216,7 @@ impl CaptchaView {
         Some(if answer == "!blocked" {
             Err(crate::i18n::trf("{service}'s script could not be loaded", &[("service", &self.service.name())]))
         } else if answer == "!closed" {
-            Err(crate::i18n::tr("The captcha window was closed."))
+            Err(crate::i18n::tr("The captcha window was closed.").to_string())
         } else {
             Ok(answer)
         })
