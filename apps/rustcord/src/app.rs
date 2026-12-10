@@ -10,7 +10,7 @@ use discord::model::{
 };
 use eframe::egui::{self, Pos2};
 use rencord::theme::Translation;
-use rencord::{DeleteAction, Altair};
+use rencord::{Altair as AltairPlugins, DeleteAction};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -151,7 +151,7 @@ pub struct Altair {
     pub login: LoginState,
 
     pub store: Store,
-    pub rencord: Altair,
+    pub rencord: AltairPlugins,
 
     pub theme: Theme,
     pub theme_css: String,
@@ -609,7 +609,7 @@ impl Altair {
         crate::spellcheck::install(&cc.egui_ctx);
 
         let config_dir = crate::paths::config_dir();
-        let rencord = Altair::load(config_dir.as_ref().map(|d| d.join("rencord.json")));
+        let rencord = AltairPlugins::load(config_dir.as_ref().map(|d| d.join("rencord.json")));
         let frequent = crate::features::load_frequent(config_dir.as_deref());
         let blocked_notice = !config_dir.as_ref().is_some_and(|d| d.join("blocked-notice-dismissed").exists());
         let expanded_folders = crate::features::load_open_folders(config_dir.as_deref());
