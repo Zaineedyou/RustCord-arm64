@@ -3139,8 +3139,9 @@ impl RustCord {
         heading(ui, t, "Themes");
         ui.label(
             RichText::new(crate::i18n::tr(
-                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. RustCord applies the theme's \
-                 colour variables (--background-primary, --text-normal, --brand-experiment, …) and the font it names, if it's installed on this PC.",
+                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. Altair applies the theme's \
+                 colour variables (--background-primary, --text-normal, --brand-experiment, …), the font it names if it's installed on this PC, \
+                 and its background image (background-image) behind translucent panels. Class-selector layout rules can't be translated.",
             ))
             .color(t.text_muted),
         );

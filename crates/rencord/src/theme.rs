@@ -61,6 +61,27 @@ pub struct Translation {
     pub variables_found: usize,
     pub warnings: Vec<String>,
     pub fonts: Fonts,
+    /// The first `background-image` URL in the theme, for the client to
+    /// draw behind its panels (BD themes put their wallpaper there).
+    pub background: Option<String>,
+}
+
+/// The first https `background-image` URL in the CSS, if any.
+pub fn extract_background_image(css: &str) -> Option<String> {
+    let css = strip_comments(css);
+    for part in css.split("background-image").skip(1) {
+        let Some(open) = part.find("url(") else { continue };
+        let rest = part[open + 4..].trim_start();
+        let quote = rest.chars().next();
+        let url: String = match quote {
+            Some(q @ ('"' | '\'')) => rest[1..].chars().take_while(|c| *c != q).collect(),
+            _ => rest.chars().take_while(|c| !matches!(c, ')' | ';' | ' ')).collect(),
+        };
+        if url.starts_with("https://") {
+            return Some(url);
+        }
+    }
+    None
 }
 
 /// URLs from `@import` rules, for the client to fetch and prepend.
@@ -86,7 +107,7 @@ pub fn extract_imports(css: &str) -> Vec<String> {
 pub fn translate(css: &str) -> Translation {
     let css = strip_comments(css);
     let vars = collect_vars(&css);
-    let mut t = Translation { variables_found: vars.len(), fonts: collect_fonts(&css, &vars), ..Default::default() };
+    let mut t = Translation { variables_found: vars.len(), fonts: collect_fonts(&css, &vars), background: extract_background_image(&css), ..Default::default() };
 
     for (slot, label, candidates) in SLOTS {
         for var in *candidates {
@@ -540,6 +561,16 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_image_url_is_extracted() {
+        assert_eq!(
+            extract_background_image(".app { background-image: url(https://example.com/wall.jpg); }").as_deref(),
+            Some("https://example.com/wall.jpg")
+        );
+        assert_eq!(extract_background_image(".app { background-image: url('http://example.com/wall.jpg'); }"), None);
+        assert_eq!(translate(".app { background-image: url(https://example.com/wall.jpg); }").background.as_deref(), Some("https://example.com/wall.jpg"));
+    }
 
     #[test]
     fn colors() {
