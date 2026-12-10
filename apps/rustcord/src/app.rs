@@ -3454,10 +3454,13 @@ impl Altair {
             crate::style::set_theme_background(report.background.clone());
             if report.background.is_some() {
                 // Let the wallpaper through: the great panels go translucent.
-                theme.bg_primary = theme.bg_primary.gamma_multiply(0.72);
-                theme.bg_secondary = theme.bg_secondary.gamma_multiply(0.88);
-                theme.bg_secondary_alt = theme.bg_secondary_alt.gamma_multiply(0.88);
-                theme.bg_tertiary = theme.bg_tertiary.gamma_multiply(0.88);
+                // An explicitly translucent color (QuickCSS rgba(...)) is kept
+                // as set; only opaque ones get the default fade.
+                let faded = |c: egui::Color32, factor: f32| if c.a() == 255 { c.gamma_multiply(factor) } else { c };
+                theme.bg_primary = faded(theme.bg_primary, 0.45);
+                theme.bg_secondary = faded(theme.bg_secondary, 0.65);
+                theme.bg_secondary_alt = faded(theme.bg_secondary_alt, 0.65);
+                theme.bg_tertiary = faded(theme.bg_tertiary, 0.65);
             }
             self.theme = theme;
             self.theme_report = Some(report);
