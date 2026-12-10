@@ -1,9 +1,9 @@
-//! # Rencord
+//! # Altair
 //!
-//! RustCord's built-in client-mod system: a native take on Vencord.
+//! Altair's built-in client-mod system: a native take on Vencord.
 //!
 //! Vencord plugins patch Discord's web bundle and React tree, which a native
-//! client doesn't have. Rencord instead exposes typed hooks at the points
+//! client doesn't have. Altair instead exposes typed hooks at the points
 //! Vencord plugins usually patch (sending, editing, incoming messages,
 //! deletions, typing and message context menus), so Vencord plugins can be
 //! ported natively. Settings are declarative and rendered by the client.
@@ -61,7 +61,7 @@ pub enum ActionOutcome {
     OpenUrl(String),
 }
 
-/// A Rencord plugin. Every hook has a no-op default, so a plugin only
+/// A Altair plugin. Every hook has a no-op default, so a plugin only
 /// implements what it needs.
 pub trait Plugin: Send {
     fn meta(&self) -> PluginMeta;
@@ -94,15 +94,21 @@ pub trait Plugin: Send {
         DeleteAction::Remove
     }
 
-    /// RustCord is about to send a typing indicator. Return `false` to suppress it.
+    /// Altair is about to send a typing indicator. Return `false` to suppress it.
     fn typing(&mut self, _cx: &Cx, _channel: Id) -> bool {
         true
     }
 
-    /// Whether RustCord may go idle/AFK from inactivity. Return `false` to
+    /// Whether Altair may go idle/AFK from inactivity. Return `false` to
     /// stay online no matter how long nobody touches the client.
     fn idle_allowed(&mut self, _cx: &Cx) -> bool {
         true
+    }
+
+    /// A custom presence activity (Custom RPC) to show as the current game,
+    /// as a gateway activity object. `None` shows none.
+    fn custom_activity(&mut self, _cx: &Cx) -> Option<serde_json::Value> {
+        None
     }
 
     /// A reply to `author`'s message in `channel` is being started. Return
@@ -159,7 +165,7 @@ struct ConfigFile {
     theme: ThemeConfig,
 }
 
-pub struct Rencord {
+pub struct Altair {
     entries: Vec<Entry>,
     path: Option<PathBuf>,
     me: Option<Id>,
@@ -175,7 +181,7 @@ impl Entry {
         match catch_unwind(AssertUnwindSafe(|| f(plugin, &cx))) {
             Ok(r) => r,
             Err(_) => {
-                log::error!("Rencord plugin {} panicked and was disabled", self.meta.id);
+                log::error!("Altair plugin {} panicked and was disabled", self.meta.id);
                 self.enabled = false;
                 self.crashed = Some("This plugin crashed and was disabled.".into());
                 fallback
@@ -184,7 +190,7 @@ impl Entry {
     }
 }
 
-impl Rencord {
+impl Altair {
     /// Load built-in plugins and saved settings from `path` (if any).
     pub fn load(path: Option<PathBuf>) -> Self {
         let file: ConfigFile = path
@@ -240,10 +246,10 @@ impl Rencord {
                     let _ = std::fs::create_dir_all(dir);
                 }
                 if let Err(e) = std::fs::write(path, json) {
-                    log::error!("couldn't save Rencord config: {e}");
+                    log::error!("couldn't save Altair config: {e}");
                 }
             }
-            Err(e) => log::error!("couldn't serialize Rencord config: {e}"),
+            Err(e) => log::error!("couldn't serialize Altair config: {e}"),
         }
     }
 
@@ -339,6 +345,17 @@ impl Rencord {
     /// Whether any enabled plugin forbids going idle/AFK.
     pub fn idle_allowed(&mut self) -> bool {
         self.each(|p, cx| p.idle_allowed(cx))
+    }
+
+    /// The first enabled plugin's custom presence activity, if any.
+    pub fn custom_activity(&mut self) -> Option<serde_json::Value> {
+        let me = self.me;
+        for e in self.entries.iter_mut().filter(|e| e.enabled) {
+            if let Some(activity) = e.guarded(me, None, |p, cx| p.custom_activity(cx)) {
+                return Some(activity);
+            }
+        }
+        None
     }
 
     /// Whether a new reply to `author` starts with its ping on.

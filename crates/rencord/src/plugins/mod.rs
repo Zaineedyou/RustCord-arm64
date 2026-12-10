@@ -1,4 +1,4 @@
-//! Built-in Rencord plugins. To add one: implement [`crate::Plugin`] in a new
+//! Built-in Altair plugins. To add one: implement [`crate::Plugin`] in a new
 //! module and register it in [`builtin`].
 
 mod always_trust;
@@ -6,6 +6,7 @@ mod anonymise_file_names;
 pub mod better_folders;
 mod better_nsfw_tag;
 mod clear_urls;
+mod custom_rpc;
 mod device_spoof;
 mod game_activity_toggle;
 mod member_count;
@@ -30,6 +31,7 @@ pub use anonymise_file_names::AnonymiseFileNames;
 pub use better_folders::BetterFolders;
 pub use better_nsfw_tag::BetterNsfwTag;
 pub use clear_urls::ClearUrls;
+pub use custom_rpc::CustomRpc;
 pub use device_spoof::DeviceSpoof;
 pub use game_activity_toggle::GameActivityToggle;
 pub use member_count::MemberCount;
@@ -59,6 +61,7 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(SilentTyping),
         Box::new(StayOnline),
         Box::new(DeviceSpoof),
+        Box::new(CustomRpc),
         Box::new(NoReplyMention),
         Box::new(TextReplace),
         Box::new(SendTimestamps),

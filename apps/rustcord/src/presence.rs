@@ -163,6 +163,10 @@ impl SelfPresence {
 
     fn activities(&self, now: u64) -> Vec<Value> {
         let mut all = Vec::new();
+        // A plugin's custom activity (Custom RPC) shows as the game.
+        if let Some(rpc) = CUSTOM_RPC.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            all.push(rpc);
+        }
         if let Some(cs) = self.custom.as_ref().filter(|c| c.expires_at_ms.is_none_or(|e| e > now)) {
             all.push(custom_status_activity(cs, &self.emoji));
         }
@@ -182,7 +186,7 @@ impl SelfPresence {
     /// The away check. Web changes idle, then afk, each on its own, and
     /// sends each: back from both, that is two presences a moment apart.
     fn check(&mut self, now: u64) {
-        // StayOnline (a Rencord plugin) holds the status where it is.
+        // StayOnline (a Altair plugin) holds the status where it is.
         let (idle_since, afk) = if STAY_ONLINE.load(Relaxed) {
             (None, false)
         } else {
@@ -291,7 +295,7 @@ fn activity_order(a: &Value, b: &Value) -> std::cmp::Ordering {
 // ---- being away ----------------------------------------------------------------
 
 static STARTED: OnceLock<u64> = OnceLock::new();
-/// When RustCord was last used, as far as it has counted (ms since the
+/// When Altair was last used, as far as it has counted (ms since the
 /// epoch; 0: not since the start).
 static ACTIVE: AtomicU64 = AtomicU64::new(0);
 /// The last click, wheel turn or key of a burst (ms since the epoch; 0:
@@ -308,6 +312,20 @@ static STAY_ONLINE: AtomicBool = AtomicBool::new(false);
 /// check at once, so turning it on clears an idle status right away.
 pub fn set_stay_online(on: bool) {
     if STAY_ONLINE.swap(on, Relaxed) != on {
+        back().notify_one();
+    }
+}
+
+/// The Custom RPC activity a plugin set (see `set_custom_rpc`), if any.
+static CUSTOM_RPC: Mutex<Option<Value>> = Mutex::new(None);
+
+/// Set (or clear) the custom activity shown in your presence, waking the
+/// check at once when it changes.
+pub fn set_custom_rpc(activity: Option<Value>) {
+    let mut slot = CUSTOM_RPC.lock().unwrap_or_else(|e| e.into_inner());
+    if *slot != activity {
+        *slot = activity;
+        drop(slot);
         back().notify_one();
     }
 }
@@ -346,7 +364,7 @@ pub fn note(events: &[egui::Event]) {
     }
 }
 
-/// You used RustCord in a way that counts at once: another channel, a
+/// You used Altair in a way that counts at once: another channel, a
 /// voice channel joined or left, your own voice.
 pub fn active() {
     ACTIVE.fetch_max(crate::app::now_ms(), Relaxed);
@@ -359,7 +377,7 @@ fn nudge() {
     }
 }
 
-/// When you last used RustCord, as web's IdleStore has it at `now`: a burst
+/// When you last used Altair, as web's IdleStore has it at `now`: a burst
 /// of input counts from half a second after it stopped.
 fn active_at(now: u64) -> u64 {
     last_used(*STARTED.get_or_init(crate::app::now_ms), ACTIVE.load(Relaxed), TYPED.load(Relaxed), now)
