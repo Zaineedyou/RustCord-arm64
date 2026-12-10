@@ -90,6 +90,27 @@ fn vulkan_gpu_present() -> bool {
     })
 }
 
+/// The saved DeviceSpoof plugin choice, read straight from its config file
+/// (see the call site in `main` for why this runs before the backend).
+fn apply_device_spoof() {
+    let Some(path) = paths::config_dir().map(|d| d.join("rencord.json")) else { return };
+    let Ok(bytes) = std::fs::read(&path) else { return };
+    let Ok(config) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return };
+    let Some(plugin) = config["plugins"]["DeviceSpoof"].as_object() else { return };
+    if plugin.get("enabled").and_then(|v| v.as_bool()) != Some(true) {
+        return;
+    }
+    let kind = match plugin["settings"]["device"].as_str() {
+        Some("android") => discord::fingerprint::DeviceKind::Android,
+        Some("ios") => discord::fingerprint::DeviceKind::Ios,
+        Some("windows") => discord::fingerprint::DeviceKind::Windows,
+        Some("macos") => discord::fingerprint::DeviceKind::Macos,
+        Some("linux") => discord::fingerprint::DeviceKind::Linux,
+        _ => discord::fingerprint::DeviceKind::Auto,
+    };
+    discord::fingerprint::set_device_spoof(kind);
+}
+
 fn main() -> eframe::Result<()> {
     // Before anything (the log, the saved accounts) is written there.
     cache::make_folders_private();
@@ -118,6 +139,10 @@ fn main() -> eframe::Result<()> {
     diagnostics::close_other_instances();
     diagnostics::idle::start();
     i18n::init();
+    // The DeviceSpoof plugin's choice, applied before the backend connects:
+    // plugin start() runs with the window, which can lose the race against
+    // the first IDENTIFY (and a RESUME never resends properties).
+    apply_device_spoof();
     let demo = std::env::args().any(|a| a == "--demo");
     // The network thread and the saved login's session start now, while the
     // window, its GPU context and the fonts are being set up.
