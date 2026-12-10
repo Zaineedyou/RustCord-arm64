@@ -48,7 +48,7 @@ impl Plugin for TextReplace {
             id: "TextReplace",
             name: "TextReplace",
             description: "Automatically replaces text in your messages before they're sent using custom rules.",
-            authors: &["RustCord", "DevModee"],
+            authors: &["Altair", "DevModee"],
             vencord_equivalent: Some("TextReplace"),
             default_enabled: false,
         }
@@ -92,7 +92,7 @@ impl Plugin for TextReplace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PluginSettings, Rencord, SettingValue};
+    use crate::{PluginSettings, Altair, SettingValue};
 
     fn settings(rules: &str, apply_on_edit: bool) -> PluginSettings {
         let mut s = PluginSettings::new(TextReplace.settings(), Default::default());
@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn works_through_rencord_manager() {
-        let mut r = Rencord::load(None);
+        let mut r = Altair::load(None);
         let idx = r
             .entries()
             .iter()

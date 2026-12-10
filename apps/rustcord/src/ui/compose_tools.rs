@@ -6,7 +6,7 @@
 
 use super::chat::UiAction;
 use super::SizedOffScreen;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::features::{CommandDraft, PickedEmoji, PickerTarget, PollDraft, ScheduleDraft, ThreadDraft};
 use crate::style::{icon, icon_font, overlay, Theme};
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Timelike};
@@ -458,7 +458,7 @@ fn option_defs(cmd: &Value, path: &[String]) -> Vec<Value> {
     opts.into_iter().filter(|o| !matches!(o["type"].as_u64(), Some(1 | 2))).collect()
 }
 
-impl RustCord {
+impl Altair {
     // ---- "+" menu -----------------------------------------------------------
 
     /// The "+" button was clicked: toggle the menu above it.

@@ -8,7 +8,7 @@
 
 use super::safety_pages::{dialog, features_with, first_frame, has_feature, heading, option_card, patch_guild, release_escape, run};
 use super::{btn, chan_job, combo, divider, help, icon_button, input, link, notice, section, tag_guild, tag_roles, title, vbool, vid, vstr, vu64, Act, Btn, ChanOpt, Theme};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::style::{bold, icon, icon_font};
 use discord::model::{channel_kind, Id};
@@ -23,10 +23,10 @@ use serde_json::{json, Value};
 /// makes the channel itself.
 const CREATE: Id = Id(1);
 
-/// Open this server on discord.com, for what RustCord doesn't show.
-fn open_on_web(app: &mut RustCord, g: Id) {
+/// Open this server on discord.com, for what Altair doesn't show.
+fn open_on_web(app: &mut Altair, g: Id) {
     app.ctx.open_url(egui::OpenUrl::new_tab(format!("https://discord.com/channels/{g}")));
-    app.toast(tr("Opened this server on discord.com: RustCord doesn't have that screen yet."), false);
+    app.toast(tr("Opened this server on discord.com: Altair doesn't have that screen yet."), false);
 }
 
 // ---- Access ----------------------------------------------------------------------------------------
@@ -63,7 +63,7 @@ struct Question {
     label: String,
     required: bool,
     choices: Vec<String>,
-    /// The field as Discord sent it: keys RustCord doesn't edit ride along.
+    /// The field as Discord sent it: keys Altair doesn't edit ride along.
     raw: Value,
 }
 
@@ -156,7 +156,7 @@ fn tag_access_guild(g: Id) -> String {
 }
 
 /// Start the page again from what Discord has.
-fn access_reload(app: &mut RustCord, g: Id) {
+fn access_reload(app: &mut Altair, g: Id) {
     app.ctx.data_mut(|d| {
         let s = d.get_temp_mut_or_default::<AccessUi>(access_id(g));
         s.draft = None;
@@ -164,7 +164,7 @@ fn access_reload(app: &mut RustCord, g: Id) {
     });
 }
 
-fn send_form(app: &mut RustCord, g: Id, body: Value) {
+fn send_form(app: &mut Altair, g: Id, body: Value) {
     app.api(&tag_verification_save(g), Method::PATCH, format!("/guilds/{g}/member-verification"), Some(body));
 }
 
@@ -228,7 +228,7 @@ fn access_plan(v: &Value, saved: &AccessDraft, d: &AccessDraft) -> Result<(Optio
     Ok((features, form))
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_access(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         title(ui, t, tr("Access"));
         let sid = access_id(g);
@@ -564,7 +564,7 @@ fn tag_everyone_perms(g: Id) -> String {
     format!("ss:community-perms:{g}")
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_community(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         let sid = community_id(g);
         let mut st: CommunityUi = ui.data(|d| d.get_temp(sid)).unwrap_or_default();
@@ -930,7 +930,7 @@ fn grouped(n: u64) -> String {
     out
 }
 
-impl RustCord {
+impl Altair {
     /// What's certain without Discord's analytics endpoints (which aren't
     /// public): member and online counts, Boosts, the server's age; the
     /// charts stay on discord.com.
@@ -968,9 +968,9 @@ impl RustCord {
             ui,
             t,
             if partnered {
-                tr("Growth, engagement and audience charts come from Discord's analytics, which RustCord doesn't show yet. Partner program stats are there too.")
+                tr("Growth, engagement and audience charts come from Discord's analytics, which Altair doesn't show yet. Partner program stats are there too.")
             } else {
-                tr("Growth, engagement and audience charts come from Discord's analytics, which RustCord doesn't show yet.")
+                tr("Growth, engagement and audience charts come from Discord's analytics, which Altair doesn't show yet.")
             },
         );
         ui.add_space(16.0);

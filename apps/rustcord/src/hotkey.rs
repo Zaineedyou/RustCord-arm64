@@ -1,4 +1,4 @@
-//! Keys read system-wide (also while RustCord isn't the focused window):
+//! Keys read system-wide (also while Altair isn't the focused window):
 //! Push-to-Talk's shortcut. Windows only; elsewhere nothing is ever pressed.
 //!
 //! While Push to Talk is on, a small thread looks at the key every 8 ms and
@@ -112,7 +112,7 @@ pub fn set_push_to_talk(key: Option<u32>) {
         voice::set_push_to_talk(Some(false));
     }
     WATCHER.call_once(|| {
-        let _ = std::thread::Builder::new().name("rustcord-ptt".into()).spawn(|| {
+        let _ = std::thread::Builder::new().name("altair-ptt".into()).spawn(|| {
             let mut released_at: Option<std::time::Instant> = None;
             let mut sending = false;
             loop {
@@ -131,7 +131,7 @@ pub fn set_push_to_talk(key: Option<u32>) {
                 };
                 if want != sending {
                     sending = want;
-                    // (Checked again: the mode may have changed while RustCord looked.)
+                    // (Checked again: the mode may have changed while Altair looked.)
                     if PTT_KEY.load(Ordering::Acquire) != 0 {
                         voice::set_push_to_talk(Some(sending));
                     }

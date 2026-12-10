@@ -9,7 +9,7 @@
 //! to know about the member (roles, timeout) comes from the store, the
 //! Members page's search results or, once per member, `GET …/members/{id}`.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::style::{bold, icon, icon_font, medium, overlay, Theme};
 use discord::model::{permissions, Id, User};
@@ -362,7 +362,7 @@ fn now_unix() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-impl RustCord {
+impl Altair {
     /// Open the member menu for `user` in `guild` at `pos` (a right-click on
     /// them in the member list, in chat, in voice or on the Members page).
     pub fn open_member_menu(&mut self, guild: Id, user: User, pos: Pos2) {

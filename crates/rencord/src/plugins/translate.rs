@@ -1,6 +1,6 @@
 //! Translate: "Translate" on a message opens its text in Google Translate,
 //! in the language you pick. (Vencord's Translate shows the translation in
-//! the chat; RustCord sends nothing to a translation service itself.)
+//! the chat; Altair sends nothing to a translation service itself.)
 
 use crate::{ActionOutcome, Cx, MessageAction, Plugin, PluginMeta, SettingDef};
 use discord::model::Message;
@@ -13,7 +13,7 @@ impl Plugin for Translate {
             id: "Translate",
             name: "Translate",
             description: "Adds \"Translate\" to the menu of messages with text: it opens the text in Google Translate, in your language.",
-            authors: &["RustCord", "MidnightKingg"],
+            authors: &["Altair", "MidnightKingg"],
             vencord_equivalent: Some("Translate"),
             default_enabled: false,
         }

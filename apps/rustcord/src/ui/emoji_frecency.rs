@@ -1,22 +1,22 @@
 //! Frequently Used emoji, kept the way Discord keeps them: in your frecency
 //! settings (settings-proto 2), so the picker shows the same emoji in
-//! RustCord and in Discord's apps. Emoji you send count in one list, emoji
+//! Altair and in Discord's apps. Emoji you send count in one list, emoji
 //! you react with in another (Discord's `emojiFrecency` and
 //! `emojiReactionFrecency`); server emoji count as well as Unicode ones.
 //!
-//! RustCord counts your uses on top of what Discord sent (as Discord's
+//! Altair counts your uses on top of what Discord sent (as Discord's
 //! client does with its pending uses), and, with Settings → Experimental →
 //! "Sync Frequently Used emoji", sends them back half a minute after the
 //! last one.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use discord::model::Id;
 use discord::settings_proto::encode_emoji_frecency_patch;
 use reqwest::Method;
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-/// How long after your last emoji RustCord waits before telling Discord:
+/// How long after your last emoji Altair waits before telling Discord:
 /// one request for a burst of uses.
 const SYNC_AFTER: Duration = Duration::from_secs(30);
 
@@ -109,7 +109,7 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-impl RustCord {
+impl Altair {
     /// You used these emoji (sent them, or reacted with them): count them
     /// now, and tell Discord after a while.
     pub fn track_emoji(&mut self, keys: Vec<String>, reaction: bool) {
@@ -155,7 +155,7 @@ impl RustCord {
             let sent = std::mem::take(&mut self.compose.emoji_sent);
             match r {
                 Ok(v) if v["out_of_date"].as_bool() == Some(true) => {
-                    // Changed elsewhere meanwhile: fetch it, RustCord's go on top, try again.
+                    // Changed elsewhere meanwhile: fetch it, Altair's go on top, try again.
                     log::info!("emoji frecency: changed elsewhere, merging");
                     self.compose.frecency_at = None;
                     self.want_frecency();

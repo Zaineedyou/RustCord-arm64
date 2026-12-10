@@ -4,7 +4,7 @@
 //! Discord's dialog (web module 609422), saved with
 //! `PATCH /users/@me/relationships/{id} {"nickname": …}`.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, medium, overlay, rgba};
 use discord::model::{Id, User};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Margin, Rect, Sense, Stroke, TextEdit};
@@ -37,7 +37,7 @@ fn tag(user: Id) -> String {
     format!("friend-nick:{user}")
 }
 
-impl RustCord {
+impl Altair {
     /// The user menus' row for `user`: "Add Friend Nickname", or "Change
     /// Friend Nickname" once they have one; None for anyone not a friend.
     pub fn friend_nickname_row(&self, user: Id) -> Option<&'static str> {

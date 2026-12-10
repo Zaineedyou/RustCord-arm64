@@ -3,7 +3,7 @@
 //! it on ("Always preview video"). Capture, encoding and sending are the voice
 //! crate's (`voice::Camera`, `VoiceHandle::set_camera`).
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use eframe::egui::{self, vec2, Align2, Button, Color32, Frame, Order, RichText, Sense};
 use std::sync::mpsc::Receiver;
@@ -67,7 +67,7 @@ impl CameraState {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// The camera button: on ↔ off (through the preview dialog when
     /// "Always preview video" is on).
     pub fn toggle_camera(&mut self) {

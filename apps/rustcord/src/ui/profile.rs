@@ -8,7 +8,7 @@ use super::chat::UiAction;
 use super::motion::{self, Motion};
 use super::profile_theme as theme;
 use super::{paint_avatar, paint_status_dot, status_label, SizedOffScreen};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::store::ChannelRow;
 use crate::style::{bold, icon, icon_font, overlay};
 use discord::model::{channel_kind, Id, Message, User};
@@ -158,7 +158,7 @@ fn paint_return_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
 }
 
 /// Card background with its drop shadow underneath (a Frame's own shadow
-/// would be painted over a background RustCord sets afterwards).
+/// would be painted over a background Altair sets afterwards).
 fn with_shadow(card: egui::Shape, rect: Rect) -> egui::Shape {
     egui::Shape::Vec(vec![egui::Shape::Rect(shadow().as_shape(rect, Rounding::same(12.0))), card])
 }
@@ -529,7 +529,7 @@ enum SwitchTo {
     Guild(Id),
 }
 
-impl RustCord {
+impl Altair {
     /// (emoji, text) custom status for a user.
     /// (emoji image URL, text) of a user's custom status.
     pub(crate) fn custom_status_of(&self, user: Id) -> Option<(Option<String>, String)> {
@@ -1097,7 +1097,7 @@ impl RustCord {
         let mut out = CardOut::default();
         let expandable = kind != CardKind::Full;
         let data = self.profiles.get(&(user.id, guild));
-        // While this server's profile loads, show what RustCord already knows about
+        // While this server's profile loads, show what Altair already knows about
         // them (banner, bio, badges, theme from another server or their
         // global profile) instead of an empty card; roles wait for the real one.
         let exact = data.and_then(|r| r.as_ref().ok());
@@ -1370,7 +1370,7 @@ impl RustCord {
                     .map(|all| all.into_iter().filter(|b| b.owned && !b.hidden).collect::<Vec<_>>())
                     .filter(|rich| super::badges::icons_loaded(ui.ctx(), rich.iter().take(SHOWN), vec2(20.0, 20.0)))
             };
-            // RustCord's own badge (from its registry) comes after the six
+            // Altair's own badge (from its registry) comes after the six
             // Discord badges that are shown (before "+N"), and takes none of
             // their places.
             let rustcord = if user.bot || user.system { None } else { self.rustcord_member(user.id) };
@@ -3197,7 +3197,7 @@ impl RustCord {
                     self.paint_profile_effect(ui, left, sku, opened, CardKind::Full as u8, hovered);
                 }
                 // Dev aid: open scrolled to the bottom (screenshots can't scroll).
-                if crate::diagnostics::dev_var_os("RUSTCORD_DEV_PROFILE_BOTTOM").is_some() {
+                if crate::diagnostics::dev_var_os("ALTAIR_DEV_PROFILE_BOTTOM").is_some() {
                     ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
                 }
             });
@@ -3225,7 +3225,7 @@ impl RustCord {
                 labels.push((TAB_SERVERS, plural(servers_n, "No Mutual Servers", "1 Mutual Server", "{n} Mutual Servers")));
             }
             // Asked for the Board (or no tab yet) before the profile arrived:
-            // keep that until RustCord knows what there is.
+            // keep that until Altair knows what there is.
             if !labels.iter().any(|(k, _)| *k == tab) && !(matches!(tab, TAB_BOARD | TAB_FIRST) && profile.is_none()) {
                 tab = if tab == TAB_FIRST { labels[0].0 } else { TAB_ACTIVITY };
             }
@@ -3462,7 +3462,7 @@ impl RustCord {
             let (r, resp) = ui.allocate_exact_size(size, Sense::hover());
             ui.painter().add(Shadow { offset: vec2(0.0, 3.0), blur: 12.0, spread: 0.0, color: Color32::from_black_alpha(41) }.as_shape(r, Rounding::same(8.0)));
             let app = self.apps.get(&game);
-            // (Asked for again when all RustCord has is from before covers were fetched.)
+            // (Asked for again when all Altair has is from before covers were fetched.)
             if app.is_none_or(|a| a.game_cover.is_none()) {
                 self.apps_wanted.borrow_mut().insert(game);
             }
@@ -3884,7 +3884,7 @@ impl RustCord {
     /// opened it is not a click outside it.
     pub fn open_switcher(&mut self, ctx: &egui::Context) {
         // (Read before `data_mut`: asking the context for anything inside its
-        // closure waits on the lock that closure holds, and froze RustCord.)
+        // closure waits on the lock that closure holds, and froze Altair.)
         let pass = ctx.cumulative_pass_nr();
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("switcher_opened"), pass));
         self.switcher = Some(String::new());
@@ -4031,7 +4031,7 @@ fn value(ui: &mut Ui, t: &crate::style::Theme, text: &str) {
 }
 
 /// Discord's text-subtle: #b5bac1 on dark themes; on a profile theme (whose
-/// see-through text [`RustCord::card_text_theme`] sets) its 88 % ink.
+/// see-through text [`Altair::card_text_theme`] sets) its 88 % ink.
 fn subtle(t: &crate::style::Theme) -> Color32 {
     if t.text_normal.a() < 255 {
         t.header_secondary
@@ -4084,7 +4084,7 @@ fn returning_after(last_played: chrono::DateTime<chrono::Utc>, now: chrono::Date
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Discord's "Recent activity": a 12 px medium label, then a card each
     /// (mod 16 %, 12 px corners and padding, 8 px apart): a 60 px picture
     /// with 8 px corners, the title in 14 px semibold (a song's artists under

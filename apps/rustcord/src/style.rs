@@ -690,9 +690,9 @@ fn theme_font() -> std::sync::MutexGuard<'static, Option<ThemeFont>> {
     THEME_FONT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Use the fonts the current theme names, or RustCord's own when it names
+/// Use the fonts the current theme names, or Altair's own when it names
 /// none. Looking them up reads the PC's font files, so it runs on its own
-/// thread; RustCord's fonts are installed again once they're found.
+/// thread; Altair's fonts are installed again once they're found.
 pub fn use_theme_fonts(ctx: &egui::Context, asked: &rencord::theme::Fonts) {
     let mut guard = theme_font();
     let state = guard.get_or_insert_with(ThemeFont::default);
@@ -724,10 +724,10 @@ pub fn use_theme_fonts(ctx: &egui::Context, asked: &rencord::theme::Fonts) {
         for (found, asked, role) in [(&text, &asked.text, "Font"), (&code, &asked.code, "Code font")] {
             match found {
                 Found::Family(f) => notes.push(format!("{role}: {}", f.name)),
-                Found::Missing if asked.len() == 1 => notes.push(format!("{role}: {} isn't installed on this PC, so RustCord's is used", asked[0])),
-                Found::Missing => notes.push(format!("{role}: none of {} is installed on this PC, so RustCord's is used", asked.join(", "))),
+                Found::Missing if asked.len() == 1 => notes.push(format!("{role}: {} isn't installed on this PC, so Altair's is used", asked[0])),
+                Found::Missing => notes.push(format!("{role}: none of {} is installed on this PC, so Altair's is used", asked.join(", "))),
                 Found::Default if asked.is_empty() => {}
-                Found::Default => notes.push(format!("{role}: RustCord's")),
+                Found::Default => notes.push(format!("{role}: Altair's")),
             }
         }
         log::info!("theme: {} ({} ms)", notes.join("; "), started.elapsed().as_millis());
@@ -755,7 +755,7 @@ fn windows_fonts() -> std::path::PathBuf {
 }
 
 /// rrsans (gg sans) compiled into the exe (build.rs sets `rustcord_gg_sans` when
-/// the files are in `apps/rustcord/fonts/rrsans`): regular, semibold (RustCord's
+/// the files are in `apps/rustcord/fonts/rrsans`): regular, semibold (Altair's
 /// "bold": Discord's weight for names and headings) and mono.
 #[cfg(rustcord_gg_sans)]
 const EMBEDDED_GG_SANS: Option<(&[u8], &[u8], &[u8])> = Some((
@@ -784,8 +784,8 @@ const EMBEDDED_GG_SANS_STYLES: Option<(&[u8], &[u8], &[u8])> = Some((
 const EMBEDDED_GG_SANS_STYLES: Option<(&[u8], &[u8], &[u8])> = None;
 
 /// gg sans files on this PC, which win over the built-in copy: installed for
-/// the user or for everyone, or dropped into RustCord's `fonts` folder
-/// (`%APPDATA%\RustCord\RustCord\config\fonts`).
+/// the user or for everyone, or dropped into Altair's `fonts` folder
+/// (`%APPDATA%\Altair\Altair\config\fonts`).
 /// Returns (regular, heavy) font files; heavy prefers Semibold (Discord's
 /// weight for names and headers), then Bold, then Medium.
 fn find_gg_sans() -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
@@ -844,7 +844,7 @@ include!(concat!(env!("OUT_DIR"), "/dns_fonts.rs"));
 /// Display-name font ids that have a font registered (see `install_fonts`).
 static DNS_IDS: std::sync::OnceLock<Vec<u32>> = std::sync::OnceLock::new();
 
-/// The egui family for a Discord display-name font id, if RustCord has it.
+/// The egui family for a Discord display-name font id, if Altair has it.
 pub fn dns_family(font_id: u32) -> Option<FontFamily> {
     DNS_IDS.get()?.contains(&font_id).then(|| FontFamily::Name(format!("dns-{font_id}").into()))
 }
@@ -863,9 +863,9 @@ pub fn dns_letter_spacing(font_id: u32) -> f32 {
 /// Antialias text the way Windows is set to, as Discord's own app (Chromium)
 /// does: with ClearType on, glyphs are drawn per LCD subpixel in the screen's
 /// colour order, which makes them crisper than grayscale antialiasing.
-/// `RUSTCORD_TEXT_AA=gray|rgb|bgr` overrides the setting.
+/// `ALTAIR_TEXT_AA=gray|rgb|bgr` overrides the setting.
 fn use_system_text_antialiasing() {
-    let from_env = match std::env::var("RUSTCORD_TEXT_AA").ok().as_deref() {
+    let from_env = match std::env::var("ALTAIR_TEXT_AA").ok().as_deref() {
         Some("gray") => Some(0),
         Some("rgb") => Some(1),
         Some("bgr") => Some(2),
@@ -948,7 +948,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     install_font_definitions(ctx, guard.get_or_insert_with(ThemeFont::default));
 }
 
-/// Installs RustCord's fonts again when the interface language wants other
+/// Installs Altair's fonts again when the interface language wants other
 /// CJK fonts (see [`Cjk`]) than the installed ones were made for: Discord's
 /// locale arrives with READY, after the first frame, or changes in Settings.
 /// Called every frame; until the language changes, that is an atomic load.
@@ -974,7 +974,7 @@ fn follow_language(ctx: &egui::Context, language: Option<Cjk>) {
     ctx.request_repaint();
 }
 
-/// Builds RustCord's fonts, with the theme's in front, and hands them to egui.
+/// Builds Altair's fonts, with the theme's in front, and hands them to egui.
 /// (Called with the theme font's lock held, so two installs can't cross.)
 fn install_font_definitions(ctx: &egui::Context, theme: &ThemeFont) {
     install_fonts_for(ctx, theme, interface_cjk());
@@ -988,7 +988,7 @@ fn install_fonts_for(ctx: &egui::Context, theme: &ThemeFont, language: Option<Cj
 /// Chinese, Japanese and Korean share most of their characters (Han
 /// characters, their punctuation) but each draws them its own way, and each
 /// has its own font for them. Chrome takes them from the font of the page's
-/// language, which Discord sets to your locale; RustCord takes them from its
+/// language, which Discord sets to your locale; Altair takes them from its
 /// interface language's. Drawn from one font, a word's characters are all the
 /// same height; mixed (a Chinese character Yu Gothic lacks, from JhengHei),
 /// they aren't.
@@ -1063,7 +1063,7 @@ impl Cjk {
     }
 }
 
-/// RustCord's interface language, as far as CJK fonts go.
+/// Altair's interface language, as far as CJK fonts go.
 fn interface_cjk() -> Option<Cjk> {
     Cjk::of_locale(crate::i18n::locale())
 }
@@ -1156,7 +1156,7 @@ const SYSTEM_FALLBACKS: &[(&str, &str, bool)] = if cfg!(windows) {
         // channel and server names (・ ┃ ꒰ ୨ ᐢ ꕤ ༺ 𓍯 etc.); without these
         // they show as boxes. The files are mapped, not read: only the
         // pages a lookup touches are loaded, and those stay Windows' file
-        // cache rather than RustCord's own memory (a font's hinter is only
+        // cache rather than Altair's own memory (a font's hinter is only
         // made once it draws a glyph).
         // Chinese, Japanese and Korean: in this order (Yu Gothic covers
         // most Chinese characters too), or the interface language's own
@@ -1232,7 +1232,7 @@ const SYSTEM_FALLBACKS: &[(&str, &str, bool)] = if cfg!(windows) {
     &[]
 };
 
-/// RustCord's fonts, with the theme's in front, for an interface language.
+/// Altair's fonts, with the theme's in front, for an interface language.
 fn font_definitions(theme: &ThemeFont, language: Option<Cjk>) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let (gg_regular, gg_heavy) = find_gg_sans();
@@ -1384,7 +1384,7 @@ fn font_definitions(theme: &ThemeFont, language: Option<Cjk>) -> FontDefinitions
     let _ = DNS_IDS.set(ids);
 
     // Discord's own icons first (built from its SVGs into a font, at the Segoe
-    // code points RustCord uses plus a few new ones); anything they don't
+    // code points Altair uses plus a few new ones); anything they don't
     // cover falls back to Windows' Segoe Fluent Icons, then MDL2 (elsewhere,
     // to Discord's nearest icons).
     fonts.font_data.insert("discord-icons".into(), FontData::from_static(DISCORD_ICONS));
@@ -1404,17 +1404,17 @@ fn font_definitions(theme: &ThemeFont, language: Option<Cjk>) -> FontDefinitions
     icons.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     fonts.families.insert(FontFamily::Name(ICONS.into()), icons);
     // The system's own UI font when asked for (the launcher's, say):
-    // `RUSTCORD_UI_FONT` names a family fontconfig knows. Its faces go first
+    // `ALTAIR_UI_FONT` names a family fontconfig knows. Its faces go first
     // in every text family; whatever it lacks keeps the fonts above.
-    if let Some(family) = std::env::var("RUSTCORD_UI_FONT").ok().map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
+    if let Some(family) = std::env::var("ALTAIR_UI_FONT").ok().map(|f| f.trim().to_owned()).filter(|f| !f.is_empty()) {
         install_ui_font(&mut fonts, &family);
     }
     fonts
 }
 
-/// The theme's font in front of RustCord's, in each weight and style
-/// RustCord draws (the nearest face the font has, as a browser picks it); the
-/// characters it lacks still come from RustCord's fonts.
+/// The theme's font in front of Altair's, in each weight and style
+/// Altair draws (the nearest face the font has, as a browser picks it); the
+/// characters it lacks still come from Altair's fonts.
 fn add_theme_fonts(fonts: &mut FontDefinitions, theme: &ThemeFont) {
     let text = [(FontFamily::Proportional, 400, false), (FontFamily::Name(MEDIUM.into()), 500, false), (FontFamily::Name(BOLD.into()), 600, false), (FontFamily::Name(STRONG.into()), 700, false), (FontFamily::Name(ITALIC.into()), 400, true), (FontFamily::Name(STRONG_ITALIC.into()), 700, true)];
     let code = [(FontFamily::Monospace, 400, false)];
@@ -1437,7 +1437,7 @@ fn add_theme_fonts(fonts: &mut FontDefinitions, theme: &ThemeFont) {
     }
 }
 
-/// RustCord: the faces fontconfig has for `family`: (file, style, weight).
+/// Altair: the faces fontconfig has for `family`: (file, style, weight).
 fn fontconfig_faces(family: &str) -> Vec<(String, String, f32)> {
     let Ok(out) = std::process::Command::new("fc-list").arg(family).arg("-f").arg("%{file}\t%{style}\t%{weight}\n").output() else {
         return Vec::new();
@@ -1454,7 +1454,7 @@ fn fontconfig_faces(family: &str) -> Vec<(String, String, f32)> {
         .collect()
 }
 
-/// RustCord: the file of the face with one of `styles`, else the upright one of
+/// Altair: the file of the face with one of `styles`, else the upright one of
 /// `weight`, else any upright face (see `install_ui_font`).
 fn face_for(faces: &[(String, String, f32)], styles: &[&str], weight: f32) -> Option<String> {
     styles
@@ -1465,8 +1465,8 @@ fn face_for(faces: &[(String, String, f32)], styles: &[&str], weight: f32) -> Op
         .map(|(file, _, _)| file.clone())
 }
 
-/// RustCord: puts the system font `family` in front of every text family, so
-/// RustCord is drawn in the font the rest of the phone uses (see
+/// Altair: puts the system font `family` in front of every text family, so
+/// Altair is drawn in the font the rest of the phone uses (see
 /// `install_fonts`). Faces it doesn't have keep the built-in ones, and
 /// everything it can't draw (emoji, other scripts) still falls through.
 fn install_ui_font(fonts: &mut FontDefinitions, family: &str) {
@@ -1841,7 +1841,7 @@ mod tests {
         assert!(galley.rows[0].glyphs.windows(2).all(|w| w[0].pos.x < w[1].pos.x));
     }
 
-    /// A font a theme names is drawn in front of RustCord's, its own bold
+    /// A font a theme names is drawn in front of Altair's, its own bold
     /// and italic faces for bold and italic text, and in code too (#45).
     #[cfg(windows)]
     #[test]

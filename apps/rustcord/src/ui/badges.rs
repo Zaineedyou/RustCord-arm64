@@ -4,7 +4,7 @@
 //! window with its tier track, progress and "Customise Your Badges" (show,
 //! hide and reorder; saved with PATCH /users/@me/badges/settings).
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, overlay, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Key, Margin, Order, Rect, RichText, Rounding, ScrollArea, Sense, Stroke, Ui};
@@ -362,26 +362,26 @@ pub fn tooltip_row(ui: &mut Ui, t: &Theme, b: &BadgeInfo) {
     });
 }
 
-/// RustCord's own badge, which isn't one of Discord's (theirs are small numbers).
-const RUSTCORD_BADGE: u32 = u32::MAX;
-const RUSTCORD_ICON_URI: &str = "bytes://rustcord-badge.png";
-const RUSTCORD_ICON: &[u8] = include_bytes!("../../assets/icon-256.png");
+/// Altair's own badge, which isn't one of Discord's (theirs are small numbers).
+const ALTAIR_BADGE: u32 = u32::MAX;
+const ALTAIR_ICON_URI: &str = "bytes://altair-badge.png";
+const ALTAIR_ICON: &[u8] = include_bytes!("../../assets/icon-256.png");
 
-/// RustCord's own badge: the app's icon.
+/// Altair's own badge: the app's icon.
 pub fn rustcord_icon() -> egui::ImageSource<'static> {
-    egui::ImageSource::Bytes { uri: RUSTCORD_ICON_URI.into(), bytes: egui::load::Bytes::Static(RUSTCORD_ICON) }
+    egui::ImageSource::Bytes { uri: ALTAIR_ICON_URI.into(), bytes: egui::load::Bytes::Static(ALTAIR_ICON) }
 }
 
-/// What a RustCord badge tier asks of someone's join date.
+/// What a Altair badge tier asks of someone's join date.
 enum Since {
     /// Joined before this day (UTC): an early tier, kept for good.
     Before(i32, u32, u32),
-    /// On RustCord for at least this many days.
+    /// On Altair for at least this many days.
     Days(u64),
 }
 
-/// The RustCord badge's tiers; the first that fits is the one shown.
-const RUSTCORD_TIERS: [(&str, Since); 7] = [
+/// The Altair badge's tiers; the first that fits is the one shown.
+const ALTAIR_TIERS: [(&str, Since); 7] = [
     // The private builds, before the first public release (0.4.36).
     ("Pioneer", Since::Before(2026, 12, 2)),
     // The first public week, from 0.4.36.
@@ -400,19 +400,19 @@ pub fn rustcord_tier(joined: u64, now: u64) -> &'static str {
         Since::Before(y, m, d) => chrono::NaiveDate::from_ymd_opt(y, m, d).and_then(|day| day.and_hms_opt(0, 0, 0)).is_some_and(|day| (joined as i64) < day.and_utc().timestamp()),
         Since::Days(days) => now.saturating_sub(joined) >= days * 86_400,
     };
-    RUSTCORD_TIERS.iter().find(|(_, since)| fits(since)).map_or("Newcomer", |(name, _)| name)
+    ALTAIR_TIERS.iter().find(|(_, since)| fits(since)).map_or("Newcomer", |(name, _)| name)
 }
 
-/// The RustCord badge as a Discord badge, for Discord's hover card:
-/// "RustCord", its tier, "User since 02/12/2026".
+/// The Altair badge as a Discord badge, for Discord's hover card:
+/// "Altair", its tier, "User since 02/12/2026".
 fn rustcord_badge(m: &crate::registry::Membership, now: u64) -> BadgeInfo {
     let tier = rustcord_tier(m.joined, now).to_string();
     let since = chrono::DateTime::from_timestamp(m.joined as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%Y").to_string()).unwrap_or_default();
     BadgeInfo {
-        id: RUSTCORD_BADGE,
-        name: "RustCord".into(),
+        id: ALTAIR_BADGE,
+        name: "Altair".into(),
         info_label: crate::i18n::trf("User since {since}", &[("since", &since)]),
-        big_icon: Some(RUSTCORD_ICON_URI.into()),
+        big_icon: Some(ALTAIR_ICON_URI.into()),
         owned: true,
         current_tier: Some(tier.clone()),
         tiers: vec![BadgeTier { key: tier.clone(), name: crate::i18n::tr(&tier).to_string(), owned: true, ..Default::default() }],
@@ -420,17 +420,17 @@ fn rustcord_badge(m: &crate::registry::Membership, now: u64) -> BadgeInfo {
     }
 }
 
-/// The RustCord badge's hover card: Discord's ([`tooltip_above`]), and a
-/// green "Using RustCord right now" while they are.
+/// The Altair badge's hover card: Discord's ([`tooltip_above`]), and a
+/// green "Using Altair right now" while they are.
 pub fn rustcord_tooltip_above(ui: &Ui, anchor: Rect, t: &Theme, m: &crate::registry::Membership) {
     // (The card reads its art by address.)
-    ui.ctx().include_bytes(RUSTCORD_ICON_URI, RUSTCORD_ICON);
+    ui.ctx().include_bytes(ALTAIR_ICON_URI, ALTAIR_ICON);
     let b = rustcord_badge(m, chrono::Utc::now().timestamp().max(0) as u64);
-    hover_card(ui, anchor, t, RUSTCORD_BADGE, |ui| {
+    hover_card(ui, anchor, t, ALTAIR_BADGE, |ui| {
         tooltip(ui, t, &b);
         if m.online {
             ui.add_space(4.0);
-            line(ui, crate::i18n::tr("Using RustCord right now"), crate::style::medium(14.0), Color32::from_rgb(0x43, 0xa2, 0x5a), 18.0);
+            line(ui, crate::i18n::tr("Using Altair right now"), crate::style::medium(14.0), Color32::from_rgb(0x43, 0xa2, 0x5a), 18.0);
         }
     });
 }
@@ -465,7 +465,7 @@ fn rarity_chip(ui: &Ui, left: f32, y: f32, r: &Rarity) -> f32 {
     w
 }
 
-impl RustCord {
+impl Altair {
     /// Someone's badges from Discord's badge API (fetched once; None until then).
     pub fn badges_of(&self, user: Id) -> Option<Vec<BadgeInfo>> {
         let tag = format!("badges:{user}");

@@ -1,14 +1,14 @@
-//! RustCord's two folders: config (settings, saved accounts, the log) and
+//! Altair's two folders: config (settings, saved accounts, the log) and
 //! cache (account snapshots, pictures, sounds). Nothing else asks the system
 //! where they are.
 //!
 //! Unit tests get neither: whatever a test reaches that would read or write
-//! one finds none, so `cargo test` never touches the files of the RustCord in
+//! one finds none, so `cargo test` never touches the files of the Altair in
 //! use. (A test that needs a folder passes a temporary one.)
 //!
-//! A test window (started with `RUSTCORD_KEEP_OTHERS`, beside the RustCord in
+//! A test window (started with `ALTAIR_KEEP_OTHERS`, beside the Altair in
 //! use) gets a config folder of its own, so it never rewrites that
-//! RustCord's settings.
+//! Altair's settings.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -17,17 +17,18 @@ fn project() -> Option<directories::ProjectDirs> {
     if cfg!(test) {
         return None;
     }
+    // (The old name stays: existing installs keep their config and cache folders.)
     directories::ProjectDirs::from("dev", "RustCord", "RustCord")
 }
 
-/// `%APPDATA%\RustCord\RustCord\config` on Windows, `~/.config/rustcord` on
-/// Linux, `~/Library/Application Support/dev.RustCord.RustCord` on macOS.
+/// `%APPDATA%\Altair\Altair\config` on Windows, `~/.config/rustcord` on
+/// Linux, `~/Library/Application Support/dev.Altair.Altair` on macOS.
 /// A test window's is beside it, with `-test` added (see [`test_window_config`]).
 pub fn config_dir() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
         let config = project()?.config_dir().to_path_buf();
-        Some(if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() { test_window_config(&config) } else { config })
+        Some(if std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() { test_window_config(&config) } else { config })
     })
     .clone()
 }
@@ -52,7 +53,7 @@ fn test_window_config(config: &Path) -> PathBuf {
 }
 
 /// Copy a config folder's settings: everything but the logs and the
-/// `RUSTCORD_DUMP_API` hook's saved answers. A file the RustCord in use is
+/// `ALTAIR_DUMP_API` hook's saved answers. A file the Altair in use is
 /// replacing at that moment is left out rather than failing the copy.
 fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
@@ -69,8 +70,8 @@ fn copy_settings(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// `%LOCALAPPDATA%\RustCord\RustCord\cache` on Windows, `~/.cache/rustcord`
-/// on Linux, `~/Library/Caches/dev.RustCord.RustCord` on macOS.
+/// `%LOCALAPPDATA%\Altair\Altair\cache` on Windows, `~/.cache/rustcord`
+/// on Linux, `~/Library/Caches/dev.Altair.Altair` on macOS.
 pub fn cache_dir() -> Option<PathBuf> {
     project().map(|d| d.cache_dir().to_path_buf())
 }
@@ -97,14 +98,14 @@ mod tests {
                 }
             }
         }
-        assert!(asking.is_empty(), "these find RustCord's folders without crate::paths: {asking:?}");
+        assert!(asking.is_empty(), "these find Altair's folders without crate::paths: {asking:?}");
     }
 
     /// A test window's folder starts as a copy of the settings, then stays
     /// its own: a second test window doesn't copy over what the first changed.
     #[test]
     fn a_test_window_gets_its_own_copy_of_the_settings() {
-        let root = std::env::temp_dir().join(format!("rustcord-test-window-config-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("altair-test-window-config-{}", std::process::id()));
         let config = root.join("config");
         std::fs::create_dir_all(config.join("accounts").join("1")).unwrap();
         std::fs::create_dir_all(config.join("api-dump")).unwrap();

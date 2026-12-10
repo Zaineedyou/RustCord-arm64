@@ -8,12 +8,12 @@
 //! * a card is at most 516 px of grid + its borders, 8 / 16 / 16 / 12 px
 //!   padding, 8 px between parts (16 before media), three inline fields per
 //!   row on a 12-column grid, an 80 px thumbnail top-right;
-//! * videos with a real file play in RustCord's player, the others
+//! * videos with a real file play in Altair's player, the others
 //!   (YouTube, Twitch, SoundCloud…) in the provider's own player once you
 //!   press play; Spotify and Apple Music links get their players too.
 
 use super::chat::{fit, spoiler_colors, UiAction};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, overlay};
 use discord::model::{Component, Embed, EmbedMedia, Message, ReactionEmoji};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Rect, Response, RichText, Rounding, Sense, Stroke, Ui, Vec2};
@@ -308,7 +308,7 @@ pub(super) fn blurred(url: &str) -> String {
     format!("{base}{}format=webp&width=24&height=24", if base.contains('?') { '&' } else { '?' })
 }
 
-impl RustCord {
+impl Altair {
     /// All of a message's embeds, below its text.
     pub(super) fn embeds_ui(&self, ui: &mut Ui, m: &Message, actions: &mut Vec<UiAction>) {
         let cards = self.discord_setting("render_embeds", true);
@@ -422,7 +422,7 @@ impl RustCord {
         }
     }
 
-    /// An embed's video: RustCord's player when Discord proxies the file,
+    /// An embed's video: Altair's player when Discord proxies the file,
     /// otherwise the poster with Discord's play pill, which swaps in the
     /// provider's player.
     #[allow(clippy::too_many_arguments)]

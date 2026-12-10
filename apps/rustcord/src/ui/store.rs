@@ -3,7 +3,7 @@
 //! discord.com (payments and captchas), everything else is in-app.
 
 use super::paint_avatar;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::features::StorePage;
 use crate::style::{icon, icon_font, overlay, Theme};
@@ -121,11 +121,11 @@ enum StoreAction {
     Page(StorePage),
     ClaimedTab(bool),
     Retry(StorePage),
-    /// Play a video quest in RustCord.
+    /// Play a video quest in Altair.
     Watch(discord::Id),
 }
 
-impl RustCord {
+impl Altair {
     fn apply_store_action(&mut self, action: Option<StoreAction>) {
         match action {
             Some(StoreAction::Open(url)) => self.ctx.open_url(egui::OpenUrl::new_tab(url)),
@@ -164,10 +164,10 @@ impl RustCord {
     /// The video quest player: the clip, how much is watched, and the
     /// progress reports to Discord.
     pub fn quest_video_ui(&mut self, ctx: &egui::Context) {
-        // Dev aid: RUSTCORD_DEV_VIEW=quest-video plays the first video quest
+        // Dev aid: ALTAIR_DEV_VIEW=quest-video plays the first video quest
         // without reporting anything to Discord.
         static DEV_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if self.quest_video.is_none() && crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref() == Ok("quest-video") {
+        if self.quest_video.is_none() && crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("quest-video") {
             if let Some(Ok(list)) = &self.quests {
                 let pick = list.quests.iter().find_map(|q| q.video().map(|(task, url)| (q.id, q.config.messages.quest_name.clone(), url, task.target as f64)));
                 if let Some((id, title, url, target)) = pick.filter(|_| !DEV_STARTED.swap(true, std::sync::atomic::Ordering::Relaxed)) {

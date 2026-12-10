@@ -2,10 +2,10 @@
 
 ## Serein
 
-Parts of RustCord are adapted from [Serein](https://github.com/ViceVerse-cz/Serein)
+Parts of Altair are adapted from [Serein](https://github.com/ViceVerse-cz/Serein)
 (commit a0e72cc), used under its MIT license (Serein is MIT OR Apache-2.0):
 
-| RustCord file | Adapted from |
+| Altair file | Adapted from |
 | --- | --- |
 | `crates/discord/src/fingerprint.rs` | `crates/client-core/src/fingerprint.rs` |
 | `crates/discord/src/settings_proto.rs` | `crates/discord-protocol/src/guild_folders.rs`, `activity_sharing.rs` |
@@ -208,7 +208,7 @@ The platform logos directly in `apps/rustcord/assets/connections/` (the `.svg` f
 beside profile connections and in "Member Since") are from [Simple Icons](https://simpleicons.org)
 13.21.0, released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 (Its `add/` and `tile/` folders are covered under "Discord's artwork and fonts" below.)
-The logos themselves remain trademarks of their owners; RustCord only uses them
+The logos themselves remain trademarks of their owners; Altair only uses them
 to say which service an account is on, as Discord does.
 
 ## egui_glow and epaint
@@ -230,8 +230,8 @@ it does in Chrome:
 
 ## Discord's artwork and fonts
 
-RustCord reproduces Discord's interface, and these files are Discord's (or its licensors')
-own work. They are **not** covered by RustCord's licence and no licence to them
+Altair reproduces Discord's interface, and these files are Discord's (or its licensors')
+own work. They are **not** covered by Altair's licence and no licence to them
 is granted here:
 
 - `apps/rustcord/fonts/discord-icons.ttf` and `fonts/discord-icons-src/discord_icons.json`:
@@ -243,6 +243,6 @@ is granted here:
   under the SIL Open Font License 1.1 (their name tables credit the original designers);
   `dns17-Pricedown.otf` is a commercial Typodermic font.
 
-RustCord's own logo (`apps/rustcord/assets/rustcord.*`, `icon-256.png`) is under RustCord's
+Altair's own logo (`apps/rustcord/assets/rustcord.*`, `icon-256.png`) is under Altair's
 licence. Emoji images and Discord's notification sounds are not in the repository: they are
 loaded from jsDelivr and discord.com when needed.

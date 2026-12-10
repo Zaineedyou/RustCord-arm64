@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs RustCord from the .dmg as someone would and starts it twice: signed
+# Installs Altair from the .dmg as someone would and starts it twice: signed
 # out (Discord's login page in the window) and in demo mode. A screenshot and
-# the log of each go to dist/smoke. Fails if RustCord quits or panics.
+# the log of each go to dist/smoke. Fails if Altair quits or panics.
 # Run on a Mac from the repository root, after package.sh.
 set -eu
 
@@ -25,7 +25,7 @@ cpu_seconds() {
     ps -o time= -p "$1" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; print s }'
 }
 
-# start <name> [flag]: run RustCord for 30 seconds (its OpenGL renderer goes to
+# start <name> [flag]: run Altair for 30 seconds (its OpenGL renderer goes to
 # the log), measure the last 10, then screenshot and stop it.
 start() {
     RUST_LOG="info,rustcord=debug,egui_glow::painter=debug" /Applications/RustCord.app/Contents/MacOS/rustcord ${2:-} >"$out/$1.log" 2>&1 &
@@ -36,7 +36,7 @@ start() {
     after=$(cpu_seconds "$pid")
     screencapture -x "$out/$1.png" || echo "no screenshot for $1"
     if ! kill -0 "$pid" 2>/dev/null || grep -q "panicked" "$out/$1.log"; then
-        echo "RustCord ($1) quit or panicked:"
+        echo "Altair ($1) quit or panicked:"
         tail -n 60 "$out/$1.log"
         return 1
     fi

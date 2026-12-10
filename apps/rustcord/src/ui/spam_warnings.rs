@@ -3,7 +3,7 @@
 //! until dismissed (or a minute), and each kind can be silenced for the
 //! session.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use discord::guard::{Kind, Warning};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Order, RichText, Sense, Shape, Stroke};
 use std::collections::HashSet;
@@ -21,13 +21,13 @@ pub struct SpamWarnings {
 }
 
 impl SpamWarnings {
-    /// Show a sample warning (`RUSTCORD_DEV_VIEW=spam-warning`).
+    /// Show a sample warning (`ALTAIR_DEV_VIEW=spam-warning`).
     pub fn dev_show(&mut self) {
         self.shown.push((discord::guard::warning(Kind::Messages, 6), Instant::now()));
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Pick up what `discord::guard` noticed (every frame; free when nothing did).
     pub fn spam_warnings_tick(&mut self) {
         let new = discord::guard::take();

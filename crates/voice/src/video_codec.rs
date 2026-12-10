@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/video_codec.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: H.264 only (Serein's receive-only H.265/AV1 paths need its Linux
+// Altair changes: H.264 only (Serein's receive-only H.265/AV1 paths need its Linux
 // hardware decoders), so the codec enum became free functions.
 //! H.264 Annex-B inspection shared by the Go Live sender and viewer.
 

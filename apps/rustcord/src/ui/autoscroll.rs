@@ -85,7 +85,7 @@ impl Autoscroll {
     fn event(&mut self, e: Event, enabled: bool, out: &mut Vec<Event>) {
         let Some(a) = &mut self.on else {
             match e {
-                // (RustCord has no other use for the middle button.)
+                // (Altair has no other use for the middle button.)
                 Event::PointerButton { button: PointerButton::Middle, pressed, pos, .. } if enabled => {
                     if pressed {
                         self.on = Some(Active { origin: pos, pointer: pos, outside: false, mode: Mode::Initial, axes: None, found: [false; 2], probe: Vec2::ZERO, probes: 0, scrolled_at: None });

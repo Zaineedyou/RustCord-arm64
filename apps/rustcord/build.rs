@@ -1,5 +1,5 @@
 fn main() {
-    // Give the Windows .exe RustCord's icon and manifest.
+    // Give the Windows .exe Altair's icon and manifest.
     println!("cargo:rerun-if-changed=rustcord.rc");
     println!("cargo:rerun-if-changed=assets/rustcord.ico");
     println!("cargo:rerun-if-changed=rustcord.manifest");
@@ -27,7 +27,7 @@ fn main() {
     }
 
     // Windows looks for a program's DLLs in the program's own folder first:
-    // have the DLLs RustCord links to loaded from System32 only, so a file
+    // have the DLLs Altair links to loaded from System32 only, so a file
     // dropped next to the .exe under a system DLL's name is never run (the
     // loader reads this flag from the .exe).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -35,7 +35,7 @@ fn main() {
     }
 
     // rrsans (gg sans, Discord's font) is compiled into the exe from fonts/rrsans.
-    // Without those files RustCord still builds, with Segoe UI.
+    // Without those files Altair still builds, with Segoe UI.
     println!("cargo::rustc-check-cfg=cfg(rustcord_gg_sans)");
     println!("cargo:rerun-if-changed=fonts/rrsans");
     let dir = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join("fonts").join("rrsans");
@@ -74,7 +74,7 @@ fn main() {
     translations();
 }
 
-/// RustCord's translations, i18n/<locale>.json (English → text, or English →
+/// Altair's translations, i18n/<locale>.json (English → text, or English →
 /// {"plural": "n", "one": "…", "other": "…", "=0": "…"}), as one deflated
 /// pack per language for src/i18n.rs: every English text any language
 /// translates is hashed (FNV-1a), the hashes are sorted, and each pack holds

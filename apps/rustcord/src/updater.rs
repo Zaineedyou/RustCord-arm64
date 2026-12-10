@@ -1,13 +1,13 @@
-//! Automatic updates, for a RustCord installed with RustCordSetup on Windows.
+//! Automatic updates, for a Altair installed with AltairSetup on Windows.
 //!
-//! A minute after it starts, and every six hours after that, RustCord asks
+//! A minute after it starts, and every six hours after that, Altair asks
 //! GitHub for its latest release. A newer version's installer is downloaded,
 //! checked against the SHA-256 published beside it and run silently: the new
 //! version is in place for the next start (the running program is moved
 //! aside, as `rustcord.old`), and the title bar shows Discord's green
 //! "Update Ready!" button, which restarts into it.
 //!
-//! Whether it does this is one registry value, `HKCU\Software\RustCord\
+//! Whether it does this is one registry value, `HKCU\Software\Altair\
 //! AutoUpdate` (0 = off, missing = on), set on the installer's last page and
 //! in Settings → About. "Check for Updates" there works either way. Copies
 //! that weren't installed (development builds, the Linux and macOS builds)
@@ -26,7 +26,7 @@ pub const RELEASES_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 const EXE: &str = "rustcord.exe";
-const UNINSTALLER: &str = "rustcord-uninstall.exe";
+const UNINSTALLER: &str = "altair-uninstall.exe";
 
 #[derive(Clone, PartialEq)]
 pub enum Status {
@@ -37,7 +37,7 @@ pub enum Status {
     UpToDate(chrono::DateTime<chrono::Local>),
     Downloading { version: String, done: u64, total: u64 },
     Installing(String),
-    /// Installed: RustCord starts as this version from now on.
+    /// Installed: Altair starts as this version from now on.
     Ready(String),
     Failed(String),
 }
@@ -63,13 +63,13 @@ impl Updater {
         if !cfg!(windows) {
             return None;
         }
-        // Dev aid (`RUSTCORD_DEV_UPDATE_FROM=<version>`): a development build
+        // Dev aid (`ALTAIR_DEV_UPDATE_FROM=<version>`): a development build
         // acts as the installed copy at that version, checking right away,
         // so an update can be tried from start to end (it goes to the real
-        // install, in %LOCALAPPDATA%\Programs\RustCord).
-        let pretend = crate::diagnostics::dev_var("RUSTCORD_DEV_UPDATE_FROM").ok();
+        // install, in %LOCALAPPDATA%\Programs\Altair).
+        let pretend = crate::diagnostics::dev_var("ALTAIR_DEV_UPDATE_FROM").ok();
         let dir = if pretend.is_some() {
-            PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join("RustCord")
+            PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs").join("Altair")
         } else {
             let exe = std::env::current_exe().ok()?;
             if !exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(EXE)) {
@@ -140,7 +140,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<()>, ctx: &eframe::egui::Context,
         ctx.request_repaint();
     };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("RustCord").build() else { return };
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("Altair").build() else { return };
     // The program the last update moved aside (it was running then).
     let _ = std::fs::remove_file(dir.join("rustcord.old"));
     let mut next = Instant::now() + first;
@@ -160,7 +160,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<()>, ctx: &eframe::egui::Context,
         set(Status::Checking);
         match runtime.block_on(update(&client, dir, &installed, &set)) {
             Ok(Some(version)) => {
-                log::info!("updater: RustCord {version} is installed and starts next time");
+                log::info!("updater: Altair {version} is installed and starts next time");
                 installed = version.clone();
                 set(Status::Ready(version));
             }
@@ -192,21 +192,21 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
     if !newer(&version, installed) {
         return Ok(None);
     }
-    let name = format!("RustCordSetup-{version}.exe");
+    let name = format!("AltairSetup-{version}.exe");
     let asset = |file: &str| {
         release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["size"].as_u64().unwrap_or(0))))
     };
     let (Some((url, size)), Some((sum_url, _))) = (asset(&name), asset(&format!("{name}.sha256"))) else {
-        return Err(crate::i18n::trf("RustCord {version} has no Windows installer yet", &[("version", &version)]));
+        return Err(crate::i18n::trf("Altair {version} has no Windows installer yet", &[("version", &version)]));
     };
     if !url.starts_with(DOWNLOADS) || !sum_url.starts_with(DOWNLOADS) {
-        return Err(crate::i18n::trf("RustCord {version}'s installer isn't on RustCord's release page", &[("version", &version)]));
+        return Err(crate::i18n::trf("Altair {version}'s installer isn't on Altair's release page", &[("version", &version)]));
     }
-    let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download RustCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download Altair {version} ({e})", &[("version", &version), ("e", &e)]);
     let sums = client.get(&sum_url).send().await.and_then(|r| r.error_for_status()).map_err(failed)?.text().await.map_err(failed)?;
-    let expected = sums.split_whitespace().next().filter(|h| h.len() == 64).ok_or_else(|| crate::i18n::trf("RustCord {version}'s checksum file is unreadable", &[("version", &version)]))?.to_ascii_lowercase();
+    let expected = sums.split_whitespace().next().filter(|h| h.len() == 64).ok_or_else(|| crate::i18n::trf("Altair {version}'s checksum file is unreadable", &[("version", &version)]))?.to_ascii_lowercase();
 
-    log::info!("updater: downloading RustCord {version}");
+    log::info!("updater: downloading Altair {version}");
     let file = std::env::temp_dir().join(&name);
     let mut response = client.get(&url).timeout(Duration::from_secs(30 * 60)).send().await.and_then(|r| r.error_for_status()).map_err(failed)?;
     let total = response.content_length().unwrap_or(size);
@@ -233,7 +233,7 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
         if got == expected {
             Ok(())
         } else {
-            Err(crate::i18n::trf("RustCord {version}'s download was damaged (its checksum doesn't match)", &[("version", &version)]))
+            Err(crate::i18n::trf("Altair {version}'s download was damaged (its checksum doesn't match)", &[("version", &version)]))
         }
     }
     .await;
@@ -245,7 +245,7 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
     // The installer's silent mode: it keeps the shortcuts and the settings,
     // and moves the running program aside instead of closing it.
     set(Status::Installing(version.clone()));
-    log::info!("updater: installing RustCord {version}");
+    log::info!("updater: installing Altair {version}");
     let mut setup = std::process::Command::new(&file);
     setup.arg("/S").arg("--dir").arg(dir);
     #[cfg(windows)]
@@ -257,8 +257,8 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
     let _ = std::fs::remove_file(&file);
     match result {
         Ok(s) if s.success() => Ok(Some(version)),
-        Ok(s) => Err(crate::i18n::trf("RustCord {version}'s installer failed (exit code {code})", &[("version", &version), ("code", &s.code().unwrap_or(-1))])),
-        Err(e) => Err(crate::i18n::trf("Couldn't start RustCord {version}'s installer ({e})", &[("version", &version), ("e", &e)])),
+        Ok(s) => Err(crate::i18n::trf("Altair {version}'s installer failed (exit code {code})", &[("version", &version), ("code", &s.code().unwrap_or(-1))])),
+        Err(e) => Err(crate::i18n::trf("Couldn't start Altair {version}'s installer ({e})", &[("version", &version), ("e", &e)])),
     }
 }
 
@@ -275,7 +275,7 @@ fn newer(a: &str, b: &str) -> bool {
 #[cfg(windows)]
 fn registry_names() -> (Vec<u16>, Vec<u16>) {
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-    (wide("Software\\RustCord"), wide("AutoUpdate"))
+    (wide("Software\\Altair"), wide("AutoUpdate"))
 }
 
 /// Automatic updates are on (the installer's choice, or Settings').

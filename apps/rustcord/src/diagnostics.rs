@@ -9,7 +9,7 @@ use std::sync::{Mutex, OnceLock};
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static STARTED: OnceLock<std::time::Instant> = OnceLock::new();
 
-/// Milliseconds since RustCord started (for the start-up timings in the log).
+/// Milliseconds since Altair started (for the start-up timings in the log).
 pub fn ms_since_start() -> u128 {
     STARTED.get().map_or(0, |t| t.elapsed().as_millis())
 }
@@ -43,7 +43,7 @@ impl Write for Tee {
     }
 }
 
-/// Developer hooks (`RUSTCORD_DEV_VIEW`, `RUSTCORD_DEV_INPUT`, `RUSTCORD_DUMP_API`…)
+/// Developer hooks (`ALTAIR_DEV_VIEW`, `ALTAIR_DEV_INPUT`, `ALTAIR_DUMP_API`…)
 /// work in debug builds, or a release built with `--features dev-hooks`. In a
 /// normal release build they are ignored: some of them can act as you (replay
 /// clicks and typing from a file) or write account data to disk.
@@ -80,26 +80,26 @@ pub fn set_debug(on: bool) {
 pub fn init() {
     STARTED.get_or_init(std::time::Instant::now);
     let dir = crate::paths::config_dir();
-    // A side-by-side test window (`RUSTCORD_KEEP_OTHERS`) logs to `rustcord-test.log` in its
+    // A side-by-side test window (`ALTAIR_KEEP_OTHERS`) logs to `altair-test.log` in its
     // own config folder (see `paths`). If the usual file cannot be replaced (left behind by
     // another account or a sandbox), a second name is used.
     let names: &[&str] =
-        if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() { &["rustcord-test.log"] } else { &["rustcord.log", "rustcord-2.log"] };
+        if std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() { &["altair-test.log"] } else { &["rustcord.log", "altair-2.log"] };
     let file = dir.and_then(|d| {
         let _ = std::fs::create_dir_all(&d);
         names.iter().find_map(|name| {
             let path = d.join(name);
-            // The last run's log is kept once (`rustcord-previous.log`): a call that
+            // The last run's log is kept once (`altair-previous.log`): a call that
             // misbehaved yesterday can still be read after a restart.
             if *name == "rustcord.log" && std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
-                let _ = std::fs::rename(&path, d.join("rustcord-previous.log"));
+                let _ = std::fs::rename(&path, d.join("altair-previous.log"));
             }
             let f = File::create(&path).ok()?;
             let _ = LOG_PATH.set(path);
             Some(f)
         })
     });
-    // (RustCord's own crates are let through at debug, for Settings → Voice & Video →
+    // (Altair's own crates are let through at debug, for Settings → Voice & Video →
     // Debug logging; `set_debug` holds everything at info until that is switched on.)
     let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,rustcord=debug,discord=debug,voice=debug,rencord=debug,wgpu=warn,naga=warn"));
     // The network libraries never log below info, whatever RUST_LOG says: at
@@ -117,10 +117,10 @@ pub fn init() {
         .target(env_logger::Target::Pipe(Box::new(Tee { file: file.map(Mutex::new) })))
         .format_timestamp_millis()
         .init();
-    log::info!("RustCord {} starting (pid {})", env!("CARGO_PKG_VERSION"), std::process::id());
-    if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() {
+    log::info!("Altair {} starting (pid {})", env!("CARGO_PKG_VERSION"), std::process::id());
+    if std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() {
         let folder = crate::paths::config_dir().and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()));
-        log::info!("test window: settings kept apart from the RustCord in use, in {}", folder.as_deref().unwrap_or("no folder"));
+        log::info!("test window: settings kept apart from the Altair in use, in {}", folder.as_deref().unwrap_or("no folder"));
     }
 
     let default_hook = std::panic::take_hook();
@@ -138,7 +138,7 @@ pub fn init() {
 mod windows_crash {
     use std::io::Write;
     use windows_sys::Win32::Foundation::HMODULE;
-    /// Let Windows carry on with its normal crash handling after RustCord has logged.
+    /// Let Windows carry on with its normal crash handling after Altair has logged.
     const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
     use windows_sys::Win32::System::Diagnostics::Debug::{SetUnhandledExceptionFilter, EXCEPTION_POINTERS};
     use windows_sys::Win32::System::LibraryLoader::{
@@ -185,10 +185,10 @@ mod windows_crash {
     }
 }
 
-/// Close other running RustCord windows (asked politely first, then forced).
-/// Skipped when `RUSTCORD_KEEP_OTHERS` is set (used for side-by-side testing).
+/// Close other running Altair windows (asked politely first, then forced).
+/// Skipped when `ALTAIR_KEEP_OTHERS` is set (used for side-by-side testing).
 pub fn close_other_instances() {
-    if std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() {
+    if std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() {
         return;
     }
     #[cfg(target_os = "linux")]
@@ -197,10 +197,10 @@ pub fn close_other_instances() {
     {
         use std::os::windows::process::CommandExt;
         // Through their tray icon first: the one polite close that makes a
-        // RustCord quit rather than go to the tray (see `tray::ask_others_to_quit`).
+        // Altair quit rather than go to the tray (see `tray::ask_others_to_quit`).
         let quitting = crate::tray::ask_others_to_quit();
         if quitting > 0 {
-            log::info!("asked {quitting} older RustCord window(s) to close");
+            log::info!("asked {quitting} older Altair window(s) to close");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             while crate::tray::others_running() && std::time::Instant::now() < deadline {
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -234,7 +234,7 @@ pub fn close_other_instances() {
         // Then taskkill for any left (versions before 0.4.41): a polite close
         // (WM_CLOSE) so settings get saved, then forced.
         if run(false) {
-            log::info!("asked older RustCord windows to close");
+            log::info!("asked older Altair windows to close");
             std::thread::sleep(std::time::Duration::from_millis(1500));
             run(true);
         }
@@ -265,7 +265,7 @@ pub fn release_unused_memory() {
     }
 }
 
-/// How much of RustCord is in RAM right now (its working set), in MB.
+/// How much of Altair is in RAM right now (its working set), in MB.
 pub fn working_set_mb() -> u64 {
     #[cfg(windows)]
     {
@@ -299,12 +299,12 @@ pub fn compact_system_heap() {
     }
 }
 
-/// Let Windows take back the RAM pages RustCord isn't using. What is in
+/// Let Windows take back the RAM pages Altair isn't using. What is in
 /// use comes straight back as it is touched (the pages stay cached), so
 /// only what nothing touches stays out: font files, spell-check
 /// dictionaries and program code that other software read in (a virus
 /// scanner's sweep of the process pages all of it in at start-up, about
-/// 150 MB that RustCord itself never looks at), and memory from start-up.
+/// 150 MB that Altair itself never looks at), and memory from start-up.
 pub fn trim_working_set() {
     #[cfg(windows)]
     // SAFETY: (-1, -1) is the documented "empty the working set" request
@@ -316,20 +316,20 @@ pub fn trim_working_set() {
 
 /// Start-up's first trim, as soon as the window and its graphics are set
 /// up (before the app is built). Loading the graphics driver touches memory
-/// that nothing touches again, and so does the driver compiling RustCord's
+/// that nothing touches again, and so does the driver compiling Altair's
 /// shader on the first run from a folder (~55 MB). Handed back before the
 /// account is read in, it no longer adds to start-up's peak: 92 -> 72 MB,
 /// and 145 -> 95 MB on a first run. The trim takes ~15 ms, so it runs on a
 /// thread of its own and the first frame doesn't wait for it.
 pub fn trim_after_graphics_setup() {
     #[cfg(windows)]
-    let _ = std::thread::Builder::new().name("rustcord-trim".into()).spawn(trim_working_set);
+    let _ = std::thread::Builder::new().name("altair-trim".into()).spawn(trim_working_set);
 }
 
-/// Hand RAM back to Windows whenever RustCord sits idle, from a thread of its
+/// Hand RAM back to Windows whenever Altair sits idle, from a thread of its
 /// own: a minimised or tray-hidden window may draw no frames at all, so the
 /// UI thread can't be the one to notice. The UI thread only reports each
-/// frame (`note`) whether there was input, whether RustCord is the window in
+/// frame (`note`) whether there was input, whether Altair is the window in
 /// front, whether something short-lived is busy (playing sound, an open
 /// picker) and whether a call or stream is on.
 ///
@@ -355,7 +355,7 @@ pub mod idle {
     /// regrowth once this long has passed. A watched 1080p stream keeps about
     /// 100 MB in use; what comes back beyond that is mostly pages something
     /// else read in (a virus scanner sweeps the whole process, ~200 MB at
-    /// once), which nothing in RustCord touches again.
+    /// once), which nothing in Altair touches again.
     const CALL_SETTLE_SECS: u64 = 60;
     const CALL_REGROW_SECS: u64 = 60;
 
@@ -412,13 +412,13 @@ pub mod idle {
         }
     }
 
-    /// Pages another program read into RustCord's memory. A virus scanner
+    /// Pages another program read into Altair's memory. A virus scanner
     /// reading the process (seen a few seconds after start, and now and then
-    /// later) makes every page RustCord has reserved resident at once: the
+    /// later) makes every page Altair has reserved resident at once: the
     /// graphics driver's untouched buffers (~80 MB), DLLs and fonts, 150-250 MB
-    /// that RustCord itself never looks at, and that would otherwise stay
+    /// that Altair itself never looks at, and that would otherwise stay
     /// counted against it until the next idle release. It shows as the working
-    /// set climbing without the commit (memory RustCord asked for) climbing
+    /// set climbing without the commit (memory Altair asked for) climbing
     /// with it; once the climb stops, those pages are handed straight back.
     #[cfg(windows)]
     #[derive(Default)]
@@ -462,7 +462,7 @@ pub mod idle {
     #[test]
     fn page_ins_are_handed_back_once_the_climb_stops() {
         let mut p = PageIns::default();
-        // Start-up: RustCord's own memory (commit) grows with the working set.
+        // Start-up: Altair's own memory (commit) grows with the working set.
         assert_eq!(p.look(1, 120, 200), None);
         assert_eq!(p.look(2, 220, 310), None);
         assert_eq!(p.look(3, 160, 250), None, "its own growth is not handed back");
@@ -522,7 +522,7 @@ pub mod idle {
                         let mb = |b: u64| b / (1024 * 1024);
                         if let Some(read_in) = page_ins.look(now(), mb(ws), mb(commit)) {
                             super::trim_working_set();
-                            log::info!("memory: {read_in} MB read into RustCord's memory from outside (a virus scan?), handed back to the system");
+                            log::info!("memory: {read_in} MB read into Altair's memory from outside (a virus scan?), handed back to the system");
                         }
                     }
                 }
@@ -570,7 +570,7 @@ pub mod idle {
     }
 }
 
-/// One process in the Process Viewer: RustCord itself or a helper it started.
+/// One process in the Process Viewer: Altair itself or a helper it started.
 #[derive(Clone, Debug, Default)]
 pub struct ProcessInfo {
     pub pid: u32,
@@ -590,8 +590,8 @@ pub struct ProcessInfo {
     pub cpu_seconds: f64,
 }
 
-/// RustCord's process and every process under it (the embedded browser
-/// behind the login page and embed players runs as helpers), RustCord first.
+/// Altair's process and every process under it (the embedded browser
+/// behind the login page and embed players runs as helpers), Altair first.
 pub fn process_tree() -> Vec<ProcessInfo> {
     #[cfg(windows)]
     {
@@ -611,8 +611,8 @@ pub fn process_tree() -> Vec<ProcessInfo> {
     }
 }
 
-/// The Process Viewer's numbers on macOS. RustCord alone: the WebKit
-/// processes behind its web pages are started by the system, not by RustCord.
+/// The Process Viewer's numbers on macOS. Altair alone: the WebKit
+/// processes behind its web pages are started by the system, not by Altair.
 #[cfg(target_os = "macos")]
 mod mac_proc {
     use super::ProcessInfo;
@@ -653,7 +653,7 @@ mod mac_proc {
 
 #[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
 mod process_tests {
-    /// The Process Viewer finds RustCord's own process, with real figures.
+    /// The Process Viewer finds Altair's own process, with real figures.
     #[test]
     fn process_tree_starts_with_this_process() {
         let tree = super::process_tree();
@@ -699,8 +699,8 @@ mod linux_proc {
         })
     }
 
-    /// RustCord and everything it started (the WebKit helpers behind its web
-    /// pages), RustCord first.
+    /// Altair and everything it started (the WebKit helpers behind its web
+    /// pages), Altair first.
     pub fn process_tree() -> Vec<ProcessInfo> {
         let me = std::process::id();
         let Some(first) = read(me) else { return Vec::new() };
@@ -791,7 +791,7 @@ mod win_mem {
         }
     }
 
-    /// RustCord's own working set and commit, in bytes.
+    /// Altair's own working set and commit, in bytes.
     pub fn own_usage() -> Option<(u64, u64)> {
         let mut c = CountersEx::default();
         c.base.cb = std::mem::size_of::<CountersEx>() as u32;
@@ -819,7 +819,7 @@ mod win_mem {
             }
             CloseHandle(snap);
         }
-        // RustCord's process, then whatever descends from it.
+        // Altair's process, then whatever descends from it.
         let me = unsafe { GetCurrentProcessId() };
         let mut tree: Vec<ProcessInfo> = all.iter().filter(|p| p.pid == me).cloned().collect();
         let mut i = 0;

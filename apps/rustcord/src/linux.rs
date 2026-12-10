@@ -1,6 +1,6 @@
-//! What RustCord needs on Linux that Windows does by itself.
+//! What Altair needs on Linux that Windows does by itself.
 //!
-//! Captchas and media players use X11 child WebViews. On Bellatrix, RustCord
+//! Captchas and media players use X11 child WebViews. On Bellatrix, Altair
 //! runs as a native Wayland window so touch scrolling and the on-screen
 //! keyboard work; the login page is a separate GTK Wayland window.
 
@@ -21,7 +21,7 @@ static NATIVE_WAYLAND: AtomicBool = AtomicBool::new(false);
 static WAYLAND_DISPLAY_FOR_LOGIN: OnceLock<Option<OsString>> = OnceLock::new();
 
 /// The variables `prefer_x11` changed, with the values they had before (`None`:
-/// not set). The programs RustCord starts get these back: a browser opened
+/// not set). The programs Altair starts get these back: a browser opened
 /// from a link would otherwise inherit GDK_BACKEND=x11 and no WAYLAND_DISPLAY,
 /// and run under XWayland too.
 static DESKTOP_ENV: OnceLock<Vec<(&'static str, Option<OsString>)>> = OnceLock::new();
@@ -34,7 +34,7 @@ pub fn prefer_x11() {
     // Bellatrix has no DRM node for hardware WSI, so Vulkan's Wayland
     // swapchain must copy the picture itself (Mesa's "sw" WSI). The launcher
     // sets it, but a session started another way gets it here too.
-    if std::env::var_os("RUSTCORD_PHONE_MODE").is_some() && std::env::var_os("MESA_VK_WSI_DEBUG").is_none() {
+    if std::env::var_os("ALTAIR_PHONE_MODE").is_some() && std::env::var_os("MESA_VK_WSI_DEBUG").is_none() {
         std::env::set_var("MESA_VK_WSI_DEBUG", "sw");
     }
     let wayland_display = std::env::var_os("WAYLAND_DISPLAY");
@@ -59,9 +59,9 @@ pub fn prefer_x11() {
     let _ = DESKTOP_ENV.set(changed);
 }
 
-/// A command for another program, or for a fresh RustCord, with the
-/// environment RustCord was started with instead of the X11 one `prefer_x11`
-/// made for its own window. (A fresh RustCord started with that one would find
+/// A command for another program, or for a fresh Altair, with the
+/// environment Altair was started with instead of the X11 one `prefer_x11`
+/// made for its own window. (A fresh Altair started with that one would find
 /// nothing to record, and its links would open under XWayland again.)
 pub fn desktop_command(program: impl AsRef<OsStr>) -> std::process::Command {
     with_env(std::process::Command::new(program), DESKTOP_ENV.get().map(Vec::as_slice).unwrap_or_default())
@@ -167,18 +167,18 @@ pub fn open_url(url: &str) -> bool {
     }
 }
 
-/// Another launch asked this RustCord to quit (see `replace_running`).
+/// Another launch asked this Altair to quit (see `replace_running`).
 static QUIT_ASKED: AtomicBool = AtomicBool::new(false);
 
 /// The UI to wake when one does: the window may be hidden in the tray.
 static UI: OnceLock<eframe::egui::Context> = OnceLock::new();
 
-/// What a launch sends the RustCord already running.
+/// What a launch sends the Altair already running.
 const QUIT: &[u8] = b"quit\n";
 
-/// A second launch replaces the RustCord already running, as on Windows
+/// A second launch replaces the Altair already running, as on Windows
 /// (`diagnostics::close_other_instances`), so only one ever runs: launching
-/// RustCord from the app menu while it was in the tray opened a second one
+/// Altair from the app menu while it was in the tray opened a second one
 /// (issue #206). The launch asks the one running to quit as the tray's Quit
 /// does, with its settings saved, waits for it to go, and from then on
 /// answers such requests itself.
@@ -187,17 +187,17 @@ pub fn replace_running() {
     let uid = unsafe { libc::getuid() };
     // An abstract socket: it exists only while its process runs, so nothing
     // is left behind after a crash.
-    let Ok(name) = SocketAddr::from_abstract_name(format!("rustcord-{uid}")) else { return };
+    let Ok(name) = SocketAddr::from_abstract_name(format!("altair-{uid}")) else { return };
     let asked = ask_to_quit(&name);
     if asked {
-        log::info!("asked the RustCord already running to close");
+        log::info!("asked the Altair already running to close");
     }
     let mut listener = take(&name, if asked { Duration::from_secs(3) } else { Duration::ZERO });
     // Any left: versions before 0.4.45 don't listen, or one didn't close in
     // time. Closed the way a plain `kill` does.
     let older = other_rustcords(uid);
     for &pid in &older {
-        log::info!("closing the older RustCord (process {pid})");
+        log::info!("closing the older Altair (process {pid})");
         // SAFETY: a plain system call with a process id and a signal number.
         unsafe { libc::kill(pid, libc::SIGTERM) };
     }
@@ -207,41 +207,41 @@ pub fn replace_running() {
     let listener = match listener {
         Ok(listener) => listener,
         Err(e) => {
-            log::warn!("linux: another launch won't be able to close this RustCord ({e})");
+            log::warn!("linux: another launch won't be able to close this Altair ({e})");
             return;
         }
     };
-    let spawned = std::thread::Builder::new().name("rustcord-instance".into()).spawn(move || loop {
+    let spawned = std::thread::Builder::new().name("altair-instance".into()).spawn(move || loop {
         wait_for_quit_request(&listener, uid);
-        log::info!("RustCord was launched again: closing this one");
+        log::info!("Altair was launched again: closing this one");
         QUIT_ASKED.store(true, Ordering::Relaxed);
         if let Some(ui) = UI.get() {
             ui.request_repaint();
         }
     });
     if let Err(e) = spawned {
-        log::warn!("linux: another launch won't be able to close this RustCord ({e})");
+        log::warn!("linux: another launch won't be able to close this Altair ({e})");
     }
 }
 
 /// As the window opens: the UI to wake when another launch asks this
-/// RustCord to quit.
+/// Altair to quit.
 pub fn wake_on_quit_request(ui: &eframe::egui::Context) {
     let _ = UI.set(ui.clone());
 }
 
-/// Each frame: whether another launch asked this RustCord to quit (`true`
+/// Each frame: whether another launch asked this Altair to quit (`true`
 /// once per request).
 pub fn quit_asked() -> bool {
     QUIT_ASKED.swap(false, Ordering::Relaxed)
 }
 
-/// Ask the RustCord listening on `name` to quit. `false` when none is.
+/// Ask the Altair listening on `name` to quit. `false` when none is.
 fn ask_to_quit(name: &SocketAddr) -> bool {
     UnixStream::connect_addr(name).and_then(|mut running| running.write_all(QUIT)).is_ok()
 }
 
-/// Listen on `name` once it's free, waiting up to `wait` for the RustCord
+/// Listen on `name` once it's free, waiting up to `wait` for the Altair
 /// holding it to exit.
 fn take(name: &SocketAddr, wait: Duration) -> std::io::Result<UnixListener> {
     let deadline = Instant::now() + wait;
@@ -290,7 +290,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
     (got == 0).then_some(cred.uid)
 }
 
-/// Other RustCords of this user's that are running, by process id. (A
+/// Other Altairs of this user's that are running, by process id. (A
 /// program's process name is its file name, "rustcord".)
 fn other_rustcords(uid: u32) -> Vec<i32> {
     let me = std::process::id();
@@ -300,7 +300,7 @@ fn other_rustcords(uid: u32) -> Vec<i32> {
         .filter_map(|p| p.file_name().to_str()?.parse::<u32>().ok())
         .filter(|&pid| pid != me)
         .filter(|pid| std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == uid))
-        .filter(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| name.trim_end() == "rustcord"))
+        .filter(|pid| std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| matches!(name.trim_end(), "rustcord" | "altair")))
         .filter_map(|pid| i32::try_from(pid).ok())
         .collect()
 }
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn a_launch_asks_the_running_one_to_quit_and_takes_over() {
-        let name = SocketAddr::from_abstract_name(format!("rustcord-test-{}", std::process::id())).unwrap();
+        let name = SocketAddr::from_abstract_name(format!("altair-test-{}", std::process::id())).unwrap();
         // SAFETY: as in `replace_running`.
         let uid = unsafe { libc::getuid() };
         // Nothing running yet.
@@ -347,7 +347,7 @@ mod tests {
         let got: Vec<_> = cmd.get_envs().collect();
         assert!(got.contains(&(OsStr::new("WAYLAND_DISPLAY"), Some(OsStr::new("wayland-1")))));
         assert!(got.contains(&(OsStr::new("GDK_BACKEND"), Some(OsStr::new("wayland,x11")))));
-        // Set by RustCord, so taken away again.
+        // Set by Altair, so taken away again.
         assert!(got.contains(&(OsStr::new("WEBKIT_DISABLE_DMABUF_RENDERER"), None)));
 
         // Unset before: removed rather than left as x11.

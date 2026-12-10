@@ -2,7 +2,7 @@
 //! Spotify connection (what Discord's own Listen Along uses): what's playing
 //! (for your status), Listen Along, your playlists, and the controller in
 //! Settings → Experimental, which drives the Spotify app on your PC (or any
-//! of your devices) the way Spotify Connect does. Nothing plays in RustCord.
+//! of your devices) the way Spotify Connect does. Nothing plays in Altair.
 //!
 //! The token is asked of Discord once and kept for 45 minutes (it lasts an
 //! hour), so controlling Spotify adds almost nothing to Discord's traffic.
@@ -261,7 +261,7 @@ impl Http {
                 let (status, v) = self.spotify_call(Method::GET, &format!("{API}/me/player/currently-playing"), None).await?;
                 if status == 200 { v.as_ref().and_then(player_from) } else { None }
             }
-            429 => return Err(anyhow!("Spotify asked RustCord to slow down; trying again shortly.")),
+            429 => return Err(anyhow!("Spotify asked Altair to slow down; trying again shortly.")),
             s => return Err(anyhow!("Spotify returned {s}")),
         };
         let devices = if player.is_none() { self.spotify_devices().await.unwrap_or_default() } else { Vec::new() };
@@ -292,7 +292,7 @@ impl Http {
             200..=299 => Ok(()),
             404 => Err(anyhow!("Spotify isn't open on any of your devices. Open the Spotify app on your PC, then try again.")),
             403 => Err(anyhow!("Spotify only lets Premium accounts be controlled from other apps.")),
-            429 => Err(anyhow!("Spotify asked RustCord to slow down. Try again in a moment.")),
+            429 => Err(anyhow!("Spotify asked Altair to slow down. Try again in a moment.")),
             s => Err(anyhow!("Spotify returned {s}")),
         }
     }

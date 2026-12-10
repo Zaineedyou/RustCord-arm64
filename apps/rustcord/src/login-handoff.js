@@ -1,27 +1,27 @@
 // Adapted from Serein (crates/platform/src/login-handoff.js), MIT OR Apache-2.0.
-// Runs only in RustCord's own, freshly created (incognito) login webview.
+// Runs only in Altair's own, freshly created (incognito) login webview.
 // Discord performs the entire login / 2FA / captcha / passkey / QR flow itself.
 // This only picks up the session token Discord gives its own page (from the
 // login response, or the Authorization header the page then sends to Discord's
-// API, or the IDENTIFY it would send on the gateway) and hands it to RustCord
+// API, or the IDENTIFY it would send on the gateway) and hands it to Altair
 // over the webview's private IPC channel. The page itself never connects as a
-// client: RustCord is the only one using the login.
+// client: Altair is the only one using the login.
 (() => {
   if (window !== window.top || location.origin !== "https://discord.com") return;
-  const capability = "__RUSTCORD_LOGIN_CAPABILITY__";
+  const capability = "__ALTAIR_LOGIN_CAPABILITY__";
   let delivered = false;
   // Set when Discord answers the login with a suspended account's token: that
   // one only opens Discord's appeal pages, so it is never handed over.
   let suspended = false;
 
-  // Every login page starts signed out. The pages one RustCord run opens share
+  // Every login page starts signed out. The pages one Altair run opens share
   // the engine's private storage, so a page would otherwise sign in by itself
   // with the login an earlier page left there, even one Discord has ended.
   // (A new page has empty sessionStorage; the page's own reloads keep it.)
   try {
-    if (sessionStorage.getItem("rustcord-login") === null) {
+    if (sessionStorage.getItem("altair-login") === null) {
       localStorage.clear();
-      sessionStorage.setItem("rustcord-login", "1");
+      sessionStorage.setItem("altair-login", "1");
     }
   } catch {}
   const apiPath = value => {
@@ -35,7 +35,7 @@
   const isAuth = value => /^\/api\/v\d+\/(auth\/|users\/@me\/remote-auth\/login)/.test(apiPath(value) || "");
 
   // Discord's page reports what you do on it: its "science" events, metrics
-  // and error reports. RustCord sends none of that anywhere else, and not from
+  // and error reports. Altair sends none of that anywhere else, and not from
   // this page either. Those requests end the way they do behind a content
   // blocker (a failed request, which the page is built to shrug off); nothing
   // leaves the PC. Signing in itself is untouched.
@@ -53,7 +53,7 @@
     } catch {}
   }, 0);
 
-  // Status lines for RustCord: `diag` goes to its log, `note` is also shown
+  // Status lines for Altair: `diag` goes to its log, `note` is also shown
   // above the page. Never credential data.
   const post = kind => message => { try { window.ipc.postMessage(kind + capability + String(message).slice(0, 300)); } catch {} };
   const diag = post("diag:");
@@ -62,7 +62,7 @@
   // For logins Discord ends at once (#75, #37), the log says what the page did
   // with the login after handing it over, and which login each step used. A
   // login is only ever named by a tag: the first 8 hex digits of its SHA-256,
-  // as RustCord's own log names it. Never the token itself.
+  // as Altair's own log names it. Never the token itself.
   const started = performance.now();
   const since = () => Math.round(performance.now() - started) + " ms";
   const tags = new Set();
@@ -85,7 +85,7 @@
     return true;
   };
   // The browser's languages and time zone, which Discord's page sends with
-  // the login (system_locale, Accept-Language, X-Discord-Timezone): RustCord's
+  // the login (system_locale, Accept-Language, X-Discord-Timezone): Altair's
   // own requests send the same, or Discord sees the login change hands
   // (#153). Language tags, a zone name and the account's language only.
   const env = extra => {
@@ -137,11 +137,11 @@
 
   // The page is a login form and nothing more: once signed in, Discord's page
   // starts its app and connects as a client of its own, with the login
-  // RustCord has just been handed. Discord can answer that second session
-  // with a replacement token, and the one RustCord holds stops working a
+  // Altair has just been handed. Discord can answer that second session
+  // with a replacement token, and the one Altair holds stops working a
   // second later (#75). So no session starts here: what the page sends on
   // Discord's gateway is held back, and its IDENTIFY (or RESUME) only hands
-  // RustCord the token, which is how a QR code login, whose token the page
+  // Altair the token, which is how a QR code login, whose token the page
   // decrypts itself, gets through too. The QR code's own connection
   // (remote-auth-gateway) is left alone. (Discord web speaks JSON there.)
   const isGateway = value => {

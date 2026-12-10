@@ -1,6 +1,6 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/test_stream.rs` and the stream tests of `transport.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //! Device-free Go Live sender/viewer integration; no Discord connection or capture device.
 use super::*;
@@ -286,7 +286,7 @@ async fn exchange() {
     };
     view_udp.send_to(&probe, view_addr).await.unwrap();
     // Sender-only sessions must keep receiving authenticated RTCP feedback after
-    // discovery. An unrelated media SSRC must not force a keyframe from RustCord's encoder.
+    // discovery. An unrelated media SSRC must not force a keyframe from Altair's encoder.
     assert!(ready.load(Ordering::Acquire));
     keyframe.store(false, Ordering::Release);
     let mut feedback = Encryption::new(&[7; 32]);

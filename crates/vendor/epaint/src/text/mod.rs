@@ -19,7 +19,7 @@ pub use {
 /// Suggested character to use to replace those in password text fields.
 pub const PASSWORD_REPLACEMENT_CHAR: char = '•';
 
-/// RustCord: whether glyphs that are never drawn with LCD antialiasing (the
+/// Altair: whether glyphs that are never drawn with LCD antialiasing (the
 /// icon fonts) mark themselves with a negative v in their texture
 /// coordinates. That is how the glow shader tells them apart (it takes the
 /// absolute value), but a renderer that samples the texture as it is, as
@@ -27,12 +27,12 @@ pub const PASSWORD_REPLACEMENT_CHAR: char = '•';
 /// Turned off for wgpu (see `main`).
 static GRAY_V_SIGN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-/// RustCord: see [`GRAY_V_SIGN`]: true for the glow renderer, false for wgpu.
+/// Altair: see [`GRAY_V_SIGN`]: true for the glow renderer, false for wgpu.
 pub fn set_gray_v_sign(negative: bool) {
     GRAY_V_SIGN.store(negative, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// RustCord: see [`GRAY_V_SIGN`].
+/// Altair: see [`GRAY_V_SIGN`].
 pub(crate) fn gray_v_sign() -> bool {
     GRAY_V_SIGN.load(std::sync::atomic::Ordering::Relaxed)
 }

@@ -5,11 +5,11 @@
 
 use opus2::{Channels, Decoder};
 
-/// Longest sound RustCord decodes (Discord caps soundboard sounds at 5.2 s).
+/// Longest sound Altair decodes (Discord caps soundboard sounds at 5.2 s).
 const MAX_SECONDS: usize = 30;
 
 /// `(channels, interleaved 48 kHz f32 samples)`, or None if this isn't an
-/// Ogg Opus file RustCord can play (one or two channels).
+/// Ogg Opus file Altair can play (one or two channels).
 pub fn decode_ogg_opus(bytes: &[u8]) -> Option<(u16, Vec<f32>)> {
     let packets = ogg_packets(bytes)?;
     let mut it = packets.into_iter();

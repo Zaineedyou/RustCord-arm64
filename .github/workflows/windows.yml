@@ -1,4 +1,4 @@
-# Builds and tests RustCord on Windows on GitHub's machines, the way the
+# Builds and tests Altair on Windows on GitHub's machines, the way the
 # README's Quick Start builds it from source, so a change that breaks the
 # Windows build shows up on its pull request. It builds the installer too,
 # with build-installer.cmd, but keeps nothing: the releases' installer is
@@ -32,7 +32,7 @@ jobs:
         run: cargo fetch --locked
 
       - name: Build the installer
-        # RustCord, the uninstaller and the setup program, in release mode.
+        # Altair, the uninstaller and the setup program, in release mode.
         shell: cmd
         run: build-installer.cmd
 

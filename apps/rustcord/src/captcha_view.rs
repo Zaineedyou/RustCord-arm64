@@ -1,7 +1,7 @@
 //! Discord sometimes answers a request with "captcha required", served by hCaptcha or
 //! Cloudflare Turnstile. This shows that challenge for the person to solve: the
 //! service's own widget in an embedded webview (WebView2), locked down like the login
-//! page. RustCord never solves anything itself; it only carries the widget's answer
+//! page. Altair never solves anything itself; it only carries the widget's answer
 //! back to Discord with the request.
 //!
 //! The page is incognito and never sees the account's token: it is Discord's
@@ -247,7 +247,7 @@ impl CaptchaView {
             time::Duration,
         };
 
-        let executable = std::env::current_exe().map_err(|error| format!("Couldn't locate RustCord for its captcha window: {error}"))?;
+        let executable = std::env::current_exe().map_err(|error| format!("Couldn't locate Altair for its captcha window: {error}"))?;
         let width = (rect.width() * pixels_per_point).round().clamp(320.0, 900.0) as u32;
         let height = (rect.height() * pixels_per_point).round().clamp(420.0, 1100.0) as u32;
         let service = match challenge.service {
@@ -256,7 +256,7 @@ impl CaptchaView {
         };
         let mut command = Command::new(executable);
         command
-            .arg("--rustcord-captcha-helper")
+            .arg("--altair-captcha-helper")
             .arg(service)
             .arg(&challenge.sitekey)
             .arg(challenge.rqdata.as_deref().unwrap_or_default())
@@ -279,7 +279,7 @@ impl CaptchaView {
         })?;
         let (answer_send, answers) = sync_channel(1);
         let (ready_send, ready) = sync_channel(1);
-        if let Err(error) = std::thread::Builder::new().name("rustcord-captcha-events".into()).spawn(move || {
+        if let Err(error) = std::thread::Builder::new().name("altair-captcha-events".into()).spawn(move || {
             use base64::Engine as _;
             let decode = |line: &str| -> Option<(String, String)> {
                 let (kind, encoded) = line.split_once('\t')?;
@@ -361,7 +361,7 @@ impl Drop for CaptchaView {
     }
 }
 
-/// The captcha helper process (`--rustcord-captcha-helper`): the challenge's
+/// The captcha helper process (`--altair-captcha-helper`): the challenge's
 /// widget in its own GTK window, its answer written to stdout as
 /// `TOKEN\t<base64>` (the login helper's pipe, see `login_view`).
 #[cfg(target_os = "linux")]
@@ -381,7 +381,7 @@ fn run_linux_helper_inner() -> Result<(), String> {
     use gtk::prelude::*;
 
     let mut args = std::env::args().skip(2);
-    let mut read_arg = || args.next().ok_or_else(|| "RustCord's captcha window received incomplete startup settings.".to_string());
+    let mut read_arg = || args.next().ok_or_else(|| "Altair's captcha window received incomplete startup settings.".to_string());
     let service = match read_arg()?.as_str() {
         "turnstile" => Service::Turnstile,
         _ => Service::HCaptcha,
@@ -428,7 +428,7 @@ fn run_linux_helper_inner() -> Result<(), String> {
         });
 
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
-    window.set_title("Security check - RustCord");
+    window.set_title("Security check - Altair");
     window.set_default_size(width, height);
     window.set_position(gtk::WindowPosition::Center);
     let container = gtk::Box::new(gtk::Orientation::Vertical, 0);

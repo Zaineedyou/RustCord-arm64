@@ -174,11 +174,11 @@ pub enum Command {
     /// The Spotify controller (Settings → Experimental): what's playing, your
     /// playlists, or something to do. Answered as `Event::Spotify*`.
     Spotify(SpotifyRequest),
-    /// (Re)start the RustCord registry loop for this account: say hello and
+    /// (Re)start the Altair registry loop for this account: say hello and
     /// keep saying it (`share` off: ask to be hidden instead; `invisible`:
-    /// say nothing, so you don't show as on RustCord right now).
+    /// say nothing, so you don't show as on Altair right now).
     Registry { me: Id, share: bool, invisible: bool },
-    /// Ask the registry whether these users are on RustCord (profiles being drawn).
+    /// Ask the registry whether these users are on Altair (profiles being drawn).
     RegistryLookup(Vec<Id>),
     /// Op 8 by name: members whose username / nickname starts with `query`.
     SearchMembers { guild: Id, query: String },
@@ -275,7 +275,7 @@ pub enum Event {
     CachedReady(crate::cache::Snapshot),
     /// A game set or cleared its Rich Presence (local RPC).
     Rpc(crate::rpc::RpcEvent),
-    /// Whether some users are on RustCord, as of now (the RustCord badge).
+    /// Whether some users are on Altair, as of now (the Altair badge).
     Registry(crate::registry::Answer),
     /// Your custom status ran out: it's to be cleared from the account's
     /// settings, as Discord web does then.
@@ -390,7 +390,7 @@ impl Backend {
         let ctx = std::sync::Arc::new(std::sync::OnceLock::new());
         let emitter = Emitter { tx: ev_tx, ctx: ctx.clone(), session: None };
         std::thread::Builder::new()
-            .name("rustcord-net".into())
+            .name("altair-net".into())
             .spawn(move || {
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
@@ -613,7 +613,7 @@ async fn send_message(http: &Http, msg: OutgoingMessage, em: &Emitter) {
     // Once per message, and not for uploads, whose files would have to be sent again.
     match crate::captcha_view::Challenge::from_error(&error) {
         Some(challenge) if msg.captcha.is_none() && msg.uploads.is_empty() => em.emit(Event::SendCaptcha { msg: Box::new(msg), challenge }),
-        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: crate::i18n::tr("Discord wants a captcha for this message, and RustCord couldn't complete it. Try again, or send it once from Discord itself.").into() }),
+        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: crate::i18n::tr("Discord wants a captcha for this message, and Altair couldn't complete it. Try again, or send it once from Discord itself.").into() }),
         None => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error }),
     }
 }
@@ -676,7 +676,7 @@ fn client_build_file() -> Option<std::path::PathBuf> {
 /// Look the web client's build number up again after this long.
 const BUILD_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(12 * 3600);
 
-/// Bring the identity RustCord presents up to date before the first request
+/// Bring the identity Altair presents up to date before the first request
 /// (see `discord::fingerprint`): the Chrome version of this PC's WebView2,
 /// and the web client build number last looked up. A lookup older than
 /// [`BUILD_CHECK_EVERY`] is redone in the background, for the next start:
@@ -728,12 +728,12 @@ async fn end_session(http: Http, done: Option<std::sync::mpsc::Sender<()>>) {
 
 async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
     load_client_identity();
-    // Dev aids: RUSTCORD_CAPABILITIES=<number|none> picks what IDENTIFY sends;
-    // RUSTCORD_DUMP_SHAPES=<folder> records the shape of gateway events there.
-    if let Ok(c) = crate::diagnostics::dev_var("RUSTCORD_CAPABILITIES") {
+    // Dev aids: ALTAIR_CAPABILITIES=<number|none> picks what IDENTIFY sends;
+    // ALTAIR_DUMP_SHAPES=<folder> records the shape of gateway events there.
+    if let Ok(c) = crate::diagnostics::dev_var("ALTAIR_CAPABILITIES") {
         gateway::set_capabilities(c.parse().ok());
     }
-    if let Ok(dir) = crate::diagnostics::dev_var("RUSTCORD_DUMP_SHAPES") {
+    if let Ok(dir) = crate::diagnostics::dev_var("ALTAIR_DUMP_SHAPES") {
         discord::shape::record_to(dir.into());
     }
     // Replaced by the session's own emitter at each login.
@@ -823,9 +823,9 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     let em = em.clone();
                     crate::cache::show_ready(account, move |snapshot| em.emit(Event::CachedReady(snapshot)));
                 }
-                // Dev aid: RUSTCORD_DUMP_API="/a|/b" saves those GET responses
+                // Dev aid: ALTAIR_DUMP_API="/a|/b" saves those GET responses
                 // as JSON next to the log (for studying Discord's API shapes).
-                if let Ok(paths) = crate::diagnostics::dev_var("RUSTCORD_DUMP_API") {
+                if let Ok(paths) = crate::diagnostics::dev_var("ALTAIR_DUMP_API") {
                     let http = http.clone();
                     tokio::spawn(async move {
                         let dir = crate::paths::config_dir().map(|d| d.join("api-dump"));

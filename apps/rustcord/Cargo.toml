@@ -1,10 +1,15 @@
 [package]
 name = "rustcord"
-description = "RustCord: a native Discord client written in Rust, with the Rencord mod system"
+description = "Altair: a native Discord client written in Rust, with the Altair mod system"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+
+# The shipped binary is Altair (the crate keeps its old name internally).
+[[bin]]
+name = "altair"
+path = "src/main.rs"
 
 [dependencies]
 discord = { path = "../../crates/discord" }
@@ -54,14 +59,14 @@ serde = "1"
 serde_json = "1"
 # Lottie stickers drawn into frames (src/lottie.rs); already in the build through resvg.
 tiny-skia = "0.11"
-# RustCord user registry keys (hashed Discord IDs, see src/registry.rs).
+# Altair user registry keys (hashed Discord IDs, see src/registry.rs).
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }
 
 [features]
 # Developer aid: track who owns the heap (see src/memprof.rs).
 memprof = []
-# Developer hooks (RUSTCORD_DEV_VIEW, RUSTCORD_DEV_INPUT, RUSTCORD_DUMP_API…) in a
+# Developer hooks (ALTAIR_DEV_VIEW, ALTAIR_DEV_INPUT, ALTAIR_DUMP_API…) in a
 # release build; debug builds always have them (see src/diagnostics.rs).
 dev-hooks = []
 
@@ -120,6 +125,6 @@ windows = { version = "0.58", features = [
     # The taskbar button's unread badge (ITaskbarList3::SetOverlayIcon).
     "Win32_UI_WindowsAndMessaging",
 ] }
-# COM objects of RustCord's own (`#[implement]`: a video's bytes lent to
+# COM objects of Altair's own (`#[implement]`: a video's bytes lent to
 # Media Foundation, src/video.rs), at the version `windows` uses.
 windows-core = "0.58"

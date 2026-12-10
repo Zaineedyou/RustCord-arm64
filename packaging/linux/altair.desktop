@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=RustCord
+Name=Altair
 GenericName=Discord Client
 Comment=A lightweight, native Discord client
-Exec=rustcord
-Icon=rustcord
+Exec=altair
+Icon=altair
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-StartupWMClass=rustcord
+StartupWMClass=altair

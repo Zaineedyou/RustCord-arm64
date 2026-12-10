@@ -1,5 +1,5 @@
-//! The RustCord user registry: who uses RustCord, since when, and whether
-//! they're on it right now. It's what the RustCord badge on profiles reads.
+//! The Altair user registry: who uses Altair, since when, and whether
+//! they're on it right now. It's what the Altair badge on profiles reads.
 //!
 //! A small service (see `server/` at the repository root) keeps one row per
 //! user in a private database: a key, the day they first showed up, and when
@@ -8,10 +8,10 @@
 //! key (that is how lookups work). Its rows can't be listed: a client can
 //! only ask about users whose IDs it already has.
 //!
-//! While you're logged in, RustCord says hello every few minutes (that both
+//! While you're logged in, Altair says hello every few minutes (that both
 //! registers you and marks you as online). When a profile is drawn it asks
-//! whether that user is on RustCord (`lookup`), and remembers the answer for
-//! a few minutes. With "Show that I use RustCord" off it asks the service to
+//! whether that user is on Altair (`lookup`), and remembers the answer for
+//! a few minutes. With "Show that I use Altair" off it asks the service to
 //! hide your row instead of saying hello.
 
 use crate::backend::{Emitter, Event};
@@ -21,13 +21,13 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::Duration;
 
-/// The service's address, given when RustCord is built: the
-/// `RUSTCORD_REGISTRY_URL` environment variable (`server/README.md`). A build
+/// The service's address, given when Altair is built: the
+/// `ALTAIR_REGISTRY_URL` environment variable (`server/README.md`). A build
 /// without one has no registry, and nobody gets a badge in it.
-const BUILT_IN_URL: Option<&str> = option_env!("RUSTCORD_REGISTRY_URL");
+const BUILT_IN_URL: Option<&str> = option_env!("ALTAIR_REGISTRY_URL");
 
-/// How often RustCord says hello, and how long after the last hello someone still
-/// counts as "using RustCord right now" (two missed hellos).
+/// How often Altair says hello, and how long after the last hello someone still
+/// counts as "using Altair right now" (two missed hellos).
 const HELLO_EVERY: Duration = Duration::from_secs(300);
 pub const ONLINE_FOR_SECS: u64 = 660;
 /// How long an answer about someone is kept before asking again.
@@ -35,11 +35,11 @@ pub const ANSWER_FRESH_FOR: Duration = Duration::from_secs(300);
 /// Most users one lookup asks about (the service's limit).
 pub const MAX_LOOKUP: usize = 50;
 
-/// Where the registry lives: `RUSTCORD_REGISTRY_URL` when running (to try a
-/// registry of your own), else the address RustCord was built with. None =
+/// Where the registry lives: `ALTAIR_REGISTRY_URL` when running (to try a
+/// registry of your own), else the address Altair was built with. None =
 /// off. Only https, or http on this PC (`node server/dev.mjs`).
 pub fn url() -> Option<String> {
-    let url = std::env::var("RUSTCORD_REGISTRY_URL").ok().or_else(|| BUILT_IN_URL.map(String::from))?;
+    let url = std::env::var("ALTAIR_REGISTRY_URL").ok().or_else(|| BUILT_IN_URL.map(String::from))?;
     let url = url.trim().trim_end_matches('/');
     allowed(url).then(|| url.to_string())
 }
@@ -70,7 +70,7 @@ pub fn key(user: Id) -> String {
 pub struct Answer {
     /// The service's clock when it answered (Unix seconds).
     pub now: u64,
-    /// Everyone asked about: Some((joined, last seen)) for RustCord users.
+    /// Everyone asked about: Some((joined, last seen)) for Altair users.
     pub users: Vec<(Id, Option<(u64, u64)>)>,
 }
 
@@ -101,7 +101,7 @@ fn client() -> Result<reqwest::Client, String> {
     // another host, or over plain http.
     reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent("RustCord")
+        .user_agent("Altair")
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())
@@ -133,7 +133,7 @@ async fn hello(client: &reqwest::Client, base: &str, me: Id, share: bool) -> Res
     post(client, format!("{base}/v1/{path}"), json!({ "key": key(me) }), &[me]).await
 }
 
-/// Ask whether these users are on RustCord.
+/// Ask whether these users are on Altair.
 async fn lookup(client: &reqwest::Client, base: &str, users: &[Id]) -> Result<Answer, String> {
     let mut answer = Answer::default();
     for chunk in users.chunks(MAX_LOOKUP) {
@@ -226,11 +226,11 @@ mod tests {
     }
 
     /// Against a running registry (`node server/dev.mjs`, then
-    /// `RUSTCORD_REGISTRY_URL=http://127.0.0.1:8787 cargo test -- --ignored registry`).
+    /// `ALTAIR_REGISTRY_URL=http://127.0.0.1:8787 cargo test -- --ignored registry`).
     #[tokio::test]
     #[ignore]
     async fn talks_to_a_running_registry() {
-        let base = url().expect("set RUSTCORD_REGISTRY_URL");
+        let base = url().expect("set ALTAIR_REGISTRY_URL");
         let client = client().unwrap();
         // Fresh IDs each run, so a registry that keeps its rows works too.
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;

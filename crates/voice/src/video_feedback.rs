@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/video_feedback.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: none apart from the header.
+// Altair changes: none apart from the header.
 //! Bounded RFC 3550 reception reports for watched video. Only authenticated RTP from
 //! announced sources enters these counters; no synthetic bandwidth estimate is advertised.
 use std::time::Instant;

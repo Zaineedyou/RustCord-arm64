@@ -40,14 +40,14 @@ enum Entry {
     Failed(String, Instant),
 }
 
-/// RustCord's own URI tweaks live in the fragment (`#.gif`, `#still`): the server
+/// Altair's own URI tweaks live in the fragment (`#.gif`, `#still`): the server
 /// never sees it, so cache and fetch by the URL without it.
 fn without_fragment(uri: &str) -> &str {
     uri.split('#').next().unwrap_or(uri)
 }
 
 /// Per-frame URIs of animations → the animation: `x.gif#12` → `x.gif`
-/// (egui's GIF frames), `x.mp4#vframe=3` → `x.mp4` (RustCord's GIF videos).
+/// (egui's GIF frames), `x.mp4#vframe=3` → `x.mp4` (Altair's GIF videos).
 fn gif_base(uri: &str) -> Option<&str> {
     if let Some((base, _)) = crate::video::split_frame_uri(uri) {
         return Some(base);
@@ -156,7 +156,7 @@ impl FastImages {
         let jobs: Jobs = Default::default();
         for i in 0..2 {
             let (jobs, cache, ctx) = (jobs.clone(), cache.clone(), ctx.clone());
-            let _ = std::thread::Builder::new().name(format!("rustcord-decode-{i}")).spawn(move || loop {
+            let _ = std::thread::Builder::new().name(format!("altair-decode-{i}")).spawn(move || loop {
                 let (uri, bytes) = next_job(&jobs);
                 let decoded = match decode_limited(&bytes) {
                     Ok(img) => {
@@ -358,7 +358,7 @@ impl TextureLoader for LruTextures {
                 return Ok(TexturePoll::Ready { texture });
             }
             // The clip moved on: replace the pixels in the same texture.
-            // Until the frame is decoded, keep showing the one RustCord has.
+            // Until the frame is decoded, keep showing the one Altair has.
             return match ctx.try_load_image(uri, hint)? {
                 ImagePoll::Pending { .. } => Ok(TexturePoll::Ready { texture }),
                 ImagePoll::Ready { image } => {
@@ -512,7 +512,7 @@ fn read_file(path: &std::path::Path) -> Option<Arc<[u8]>> {
     Some(buf)
 }
 
-/// The disk cache's folder (under RustCord's cache folder).
+/// The disk cache's folder (under Altair's cache folder).
 const DISK_DIR: &str = "img-v2";
 
 /// May this picture be kept on disk? Avatars, icons, emoji, banners and
@@ -617,12 +617,12 @@ impl NetImages {
             .max_blocking_threads(3)
             .thread_keep_alive(Duration::from_secs(2))
             .on_thread_park(crate::diagnostics::release_this_threads_memory)
-            .thread_name("rustcord-images")
+            .thread_name("altair-images")
             .enable_all()
             .build()
             .expect("image runtime");
         let client = reqwest::Client::builder()
-            .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Altair/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(MAX_CONCURRENT)
             // Only https addresses are fetched; a redirect can't lead to http.
@@ -633,7 +633,7 @@ impl NetImages {
         let disk = root.as_ref().map(|r| r.join(DISK_DIR)).filter(|d| std::fs::create_dir_all(d).is_ok());
         if let Some(d) = disk.clone() {
             let old = root.map(|r| r.join("img-v1"));
-            let _ = std::thread::Builder::new().name("rustcord-cache-prune".into()).spawn(move || {
+            let _ = std::thread::Builder::new().name("altair-cache-prune".into()).spawn(move || {
                 // The cache before 0.4.7 also held attachments (DM pictures):
                 // it goes, once.
                 if let Some(old) = old.filter(|o| o.is_dir()) {

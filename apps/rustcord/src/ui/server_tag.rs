@@ -314,7 +314,7 @@ fn color_square(ui: &mut Ui, hsv: &mut [f32; 3], color: &mut Color32) -> bool {
     changed
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_tag(&self, ui: &mut Ui, t: &Theme, st: &mut Ss, acts: &mut Vec<Act>, g: Id) {
         let origin = ui.cursor().min;
         let col_w = ui.available_width();
@@ -392,7 +392,7 @@ impl RustCord {
             );
             let r = info_box(&p, t, pos2(x0, y), left_w, &warn);
             if text_link(ui, &part_rects(&warn, pos2(r.left() + 43.0, r.top() + 9.0), 1), egui::Id::new("ss_tag_visibility_link"), t.text_link) {
-                acts.push(Act::Note(tr("RustCord can't change a Server Profile's visibility yet.")));
+                acts.push(Act::Note(tr("Altair can't change a Server Profile's visibility yet.")));
             }
             y += r.height();
         }

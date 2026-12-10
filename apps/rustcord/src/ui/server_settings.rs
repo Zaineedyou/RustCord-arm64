@@ -2,11 +2,11 @@
 //! screens for a server (Overview, Roles, Emoji, Bans, Invites, Delete
 //! Server) and for a channel (Overview, Permissions, Invites, Delete
 //! Channel). State lives in egui's temp memory; Discord calls go through
-//! `RustCord::api` (tags "ss:*").
+//! `Altair::api` (tags "ss:*").
 
 use super::toggle_switch;
 use crate::i18n::{tr, trf};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::store::Store;
 use crate::style::{bold, icon, icon_font, overlay, Theme};
 use discord::model::permissions::{MANAGE_CHANNELS, MANAGE_GUILD, MANAGE_ROLES, VIEW_CHANNEL};
@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 #[path = "server_tag.rs"]
 mod tag_page;
-// Pages kept in their own files (each an `impl RustCord` block).
+// Pages kept in their own files (each an `impl Altair` block).
 #[path = "ss_expression.rs"]
 mod expression_pages;
 #[path = "ss_apps.rs"]
@@ -299,7 +299,7 @@ fn tag_ch_invites(c: Id) -> String {
 const TAG_REGIONS: &str = "ss:voice-regions";
 
 /// Discord's names for its Server Settings sections (as in its server
-/// context menu's "Server Settings ›" ids), to RustCord's pages.
+/// context menu's "Server Settings ›" ids), to Altair's pages.
 fn page_for_key(key: &str) -> Option<Page> {
     Some(match key {
         "PROFILE" | "OVERVIEW" => Page::Overview,
@@ -767,9 +767,9 @@ enum Act {
     AdoptTag,
     /// Server Tag → a locked badge / "Unlock with Boosting": the badge packs.
     BadgePacks,
-    /// Anything a page in another file needs done with `&mut RustCord` (the
+    /// Anything a page in another file needs done with `&mut Altair` (the
     /// pages in `ss_*.rs` keep their own state in egui's temp memory).
-    Run(Box<dyn FnOnce(&mut RustCord)>),
+    Run(Box<dyn FnOnce(&mut Altair)>),
 }
 
 /// A role as the REST API gives it.
@@ -817,7 +817,7 @@ pub enum ForumSetup {
     Reaction,
 }
 
-impl RustCord {
+impl Altair {
     /// Open Server Settings for `guild`.
     pub fn open_server_settings(&mut self, guild: Id) {
         if !self.store.guilds.contains_key(&guild) {
@@ -990,7 +990,7 @@ impl RustCord {
 
 // ---- plumbing --------------------------------------------------------------------
 
-impl RustCord {
+impl Altair {
     fn ss_target_alive(&self, target: Target) -> bool {
         if self.store.guilds.is_empty() {
             // (Re)connecting: the store is still empty.
@@ -1143,7 +1143,7 @@ impl RustCord {
         }
     }
 
-    /// Handle the answers to RustCord's calls that came in.
+    /// Handle the answers to Altair's calls that came in.
     fn ss_poll(&mut self, st: &mut Ss) {
         let pending = std::mem::take(&mut st.pending);
         for (tag, p) in pending {
@@ -1718,7 +1718,7 @@ impl RustCord {
 
 // ---- the screen --------------------------------------------------------------------
 
-impl RustCord {
+impl Altair {
     fn ss_overlay(&self, ctx: &egui::Context, t: &Theme, st: &mut Ss, acts: &mut Vec<Act>, now: f64) {
         let screen = ctx.screen_rect();
         let rect = Rect::from_min_max(pos2(screen.left(), screen.top() + super::TITLE_BAR), screen.max);
@@ -2110,7 +2110,7 @@ impl RustCord {
                 let mut channel = vid(w, "channel_id");
                 if switch_row(ui, t, "Enable Server Widget", None, &mut on) {
                     let body = json!({ "enabled": on, "channel_id": opt_id(channel) });
-                    acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api(&tag_widget(g), Method::PATCH, format!("/guilds/{g}/widget"), Some(body)))));
+                    acts.push(Act::Run(Box::new(move |app: &mut Altair| app.api(&tag_widget(g), Method::PATCH, format!("/guilds/{g}/widget"), Some(body)))));
                 }
                 help(ui, t, "By enabling the widget, your server profile will be visible to others outside your server members.");
                 if on {
@@ -2120,7 +2120,7 @@ impl RustCord {
                     channel_combo(ui, t, "ss_widget_channel", &mut channel, &text, "No Invite", false);
                     if channel != before {
                         let body = json!({ "enabled": true, "channel_id": opt_id(channel) });
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api(&tag_widget(g), Method::PATCH, format!("/guilds/{g}/widget"), Some(body)))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| app.api(&tag_widget(g), Method::PATCH, format!("/guilds/{g}/widget"), Some(body)))));
                     }
                     ui.add_space(8.0);
                     let id = g.to_string();
@@ -2146,7 +2146,7 @@ impl RustCord {
                 }
             }
             None => {
-                acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api_get_once(&tag_widget(g), format!("/guilds/{g}/widget")))));
+                acts.push(Act::Run(Box::new(move |app: &mut Altair| app.api_get_once(&tag_widget(g), format!("/guilds/{g}/widget")))));
                 ui.spinner();
             }
         }
@@ -2201,7 +2201,7 @@ impl RustCord {
             let unlocked = level >= need || super::guild_pages::has_feature(&gs.guild, feature);
             if !unlocked {
                 if btn(ui, t, Btn::Primary, "Unlock with Boosting", true).clicked() {
-                    acts.push(Act::Run(Box::new(move |app: &mut RustCord| {
+                    acts.push(Act::Run(Box::new(move |app: &mut Altair| {
                         app.ctx.data_mut(|d| d.remove::<Ss>(state_id()));
                         app.open_guild_page(g, super::guild_pages::GuildPage::Boosts);
                     })));
@@ -2211,11 +2211,11 @@ impl RustCord {
             let has = self.api_result(&tag_guild(g)).and_then(|r| r.as_ref().ok()).is_some_and(|v| v[field].is_string());
             ui.horizontal(|ui| {
                 if btn(ui, t, Btn::Primary, "Upload Image", true).clicked() {
-                    acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.ss_upload_guild_image(g, key))));
+                    acts.push(Act::Run(Box::new(move |app: &mut Altair| app.ss_upload_guild_image(g, key))));
                 }
                 if has && btn(ui, t, Btn::Secondary, "Remove", true).clicked() {
                     let body = json!({ key: Value::Null });
-                    acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api(&tag_guild(g), Method::PATCH, format!("/guilds/{g}"), Some(body)))));
+                    acts.push(Act::Run(Box::new(move |app: &mut Altair| app.api(&tag_guild(g), Method::PATCH, format!("/guilds/{g}"), Some(body)))));
                 }
             });
         }
@@ -2235,7 +2235,7 @@ impl RustCord {
         ui.add_space(10.0);
         if !super::guild_pages::has_feature(&gs.guild, "VANITY_URL") {
             if btn(ui, t, Btn::Primary, "Unlock with Boosting", true).clicked() {
-                acts.push(Act::Run(Box::new(move |app: &mut RustCord| {
+                acts.push(Act::Run(Box::new(move |app: &mut Altair| {
                     app.ctx.data_mut(|d| d.remove::<Ss>(state_id()));
                     app.open_guild_page(g, super::guild_pages::GuildPage::Boosts);
                 })));
@@ -2244,7 +2244,7 @@ impl RustCord {
         }
         let vtag = format!("ss:vanity:{g}");
         let Some(Ok(v)) = self.api_result(&vtag) else {
-            acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api_get_once(&format!("ss:vanity:{g}"), format!("/guilds/{g}/vanity-url")))));
+            acts.push(Act::Run(Box::new(move |app: &mut Altair| app.api_get_once(&format!("ss:vanity:{g}"), format!("/guilds/{g}/vanity-url")))));
             ui.spinner();
             return;
         };
@@ -2258,7 +2258,7 @@ impl RustCord {
             let changed = code.trim() != current;
             if btn(ui, t, Btn::Primary, "Save", changed && !code.trim().is_empty()).clicked() {
                 let body = json!({ "code": code.trim() });
-                acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.api(&format!("ss:vanity:{g}"), Method::PATCH, format!("/guilds/{g}/vanity-url"), Some(body)))));
+                acts.push(Act::Run(Box::new(move |app: &mut Altair| app.api(&format!("ss:vanity:{g}"), Method::PATCH, format!("/guilds/{g}/vanity-url"), Some(body)))));
             }
         });
         ui.data_mut(|d| d.insert_temp(id, code));
@@ -2488,7 +2488,7 @@ impl RustCord {
         section(ui, t, "UPLOAD REQUIREMENTS");
         for line in [
             "File type: JPEG, PNG, GIF, WEBP",
-            "Recommended file size: 256 KB (RustCord shrinks bigger still images for you)",
+            "Recommended file size: 256 KB (Altair shrinks bigger still images for you)",
             "Recommended dimensions: 128x128",
             "Naming: Emoji names must be at least 2 characters long and can only contain alphanumeric characters and underscores",
         ] {
@@ -3002,7 +3002,7 @@ impl RustCord {
         let taken: Vec<Id> = rows.iter().map(|r| r.id).collect();
         let mut addable: Vec<&discord::model::Role> = gs.guild.roles.iter().filter(|r| !taken.contains(&r.id)).collect();
         addable.sort_by_key(|r| (std::cmp::Reverse(r.position), r.id));
-        // Members RustCord knows in this server (search fills in more over op 8).
+        // Members Altair knows in this server (search fills in more over op 8).
         let mut members: Vec<(Id, String, String, String)> = self
             .store
             .members
@@ -4132,7 +4132,7 @@ pub(super) fn prepare_image(path: &std::path::Path, max_dim: u32, max_bytes: usi
             return Err(trf("Animated GIFs must be under {kb} KB.", &[("kb", &(max_bytes / 1024))]));
         }
     }
-    let img = image::load_from_memory(&bytes).map_err(|e| trf("That file isn't an image RustCord can read ({e}).", &[("e", &e)]))?;
+    let img = image::load_from_memory(&bytes).map_err(|e| trf("That file isn't an image Altair can read ({e}).", &[("e", &e)]))?;
     let img = if img.width() > max_dim || img.height() > max_dim {
         img.resize(max_dim, max_dim, image::imageops::FilterType::Lanczos3)
     } else {

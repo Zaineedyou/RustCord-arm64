@@ -1,4 +1,4 @@
-//! RustCord's own interface in your Discord language (Settings > Language):
+//! Altair's own interface in your Discord language (Settings > Language):
 //! all 32 of Discord's locales.
 //!
 //! English is the source text. Code says `tr("Mark as Read")` and gets that
@@ -34,35 +34,35 @@ const FORM_TEXT: char = '\u{1e}';
 static CURRENT: AtomicUsize = AtomicUsize::new(ENGLISH);
 
 /// At start: English until your account's locale arrives, or the
-/// `RUSTCORD_DEV_LANG` developer hook's language from the first frame (the
+/// `ALTAIR_DEV_LANG` developer hook's language from the first frame (the
 /// demo, which has no account, included).
 pub fn init() {
-    if crate::diagnostics::dev_var_os("RUSTCORD_DEV_LANG").is_some() {
+    if crate::diagnostics::dev_var_os("ALTAIR_DEV_LANG").is_some() {
         set_locale("en-US");
     }
 }
 
 /// Follow Discord's locale ("fr", "es-419", "pt-BR", "zh-TW"…). With the
-/// `RUSTCORD_DEV_LANG` developer hook set, that language instead (to look at
+/// `ALTAIR_DEV_LANG` developer hook set, that language instead (to look at
 /// one without changing the account's).
 pub fn set_locale(locale: &str) {
-    let forced = crate::diagnostics::dev_var("RUSTCORD_DEV_LANG").ok();
+    let forced = crate::diagnostics::dev_var("ALTAIR_DEV_LANG").ok();
     let i = lang_index(forced.as_deref().unwrap_or(locale));
     if CURRENT.swap(i, Ordering::Relaxed) != i {
         if i != ENGLISH {
             // Unpacked here, not in the middle of the next frame.
             pack(i);
         }
-        log::info!("language: RustCord in {}", if i == ENGLISH { "English" } else { LOCALES[i] });
+        log::info!("language: Altair in {}", if i == ENGLISH { "English" } else { LOCALES[i] });
     }
 }
 
-/// RustCord's language: a Discord locale ("zh-TW"), "en-US" for English.
+/// Altair's language: a Discord locale ("zh-TW"), "en-US" for English.
 pub fn locale() -> &'static str {
     LOCALES.get(CURRENT.load(Ordering::Relaxed)).copied().unwrap_or("en-US")
 }
 
-/// `english` in RustCord's language (as it is, where there's no translation).
+/// `english` in Altair's language (as it is, where there's no translation).
 pub fn tr(english: &str) -> &str {
     tr_in(CURRENT.load(Ordering::Relaxed), english)
 }
@@ -142,7 +142,7 @@ fn pack(lang: usize) -> &'static Pack {
         let ok = flate2::read::DeflateDecoder::new(PACKS[lang]).read_to_string(&mut text).is_ok();
         let ends: Box<[u32]> = text.bytes().enumerate().filter(|(_, b)| *b == 0).map(|(i, _)| i as u32).collect();
         if !ok || ends.len() != KEYS.len() {
-            log::warn!("language: the {} pack is damaged; RustCord stays in English", LOCALES[lang]);
+            log::warn!("language: the {} pack is damaged; Altair stays in English", LOCALES[lang]);
             return Pack { text: "".into(), ends: Box::new([]) };
         }
         Pack { text: text.into_boxed_str(), ends }

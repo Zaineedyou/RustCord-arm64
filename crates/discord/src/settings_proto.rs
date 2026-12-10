@@ -73,7 +73,7 @@ pub struct UserSettings {
     /// "online" | "idle" | "dnd" | "invisible"
     pub status: String,
     pub custom_status: Option<CustomStatus>,
-    /// Raw field-11 body, so patches keep fields RustCord doesn't understand.
+    /// Raw field-11 body, so patches keep fields Altair doesn't understand.
     status_wire: Vec<u8>,
     /// Nitro client theme: a custom gradient's colours ("#0016ff", …), in order.
     pub client_theme_colors: Vec<String>,
@@ -1195,7 +1195,7 @@ pub struct Frecency {
     pub reaction_emoji: std::collections::BTreeMap<String, Uses>,
     /// Favourite emoji, in their order (the same keys).
     pub favorite_emoji: Vec<String>,
-    /// Raw field-2 body (`FavoriteGIFs`), so patches keep what RustCord doesn't read.
+    /// Raw field-2 body (`FavoriteGIFs`), so patches keep what Altair doesn't read.
     gifs_wire: Vec<u8>,
 }
 
@@ -1267,7 +1267,7 @@ fn map_entry(bytes: &[u8]) -> Result<(Option<Field<'_>>, Option<&[u8]>), DecodeE
 }
 
 /// A `FrecencyItem`'s uses (Discord's own `frecency` / `score` fields are
-/// left out: it works them out again from these, as RustCord does).
+/// left out: it works them out again from these, as Altair does).
 fn decode_uses(bytes: &[u8]) -> Result<Uses, DecodeError> {
     let mut uses = Uses::default();
     for f in fields(bytes)? {
@@ -1550,7 +1550,7 @@ mod frecency_tests {
         let mut gifs = Vec::new();
         message(1, &gif_entry("https://tenor.com/a", "https://media.tenor.com/a.mp4", 1), &mut gifs);
         message(1, &gif_entry("https://tenor.com/b", "https://media.tenor.com/b.mp4", 2), &mut gifs);
-        // hide_tooltip + a field RustCord doesn't know: both must survive patches.
+        // hide_tooltip + a field Altair doesn't know: both must survive patches.
         gifs.extend_from_slice(&[2 << 3, 1]);
         message(9, b"future", &mut gifs);
         let mut stickers = Vec::new();
@@ -1574,7 +1574,7 @@ mod frecency_tests {
         message(1, &version, &mut wire);
         message(2, &gifs, &mut wire);
         message(4, &stickers, &mut wire);
-        message(6, b"emoji frecency RustCord never touches", &mut wire);
+        message(6, b"emoji frecency Altair never touches", &mut wire);
         (wire, gifs)
     }
 

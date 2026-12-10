@@ -1,10 +1,10 @@
-// The RustCord user registry: who uses RustCord, since when, and when they
+// The Altair user registry: who uses Altair, since when, and when they
 // were last seen. This file is the whole protocol; `worker.mjs` runs it on
 // Cloudflare (rows in a private D1 database), `dev.mjs` on your own machine.
 //
 //   POST /v1/hello   {"key": "<64 hex>"}        register (first time) + mark as seen
 //   POST /v1/bye     {"key": "<64 hex>"}        hide that row (the badge setting, off)
-//   POST /v1/lookup  {"keys": ["<64 hex>", …]}  are these RustCord users? (50 at most)
+//   POST /v1/lookup  {"keys": ["<64 hex>", …]}  are these Altair users? (50 at most)
 //
 // Requests are sent with content-type: application/json (anything else gets
 // 415). Every answer is {"now": <unix s>, "users": {"<key>": [joined, seen]}} with

@@ -27,7 +27,7 @@ pub struct UvRect {
     /// Bottom right corner (exclusive).
     pub max: [u16; 2],
 
-    /// RustCord: draw with plain (grayscale) antialiasing even when text is
+    /// Altair: draw with plain (grayscale) antialiasing even when text is
     /// drawn with LCD subpixel antialiasing: icon fonts, which a browser
     /// draws as pictures.
     pub gray: bool,
@@ -67,13 +67,13 @@ impl Default for GlyphInfo {
 
 // ----------------------------------------------------------------------------
 
-/// RustCord: empty texture columns around a glyph's image in the atlas: on
+/// Altair: empty texture columns around a glyph's image in the atlas: on
 /// the left two for the layout's shift by a third of a pixel and two for the
 /// shader's filter taps, on the right two for the filter.
 const MARGIN_LEFT: usize = 4;
 const MARGIN_RIGHT: usize = 2;
 
-/// RustCord: one cluster of shaped text (see [`FontImpl::shape_run`]): the
+/// Altair: one cluster of shaped text (see [`FontImpl::shape_run`]): the
 /// characters that make one picture, such as an Arabic letter in the form
 /// its neighbours give it, with its marks.
 #[derive(Clone, Copy, Debug)]
@@ -97,23 +97,23 @@ pub struct FontImpl {
     /// Face index in the font file (non-zero within a `.ttc` collection).
     index: u32,
 
-    /// RustCord: see [`crate::text::FontData::only`].
+    /// Altair: see [`crate::text::FontData::only`].
     only: Option<fn(char) -> bool>,
 
-    /// Maximum character height. RustCord: not rounded to whole pixels, so
+    /// Maximum character height. Altair: not rounded to whole pixels, so
     /// text is exactly as wide as a browser lays it out.
     scale_in_pixels: f32,
 
-    /// RustCord: GPOS kerning per glyph pair, in font units.
+    /// Altair: GPOS kerning per glyph pair, in font units.
     kern_cache: RwLock<ahash::HashMap<(u16, u16), i16>>,
 
-    /// RustCord: an icon font, drawn without LCD antialiasing (see `UvRect::gray`).
+    /// Altair: an icon font, drawn without LCD antialiasing (see `UvRect::gray`).
     gray: bool,
 
-    /// RustCord: the font's bytes and pixels per em for its own hinting.
+    /// Altair: the font's bytes and pixels per em for its own hinting.
     hinting: Option<(&'static [u8], u32, f32)>,
 
-    /// RustCord: the font's own hinting at this size, if it has any (see
+    /// Altair: the font's own hinting at this size, if it has any (see
     /// `super::hinted`): glyphs are then drawn from the hinted outlines. Made
     /// on the first glyph drawn, so the many fallback fonts that never draw
     /// one at a size (other scripts, symbols) cost nothing there.
@@ -128,11 +128,11 @@ pub struct FontImpl {
     pixels_per_point: f32,
     glyph_info_cache: RwLock<ahash::HashMap<char, GlyphInfo>>, // TODO(emilk): standard Mutex
 
-    /// RustCord: the shaper for this font's `'static` bytes (see
+    /// Altair: the shaper for this font's `'static` bytes (see
     /// `shape_run`), made on first use.
     shaper: std::sync::OnceLock<Option<rustybuzz::Face<'static>>>,
 
-    /// RustCord: clusters already drawn into the atlas, by their glyphs and
+    /// Altair: clusters already drawn into the atlas, by their glyphs and
     /// where those sit (in thirds of a pixel across), so a letter form that
     /// comes again reuses its picture.
     shaped_cache: RwLock<ahash::HashMap<Vec<(u16, i32, i32)>, UvRect>>,
@@ -311,7 +311,7 @@ impl FontImpl {
         }
     }
 
-    /// Kerning between two glyphs, in points. RustCord: from the font's GPOS
+    /// Kerning between two glyphs, in points. Altair: from the font's GPOS
     /// `kern` feature when it has one (what browsers use; gg sans has no
     /// legacy `kern` table), else ab_glyph's `kern` table lookup.
     #[inline]
@@ -358,7 +358,7 @@ impl FontImpl {
         self.ascent
     }
 
-    /// RustCord: a glyph's coverage, three samples per pixel across: from the
+    /// Altair: a glyph's coverage, three samples per pixel across: from the
     /// font's hinted outline when it has one (see `super::hinted`), else from
     /// the plain outline.
     fn raster_glyph(&self, glyph_id: ab_glyph::GlyphId) -> Option<super::hinted::Raster> {
@@ -388,7 +388,7 @@ impl FontImpl {
             })
     }
 
-    /// RustCord: glyphs are rasterised three times as wide as they are drawn,
+    /// Altair: glyphs are rasterised three times as wide as they are drawn,
     /// one atlas texel per LCD subpixel (the shader filters three texels into
     /// each pixel's red, green and blue, or into one coverage for grayscale).
     /// The image is aligned to whole pixels, with room on the left for the
@@ -463,14 +463,14 @@ impl FontImpl {
         }
     }
 
-    /// RustCord: does this font draw `c`? Like [`Self::glyph_info`] without
+    /// Altair: does this font draw `c`? Like [`Self::glyph_info`] without
     /// putting anything in the atlas.
     pub(crate) fn covers(&self, c: char) -> bool {
         use ab_glyph::Font as _;
         !self.ignore_character(c) && (invisible_char(c) || self.ab_glyph_font.glyph_id(c).0 != 0)
     }
 
-    /// RustCord: shapes a run of text the way HarfBuzz does (its letters take
+    /// Altair: shapes a run of text the way HarfBuzz does (its letters take
     /// the forms their neighbours call for, marks go on their letters) and
     /// draws each cluster as one picture. The clusters come in the text's
     /// order, whichever way the script runs; `None` if the font can't be
@@ -544,7 +544,7 @@ impl FontImpl {
         out
     }
 
-    /// RustCord: draws a cluster's glyphs, each where the shaper put it, into
+    /// Altair: draws a cluster's glyphs, each where the shaper put it, into
     /// one atlas image (laid out as `allocate_glyph`'s, so the layout shifts
     /// it by thirds of a pixel the same way).
     fn allocate_cluster(&self, glyphs: &[(u16, f32, f32)]) -> UvRect {
@@ -694,7 +694,7 @@ impl Font {
         self.glyph_info(crate::text::PASSWORD_REPLACEMENT_CHAR);
     }
 
-    /// RustCord: the first font of the family that draws `c` (see
+    /// Altair: the first font of the family that draws `c` (see
     /// [`FontImpl::covers`]).
     pub(crate) fn font_impl_for(&self, c: char) -> Option<&FontImpl> {
         self.fonts.iter().find(|font| font.covers(c)).map(|font| &**font)
@@ -834,7 +834,7 @@ fn invisible_char(c: char) -> bool {
     )
 }
 
-/// RustCord: the x-advance adjustment for a glyph pair from the font's GPOS
+/// Altair: the x-advance adjustment for a glyph pair from the font's GPOS
 /// `kern` feature, in font units. `None` when the font has no GPOS kerning
 /// (the caller then falls back to the `kern` table).
 fn gpos_kern(data: &[u8], first: u16, second: u16) -> Option<i16> {

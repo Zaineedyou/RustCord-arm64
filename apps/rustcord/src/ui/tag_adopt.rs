@@ -3,7 +3,7 @@
 //! Tag wears the tag (`PUT /users/@me/clan`); Edit Profile goes to Profiles.
 //! Also the sample chat both this modal and Server Settings → Server Tag show.
 
-use crate::app::{RustCord, SettingsTab};
+use crate::app::{Altair, SettingsTab};
 use crate::i18n::tr;
 use crate::style::{medium, rgba, Theme};
 use discord::model::Id;
@@ -81,7 +81,7 @@ pub fn tag_chip(ui: &Ui, p: &Painter, t: &Theme, at: Pos2, tag: &str, badge: Opt
     r.width()
 }
 
-impl RustCord {
+impl Altair {
     /// The server dropdown's "Server Tag" row.
     pub fn open_tag_adopt(&mut self, guild: Id) {
         self.tag_adopt = Some(TagAdopt { guild, adopting: false });

@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/screen/convert.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: a direct path for unscaled sources (the common "share at native
+// Altair changes: a direct path for unscaled sources (the common "share at native
 // resolution" case: no bilinear taps, same output), and up to 8 bands instead of 4.
 //! One-pass letterboxed BGRA scaling and BT.601 limited-range 4:2:0 conversion.
 //!

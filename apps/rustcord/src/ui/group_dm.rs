@@ -3,7 +3,7 @@
 //! new group). Measured on Discord web, 2026-12-03.
 
 use super::{paint_avatar, paint_status_dot};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, medium, overlay, rgba};
 use discord::model::{channel_kind, Id, User};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Margin, Modifiers, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui};
@@ -48,7 +48,7 @@ fn add_tag(user: Id) -> String {
     format!("group-dm-add:{user}")
 }
 
-impl RustCord {
+impl Altair {
     /// Who is in the group: its recipients and you, by username (as Discord
     /// lists them).
     fn group_members(&self, ch: Id) -> Vec<User> {

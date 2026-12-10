@@ -5,7 +5,7 @@
 //! tiles and no Activities.
 
 use super::{paint_avatar, paint_cover, paint_text_emoji, HEADER};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, overlay, rgba, Theme};
 use crate::voice_call::{HANG_UP, VOICE_GREEN};
 use discord::model::{permissions, Id, User};
@@ -119,7 +119,7 @@ fn round_button(ui: &mut Ui, rect: Rect, id: egui::Id, fill: Color32, hover: Col
     resp.on_hover_text(tip)
 }
 
-impl RustCord {
+impl Altair {
     /// A server voice channel is selected: the main area shows its call view.
     pub fn showing_call_view(&self) -> bool {
         self.current_guild.is_some() && self.current_channel.and_then(|c| self.store.channels.get(&c)).is_some_and(|c| discord::model::channel_kind::is_voice(c.kind))
@@ -224,7 +224,7 @@ impl RustCord {
         p.rect_filled(live, Rounding { nw: 0.0, sw: 0.0, ne: 6.0, se: 6.0 }, crate::golive::LIVE_RED);
         p.galley(live.center() - pg.size() / 2.0, pg, Color32::WHITE);
         right = live.left();
-        if let Some(q) = crate::app::RustCord::quality_label(&stats) {
+        if let Some(q) = crate::app::Altair::quality_label(&stats) {
             let qg = p.layout_no_wrap(format!("{}  {q}", crate::golive::SCREEN), icon_font(12.0), Color32::WHITE);
             let badge = Rect::from_min_max(pos2(right - qg.size().x - 14.0, cy - 10.0), pos2(right, cy + 10.0));
             p.rect_filled(badge, Rounding { nw: 6.0, sw: 6.0, ne: 0.0, se: 0.0 }, Color32::from_black_alpha(170));
@@ -887,7 +887,7 @@ fn paint_ringing(ui: &Ui, p: &egui::Painter, center: egui::Pos2, radius: f32) {
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
 }
 
-impl RustCord {
+impl Altair {
     /// Whether this DM / group DM call currently has any video, Go Live stream,
     /// or watched stream (used to switch the DM call panel into grid / stage mode).
     pub fn dm_call_has_video(&self, channel: Id) -> bool {

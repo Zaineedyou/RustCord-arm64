@@ -1,4 +1,4 @@
-# Discord voice and Go Live client for RustCord, adapted from Serein's `discord-voice`
+# Discord voice and Go Live client for Altair, adapted from Serein's `discord-voice`
 # crate (https://github.com/ViceVerse-cz/Serein, MIT OR Apache-2.0). See NOTICE.md.
 #
 # A member of the root workspace: it shares the root Cargo.lock and the root's
@@ -9,7 +9,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version.workspace = true
-description = "Discord voice and Go Live (gateway v8, UDP/RTP, RTCP, DAVE E2EE, Opus, H.264) for RustCord, adapted from Serein"
+description = "Discord voice and Go Live (gateway v8, UDP/RTP, RTCP, DAVE E2EE, Opus, H.264) for Altair, adapted from Serein"
 publish = false
 
 # Versions follow Serein's exact pins (its Cargo.toml / Cargo.lock at a0e72cc).
@@ -25,7 +25,7 @@ serde_json = "1"
 zeroize = "1.8"
 url = "2"
 getrandom = "0.4"
-# RustCord: audio device failures and recoveries go to the app's log (rustcord.log).
+# Altair: audio device failures and recoveries go to the app's log (rustcord.log).
 log = "0.4"
 # Upstream DAVE/MLS trace statements can contain key material: compile all of it out.
 tracing = { version = "0.1", default-features = false, features = ["max_level_off", "release_max_level_off"] }
@@ -35,10 +35,10 @@ chacha20poly1305 = { version = "=0.10.1", default-features = false, features = [
 opus2 = { version = "=0.4.0", default-features = false, features = ["backend-libopus", "static", "bundled"] }
 rtrb = "=0.4.0"
 cpal = { version = "=0.18.2", default-features = false }
-# RustCord: "Voice Isolation" noise suppression (pure-Rust RNNoise port, BSD-3-Clause).
+# Altair: "Voice Isolation" noise suppression (pure-Rust RNNoise port, BSD-3-Clause).
 # No default features: those build its command-line tool.
 nnnoiseless = { version = "=0.5.2", default-features = false }
-# RustCord: "Echo Cancellation" (WebRTC's AEC3 as a pure-Rust port, BSD-3-Clause); no C++
+# Altair: "Echo Cancellation" (WebRTC's AEC3 as a pure-Rust port, BSD-3-Clause); no C++
 # or build script.
 sonora = "=0.3.0"
 # Go Live: H.264 decoding of watched streams where Media Foundation is unavailable, and
@@ -59,7 +59,7 @@ socket2 = "=0.6.5"
 windows = { version = "=0.61.3", features = [
     "Win32_Media",
     "Win32_System_Threading",
-    # Windows 10 Go Live audio: which processes are RustCord's own (ToolHelp snapshot).
+    # Windows 10 Go Live audio: which processes are Altair's own (ToolHelp snapshot).
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_Foundation",
     "Win32_Media_MediaFoundation",
@@ -104,7 +104,7 @@ block2 = "0.6.2"
 dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
 
 [dev-dependencies]
-# RustCord drives `connect` from a multi-threaded runtime; the API tests do the same.
+# Altair drives `connect` from a multi-threaded runtime; the API tests do the same.
 tokio = { version = "1.50", features = ["rt-multi-thread", "io-util"] }
 sha3 ={ version = "=0.10.9", default-features = false }
 openmls_rust_crypto = "=0.5.1"

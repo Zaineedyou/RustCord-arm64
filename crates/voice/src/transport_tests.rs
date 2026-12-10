@@ -1,7 +1,7 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/transport.rs` (tests `local_voice_exchange` and
 // `local_voice_peer_disconnect_enters_waiting_without_timeout`).
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //! A loopback voice server (WebSocket + UDP + synthetic MLS delivery service) drives the
 //! real event loop. Nothing here contacts Discord.
@@ -743,7 +743,7 @@ async fn lost_discovery_probes_are_repeated_and_a_normal_close_resumes() {
     assert_eq!(task.await.unwrap(), Ok(()));
 }
 
-/// RustCord: a peer's camera, end to end. The loopback server announces a video stream for
+/// Altair: a peer's camera, end to end. The loopback server announces a video stream for
 /// "bob" (opcode 12) and sends one DAVE-encrypted H.264 keyframe over UDP until the client
 /// has decoded it into that user's camera feed. Then a sequence gap precedes a
 /// complete prediction. It should still be displayed even though no new IDR arrives.
@@ -893,7 +893,7 @@ async fn a_peers_camera_keeps_decoding_complete_pictures_after_a_gap() {
     server.abort();
 }
 
-/// RustCord: your camera, end to end. The client is handed a camera source (encoded H.264
+/// Altair: your camera, end to end. The client is handed a camera source (encoded H.264
 /// pictures), announces it (opcode 12 with the SSRCs the server assigned at Ready) and
 /// sends it; "bob" on the loopback server reassembles the RTP, decrypts it with DAVE and
 /// gets the keyframe back.

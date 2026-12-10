@@ -2,7 +2,7 @@
 //! Active Now column) and Home → Message Requests.
 
 use super::{paint_avatar, paint_status_dot, paint_tag_chip, status_label};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::features::FriendsTab;
 use crate::style::{bold, icon, icon_font, overlay, Theme};
 use discord::model::{Activity, Id, User};
@@ -208,7 +208,7 @@ struct GameCard {
     party: Vec<Id>,
 }
 
-impl RustCord {
+impl Altair {
     fn friend_name(&self, id: Id) -> String {
         if let Some(n) = self.store.friend_nickname(id) {
             return n.to_string();
@@ -309,10 +309,10 @@ impl RustCord {
             .collect();
         // Received before sent, then by name.
         rows.sort_by_cached_key(|r| (r.kind == 4, r.name.to_lowercase()));
-        // Dev aid: RUSTCORD_DUMP_FRIENDS=1 logs each row's text once (for
+        // Dev aid: ALTAIR_DUMP_FRIENDS=1 logs each row's text once (for
         // comparing with the web client).
         static DUMPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if crate::diagnostics::dev_var_os("RUSTCORD_DUMP_FRIENDS").is_some() && !rows.is_empty() && ui.ctx().input(|i| i.time) > 6.0 && !DUMPED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        if crate::diagnostics::dev_var_os("ALTAIR_DUMP_FRIENDS").is_some() && !rows.is_empty() && ui.ctx().input(|i| i.time) > 6.0 && !DUMPED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             for r in &rows {
                 let status = self.store.status_of(r.id).to_string();
                 let sub = match self.row_sub(r.id, &status) {
@@ -1210,7 +1210,7 @@ fn blocked_notice_ui(ui: &mut Ui, t: &Theme) -> Option<FriendAction> {
 const STRANGER_TITLE: &str = "Accept friend request?";
 const STRANGER_BODY: &str = "This may be someone you don\u{2019}t know. You don\u{2019}t share any mutual friends or small mutual servers with them.";
 
-impl RustCord {
+impl Altair {
     /// Discord's "Accept friend request?" pop-up. Accepting a request from a
     /// stranger (no mutual friends or small mutual servers) is refused with
     /// error 80013 until it is confirmed; Accept sends it again with
@@ -1258,7 +1258,7 @@ impl RustCord {
             ui.painter().text(yes.center(), Align2::CENTER_CENTER, crate::i18n::tr("Accept"), crate::style::medium(16.0), Color32::WHITE);
             confirm |= yr.clicked();
         });
-        if confirm && crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref() == Ok("stranger-confirm") {
+        if confirm && crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("stranger-confirm") {
             ctx.memory_mut(|m| m.surrender_focus(ok_id));
             self.stranger_confirm = None;
             self.toast(crate::i18n::tr("Accepted (test): nothing sent."), false);

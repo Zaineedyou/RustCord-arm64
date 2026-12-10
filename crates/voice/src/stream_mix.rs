@@ -1,8 +1,8 @@
-// RustCord's own (MIT OR Apache-2.0). See crates/voice/NOTICE.md.
+// Altair's own (MIT OR Apache-2.0). See crates/voice/NOTICE.md.
 //! Watched Go Live audio, mixed into the call's 20 ms speaker frames.
 //!
 //! Serein hands each watched stream's PCM to the call loop, which bridges it with
-//! `stream_playout` and mixes it with the participants' voices. RustCord's call starts before
+//! `stream_playout` and mixes it with the participants' voices. Altair's call starts before
 //! any stream and streams come and go, so each watch registers an input here instead.
 use crate::{Frame, PlaybackFrame, stream_playout::Playout};
 use std::{

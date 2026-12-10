@@ -7,7 +7,7 @@
 //! the categories that changed since the account last said, or along with
 //! the next other change. The demo has no account: its folds stay in nav.json.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use discord::model::Id;
 use eframe::egui;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 /// How long Discord waits after the last fold before saving.
 const FOLD_SAVE_DELAY: Duration = Duration::from_secs(15);
 
-impl RustCord {
+impl Altair {
     /// Save a change to one server's settings, with any folding not sent yet.
     pub fn save_guild_settings(&mut self, guild: Id, change: Value) {
         let mut guilds = Map::new();
@@ -80,7 +80,7 @@ impl RustCord {
         let store = &self.store;
         self.collapsed.retain(|id| match store.channels.get(id).and_then(|c| c.guild_id) {
             Some(guild) => !all && !servers.contains(&guild),
-            // Favourites folders, and channels RustCord doesn't know.
+            // Favourites folders, and channels Altair doesn't know.
             None => true,
         });
         self.collapsed.extend(account_folds(settings));

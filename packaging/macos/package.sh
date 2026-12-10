@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes dist/RustCord-<version>-macos-universal.dmg (RustCord.app for Apple
+# Makes dist/RustCord-<version>-macos-universal.dmg (Altair.app for Apple
 # Silicon and Intel Macs, next to a link to Applications) and its .sha256.
 # Run on a Mac from the repository root, after
 #   cargo build --release -p rustcord --target aarch64-apple-darwin
@@ -10,7 +10,7 @@ set -eu
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 arm=${1:-target/aarch64-apple-darwin/release/rustcord}
 intel=${2:-target/x86_64-apple-darwin/release/rustcord}
-name="RustCord-$version-macos-universal"
+name="Altair-$version-macos-universal"
 stage="dist/macos"
 app="$stage/RustCord.app"
 
@@ -42,7 +42,7 @@ ln -s /Applications "$stage/Applications"
 rm -f "dist/$name.dmg"
 # hdiutil now and then finds the disk image busy on GitHub's Macs: try again.
 for attempt in 1 2 3; do
-    hdiutil create -volname RustCord -srcfolder "$stage" -fs HFS+ -format UDZO "dist/$name.dmg" >/dev/null && break
+    hdiutil create -volname Altair -srcfolder "$stage" -fs HFS+ -format UDZO "dist/$name.dmg" >/dev/null && break
     echo "hdiutil failed (attempt $attempt), trying again"
     sleep 10
 done

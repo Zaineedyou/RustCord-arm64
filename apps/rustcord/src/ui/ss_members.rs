@@ -3,7 +3,7 @@
 //! (moderation.rs: roles, timeout, kick, ban).
 
 use super::{bold_font, btn, help, input, link, title, vstr, Act, Btn, Theme, KICK_MEMBERS, MANAGE_GUILD};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::style::{bold, icon, icon_font, overlay};
 use crate::ui::moderation::{member_search_tag, unix_of};
@@ -70,7 +70,7 @@ fn cell(ui: &Ui, t: &Theme, clip: Rect, x: f32, y: f32, top: &str, bottom: &str)
     p.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, bottom, FontId::proportional(12.0), t.text_muted);
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_members(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         let id = egui::Id::new(("ss_members", g.0));
         let mut st: MembersUi = ui.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -90,7 +90,7 @@ impl RustCord {
             if can_prune {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if btn(ui, t, Btn::Secondary, "Prune", true).clicked() {
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.open_prune(g))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| app.open_prune(g))));
                     }
                 });
             }
@@ -151,7 +151,7 @@ impl RustCord {
         if search {
             let (query, limit) = (st.query.trim().to_string(), st.limit);
             st.sent = Some((query.clone(), limit));
-            acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.ss_member_search(g, &query, limit))));
+            acts.push(Act::Run(Box::new(move |app: &mut Altair| app.ss_member_search(g, &query, limit))));
         }
         ui.data_mut(|d| d.insert_temp(id, st));
     }
@@ -246,7 +246,7 @@ impl RustCord {
             }
         }
         if let Some((user, at)) = menu {
-            acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.open_member_menu(g, user, at))));
+            acts.push(Act::Run(Box::new(move |app: &mut Altair| app.open_member_menu(g, user, at))));
         }
     }
 

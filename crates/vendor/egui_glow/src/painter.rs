@@ -21,12 +21,12 @@ pub use glow::Context;
 const VERT_SRC: &str = include_str!("shader/vertex.glsl");
 const FRAG_SRC: &str = include_str!("shader/fragment.glsl");
 
-/// RustCord: how glyphs are antialiased. 0: grayscale; 1: LCD subpixels with
+/// Altair: how glyphs are antialiased. 0: grayscale; 1: LCD subpixels with
 /// red on the left (ClearType's usual order); 2: with blue on the left.
 /// LCD needs OpenGL 3.3 (dual-source blending); without it text is grayscale.
 pub static TEXT_LCD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
-/// RustCord: while set, glyphs are drawn with grayscale antialiasing whatever
+/// Altair: while set, glyphs are drawn with grayscale antialiasing whatever
 /// [`TEXT_LCD`] says. Paint callbacks switch it on and off around the parts of
 /// the window where Discord's own app draws text that way; every frame starts
 /// with it off.
@@ -98,12 +98,12 @@ pub struct Painter {
     program: glow::Program,
     u_screen_size: glow::UniformLocation,
     u_sampler: glow::UniformLocation,
-    /// RustCord: see the fragment shader.
+    /// Altair: see the fragment shader.
     u_font: Option<glow::UniformLocation>,
     u_font_texel: Option<glow::UniformLocation>,
-    /// RustCord: OpenGL 3.3's dual-source blending, for LCD text.
+    /// Altair: OpenGL 3.3's dual-source blending, for LCD text.
     dual_source: bool,
-    /// RustCord: the font texture's size in texels.
+    /// Altair: the font texture's size in texels.
     font_tex_size: [usize; 2],
     is_webgl_1: bool,
     vao: crate::vao::VertexArrayObject,
@@ -185,7 +185,7 @@ impl Painter {
         let max_texture_side = unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) } as usize;
         let shader_version = shader_version.unwrap_or_else(|| ShaderVersion::get(&gl));
         let is_webgl_1 = shader_version == ShaderVersion::Es100;
-        // RustCord: GLSL 3.30 where there is one, for `layout(index = 1)`.
+        // Altair: GLSL 3.30 where there is one, for `layout(index = 1)`.
         let dual_source = {
             let v = gl.version();
             shader_version == ShaderVersion::Gl140
@@ -358,7 +358,7 @@ impl Painter {
             self.gl.blend_func_separate(
                 // egui outputs colors with premultiplied alpha:
                 glow::ONE,
-                // RustCord: per colour channel where the shader has a second
+                // Altair: per colour channel where the shader has a second
                 // output (the same as the alpha for everything but LCD text).
                 if self.dual_source {
                     glow::ONE_MINUS_SRC1_COLOR
@@ -532,7 +532,7 @@ impl Painter {
 
                 self.gl.bind_texture(glow::TEXTURE_2D, Some(texture));
 
-                // RustCord: glyphs are drawn from the font texture.
+                // Altair: glyphs are drawn from the font texture.
                 let font = if mesh.texture_id == egui::TextureId::default() {
                     let lcd = TEXT_LCD.load(std::sync::atomic::Ordering::Relaxed).min(2);
                     let gray = TEXT_GRAY.load(std::sync::atomic::Ordering::Relaxed);
@@ -599,7 +599,7 @@ impl Painter {
 
                 let data: Vec<u8> = {
                     crate::profile_scope!("font -> sRGBA");
-                    // RustCord: the atlas already holds each texel's opacity
+                    // Altair: the atlas already holds each texel's opacity
                     // (coverage gamma 0.45, see `FontImage::GAMMA`).
                     image.pixels.iter().flat_map(|&a| [a, a, a, a]).collect()
                 };
@@ -702,7 +702,7 @@ impl Painter {
             }
 
             if options.mipmap_mode.is_some() {
-                // RustCord: lean half a level towards the larger mipmap.
+                // Altair: lean half a level towards the larger mipmap.
                 // Exactly between two levels the picture is blended from one
                 // that is too small, which looks soft next to a browser's.
                 if !self.is_webgl_1 {

@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/stream_sync.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: none apart from the header (its statistics are read by the tests only).
+// Altair changes: none apart from the header (its statistics are read by the tests only).
 //! Watched-stream timing. Audio is the master; authenticated sender reports relate
 //! independent 48 kHz audio and 90 kHz video RTP epochs without trusting wall-clock time.
 use crate::presentation::{Clock, Delay, MAX_AHEAD, MAX_LATE, difference, shift};

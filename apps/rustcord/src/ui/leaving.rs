@@ -1,9 +1,9 @@
-//! "Leaving RustCord": before a link to a site that isn't Discord's opens in
+//! "Leaving Altair": before a link to a site that isn't Discord's opens in
 //! the browser, a dialog shows where it really goes (a link's text can say
 //! anything), as Discord's own "Leaving Discord" does. Sites you trust skip
 //! it from then on.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use eframe::egui::{self, vec2, Align2, Color32, FontFamily, FontId, Key, Order, RichText, Sense, Stroke};
 
 /// Discord's own sites: their links open straight away.
@@ -26,7 +26,7 @@ pub struct Leaving {
     trust: bool,
 }
 
-impl RustCord {
+impl Altair {
     /// May `url` open without asking? Discord's sites and trusted ones may.
     pub fn link_trusted(&self, url: &str) -> bool {
         let Some(h) = host(url) else { return false };
@@ -36,7 +36,7 @@ impl RustCord {
         DISCORD_HOSTS.iter().any(|d| under(&h, d)) || self.prefs.trusted_domains.iter().any(|d| under(&h, d))
     }
 
-    /// A link that would leave RustCord: hold it and ask first.
+    /// A link that would leave Altair: hold it and ask first.
     pub fn ask_before_leaving(&mut self, url: String) {
         let host = host(&url).unwrap_or_default();
         self.leaving = Some(Leaving { url, host, trust: false });
@@ -56,7 +56,7 @@ impl RustCord {
         egui::Area::new(egui::Id::new("leaving")).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             egui::Frame::none().fill(t.surface_high).rounding(12.0).stroke(Stroke::new(1.0_f32, super::modal_border(&t))).inner_margin(24.0).show(ui, |ui| {
                 ui.set_width(392.0);
-                ui.label(RichText::new(crate::i18n::tr("Leaving RustCord")).font(bold(20.0)).color(t.header_primary));
+                ui.label(RichText::new(crate::i18n::tr("Leaving Altair")).font(bold(20.0)).color(t.header_primary));
                 ui.add_space(8.0);
                 ui.label(RichText::new(crate::i18n::tr("This link is taking you to the following website")).size(14.0).color(t.text_normal));
                 ui.add_space(8.0);

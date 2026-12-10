@@ -17,7 +17,7 @@ use std::path::Path;
 /// Discord's own limit on accounts to switch between.
 pub const MAX: usize = 5;
 
-const SERVICE: &str = "RustCord";
+const SERVICE: &str = "Altair";
 /// The one credential versions before account switching kept.
 const LEGACY_ENTRY: &str = "discord-token";
 const FILE: &str = "accounts.json";
@@ -83,7 +83,7 @@ fn entry_name(id: Id) -> String {
 
 #[cfg(target_os = "linux")]
 fn phone_mode() -> bool {
-    std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+    std::env::var_os("ALTAIR_PHONE_MODE").is_some()
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -249,7 +249,7 @@ impl Saved {
 
     /// A login for `id` (new or renewed) becomes the active account. False
     /// when the OS credential store wouldn't keep its token: the login then
-    /// lasts only until RustCord closes.
+    /// lasts only until Altair closes.
     pub fn add(&mut self, id: Id, token: &str) -> bool {
         let kept = store_token(id, token);
         if self.get(id).is_none() {
@@ -342,7 +342,7 @@ mod tests {
     fn fallback_token_files_are_private_and_survive_reopen() {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("rustcord-token-test-{}-{:016x}", std::process::id(), rand::random::<u64>()));
+        let dir = std::env::temp_dir().join(format!("altair-token-test-{}-{:016x}", std::process::id(), rand::random::<u64>()));
         let path = dir.join("credentials/account.token");
         write_fallback_token(&path, "test-token").expect("save token");
         assert_eq!(read_fallback_token(&path).as_deref(), Some("test-token"));

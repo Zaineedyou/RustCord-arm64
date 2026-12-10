@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/crypto.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: the H.265/AV1 payload types are not accepted (Go Live is H.264 only
+// Altair changes: the H.265/AV1 payload types are not accepted (Go Live is H.264 only
 // here); `rtp_header` helper. RTCP feedback, soundshare and the DAVE group logic follow
 // Serein unchanged.
 //! Transport encryption (`aead_xchacha20_poly1305_rtpsize`) and the DAVE (MLS) group state.
@@ -67,7 +67,7 @@ pub(crate) struct Rtp {
     pub transport_sequence: Option<u16>,
     pub payload: Vec<u8>,
 }
-/// Feedback for RustCord's video SSRC, returned only after the whole compound packet validates.
+/// Feedback for Altair's video SSRC, returned only after the whole compound packet validates.
 #[derive(Default)]
 pub(crate) struct Feedback {
     pub keyframe: bool,
@@ -110,7 +110,7 @@ impl Encryption {
     pub fn seal_rtcp(&mut self, header: &[u8; 8], body: &[u8]) -> Result<Vec<u8>, &'static str> {
         self.seal_packet(header, body)
     }
-    /// Authenticate RTCP feedback before honoring a PLI for RustCord's video SSRC.
+    /// Authenticate RTCP feedback before honoring a PLI for Altair's video SSRC.
     /// As with `seal_rtcp`, only the first eight bytes remain clear on the wire.
     #[cfg(test)]
     pub fn requests_keyframe(&self, packet: &[u8], video_ssrc: u32) -> bool {
@@ -569,7 +569,7 @@ impl Dave {
             return Err("DAVE proposals exceed the signaling budget");
         }
         // DAVE initial group creation ignores proposals until the external sender
-        // and protocol context have established RustCord's local group.
+        // and protocol context have established Altair's local group.
         if self.session.group().is_none() {
             return Ok(None);
         }

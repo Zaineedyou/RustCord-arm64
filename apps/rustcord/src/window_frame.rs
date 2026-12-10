@@ -1,6 +1,6 @@
-//! Windows' own title bar for PCs whose graphics driver can't draw RustCord's.
+//! Windows' own title bar for PCs whose graphics driver can't draw Altair's.
 //!
-//! RustCord's window has no Windows frame: winit keeps the frame's styles
+//! Altair's window has no Windows frame: winit keeps the frame's styles
 //! (for snapping and the minimize animation) and gives the frame's room to
 //! the client area in `WM_NCCALCSIZE`. Some OpenGL drivers ignore that and
 //! put the picture where a framed window's client area would start: below a
@@ -11,7 +11,7 @@
 //! (bug 1323049) and ImHex (#1625, Intel HD 3000 to UHD 620) met the same
 //! driver bug; a framed window is the way out.
 //!
-//! So, once per graphics driver, RustCord paints a small marker in its top-left
+//! So, once per graphics driver, Altair paints a small marker in its top-left
 //! corner for a few frames and reads that corner back from the window as
 //! Windows composes it. A marker out of place switches the window to
 //! Windows' title bar (`LocalPrefs::windows_title_bar`); Settings → System
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, pos2, vec2, Color32, Id, LayerId, Order, Rect};
 
 /// The marker, in screen pixels: a magenta block with a green one on its
-/// right, colours RustCord's own UI never puts side by side.
+/// right, colours Altair's own UI never puts side by side.
 const BLOCK: [usize; 2] = [8, 6];
 const MAGENTA: Color32 = Color32::from_rgb(255, 0, 255);
 const GREEN: Color32 = Color32::from_rgb(0, 255, 0);
@@ -48,7 +48,7 @@ pub enum Outcome {
     Unknown,
 }
 
-/// One check, run a frame at a time from `RustCord::update`.
+/// One check, run a frame at a time from `Altair::update`.
 pub struct Check {
     next_try: Instant,
     tries: u8,
@@ -179,7 +179,7 @@ fn read_back(hwnd: isize) -> Option<(i32, i32)> {
     let (x, y) = find_marker(&picture, width)?;
     let (mut x, mut y) = (x - cx, y - cy);
     // Developer hook: act as one of those drivers would.
-    if crate::diagnostics::dev_var_os("RUSTCORD_DEV_FRAME_SHIFT").is_some() {
+    if crate::diagnostics::dev_var_os("ALTAIR_DEV_FRAME_SHIFT").is_some() {
         (x, y) = (x + dx, y + dy);
     }
     Some((x, y))

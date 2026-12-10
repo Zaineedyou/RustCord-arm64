@@ -1,11 +1,11 @@
 //! A server's channel-list header (banner, Boost Goal bar, and the Events /
 //! Server Shop / Members / Server Boosts rows) and what those rows open:
-//! RustCord's own Server Boosts page, Discord's Members table and the Server
+//! Altair's own Server Boosts page, Discord's Members table and the Server
 //! Shop in place of the chat, and the Events popup with Discord's Create
 //! Event flow.
 
 use super::paint_avatar;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::store::Store;
 use crate::style::{icon, icon_font, overlay, Theme};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike, Utc};
@@ -187,7 +187,7 @@ pub struct MembersPage {
     pub error: Option<String>,
     /// Discord is still indexing the server: ask again then.
     pub retry_at: Option<Instant>,
-    /// Showing members RustCord already knew (member search failed).
+    /// Showing members Altair already knew (member search failed).
     pub fallback: bool,
 }
 
@@ -821,7 +821,7 @@ enum MembersAction {
     Open(Box<User>, Pos2),
 }
 
-impl RustCord {
+impl Altair {
     /// A Members / Server Boosts / Server Shop page is showing.
     pub fn guild_page_active(&self) -> bool {
         matches!(self.guild_pages.open, Some((g, _, ch)) if Some(g) == self.current_guild && ch == self.current_channel)
@@ -1031,7 +1031,7 @@ impl RustCord {
                 ctx.request_repaint_after(Duration::from_secs_f64(secs));
             }
             Ok(v) => {
-                // Remember who RustCord saw (names and colours elsewhere use it).
+                // Remember who Altair saw (names and colours elsewhere use it).
                 for m in v["members"].as_array().into_iter().flatten() {
                     let mem = &m["member"];
                     if Id::from_value(&mem["user"]["id"]).is_some() {
@@ -1055,7 +1055,7 @@ impl RustCord {
                     m.page = 0;
                 }
                 m.total = v["total_result_count"].as_u64();
-                // Done when a page brings nobody new (or RustCord has everyone).
+                // Done when a page brings nobody new (or Altair has everyone).
                 m.exhausted = m.rows.len() == before || m.total.is_some_and(|t| m.rows.len() as u64 >= t);
                 if m.exhausted && !m.rows.is_empty() {
                     m.page = m.page.min((m.rows.len() - 1) / m.per_page);
@@ -1064,7 +1064,7 @@ impl RustCord {
                 m.fallback = false;
             }
             Err(e) if self.guild_pages.members.as_ref().is_some_and(|m| m.append) => {
-                // A later page failed: keep what RustCord has.
+                // A later page failed: keep what Altair has.
                 if let Some(m) = self.guild_pages.members.as_mut() {
                     m.loading = false;
                     m.exhausted = true;
@@ -1072,7 +1072,7 @@ impl RustCord {
                 }
             }
             Err(e) => {
-                // Member search refused or unknown: show the members RustCord
+                // Member search refused or unknown: show the members Altair
                 // has already seen in this server instead.
                 let q = self.guild_pages.members.as_ref().map(|m| m.query.to_lowercase()).unwrap_or_default();
                 let mut rows: Vec<MemberRow> = self
@@ -1187,7 +1187,7 @@ impl RustCord {
                     });
                     if let Some(e) = &m.error {
                         let text = if m.fallback {
-                            crate::i18n::trf("Discord's member search didn't answer ({e}). Showing the members RustCord has seen here instead.", &[("e", e)])
+                            crate::i18n::trf("Discord's member search didn't answer ({e}). Showing the members Altair has seen here instead.", &[("e", e)])
                         } else {
                             crate::i18n::trf("Couldn't load more members: {e}", &[("e", e)])
                         };

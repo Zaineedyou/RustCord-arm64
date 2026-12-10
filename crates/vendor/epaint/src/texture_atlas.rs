@@ -125,7 +125,7 @@ impl TextureAtlas {
             });
         }
 
-        // RustCord: glyphs start on their own rows below the white pixel and
+        // Altair: glyphs start on their own rows below the white pixel and
         // the discs, so the shader can tell them apart by their v coordinate
         // (glyph images hold a texel per LCD subpixel, the discs don't).
         assert!(atlas.cursor.1 + atlas.row_height < Self::GLYPH_START_Y);
@@ -135,7 +135,7 @@ impl TextureAtlas {
         atlas
     }
 
-    /// RustCord: the first atlas row that holds glyphs.
+    /// Altair: the first atlas row that holds glyphs.
     pub const GLYPH_START_Y: usize = 24;
 
     pub fn size(&self) -> [usize; 2] {

@@ -1,5 +1,5 @@
 //! The Request Log (Settings → Experimental): a record of every request
-//! RustCord sends, kept in memory while it is switched on. Off, recording
+//! Altair sends, kept in memory while it is switched on. Off, recording
 //! costs one atomic load per request; nothing is ever written to disk.
 
 use std::collections::VecDeque;
@@ -35,7 +35,7 @@ pub struct Entry {
     pub status: Option<u16>,
     /// From sending to the whole answer having arrived.
     pub took: Duration,
-    /// How long RustCord held it back first (rate limits, history pacing).
+    /// How long Altair held it back first (rate limits, history pacing).
     pub held: Duration,
     /// Size of the answer's body.
     pub bytes: u64,

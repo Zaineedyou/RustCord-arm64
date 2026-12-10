@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/transport_feedback.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: none apart from the header.
+// Altair changes: none apart from the header.
 //! Transport-wide arrival feedback (WebRTC RTPFB/FMT=15). No bandwidth estimate:
 //! report only authenticated extension-5 sequence numbers and observed arrival times.
 use std::{collections::VecDeque, time::Instant};

@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/transport.rs` (function `run_inner` and helpers).
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: no camera or diagnostics (Go Live runs on its own connection in
+// Altair changes: no camera or diagnostics (Go Live runs on its own connection in
 // stream.rs and only its audio is mixed here, see stream_mix.rs), per-user
 // speaking/roster/ping events, a voice-chat Opus bitrate, tolerant endpoint parsing, named
 // close codes and ignored unknown text opcodes. Beyond Serein: close codes below 4000 resume
@@ -225,7 +225,7 @@ fn identify(credentials: &Credentials) -> Value {
         "user_id":credentials.user.to_string(),
         "session_id":credentials.session.as_str(),
         "token":credentials.token.as_str(),
-        // RustCord: one video stream is asked for, so the camera has SSRCs when it is turned on.
+        // Altair: one video stream is asked for, so the camera has SSRCs when it is turned on.
         "video":true,
         "streams":[{"type":"video","rid":"100","quality":100}],
         "max_dave_protocol_version":1,
@@ -244,8 +244,8 @@ fn resume(credentials: &Credentials, seq_ack: i64) -> Value {
 fn heartbeat(nonce: u64, seq_ack: i64) -> Value {
     json!({"op":3,"d":{"t":nonce,"seq_ack":seq_ack}})
 }
-/// Opcode 1 Select Protocol with RustCord's discovered external address.
-/// RustCord: the camera's H.264 beside Opus (send only; the payload types match Go Live's).
+/// Opcode 1 Select Protocol with Altair's discovered external address.
+/// Altair: the camera's H.264 beside Opus (send only; the payload types match Go Live's).
 fn call_codecs() -> Value {
     json!([
         {"name":"opus","type":"audio","priority":1000,"payload_type":120},
@@ -253,7 +253,7 @@ fn call_codecs() -> Value {
     ])
 }
 
-/// RustCord: other people's cameras. The video SSRCs an announcement (opcode 12) gives
+/// Altair: other people's cameras. The video SSRCs an announcement (opcode 12) gives
 /// its user: `None` when it says nothing about video, an empty list when the camera is off.
 fn camera_sources(data: &Value) -> Option<Vec<(u32, Option<u32>)>> {
     let ssrc = |value: &Value| value.as_u64().and_then(|v| u32::try_from(v).ok()).filter(|v| *v != 0);
@@ -397,7 +397,7 @@ fn websocket_config() -> WebSocketConfig {
 }
 /// TLS with normal certificate validation against the Mozilla roots and an explicit ring
 /// provider, so the connection never depends on a process-wide rustls default (none is
-/// installed in RustCord, and two enabled providers would make the default ambiguous).
+/// installed in Altair, and two enabled providers would make the default ambiguous).
 pub(crate) fn tls_connector() -> Result<Connector, &'static str> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -525,14 +525,14 @@ pub(crate) fn id(data: &Value, key: &str) -> Result<u64, &'static str> {
 pub(crate) fn transition(data: &Value) -> Result<u16, &'static str> {
     u16::try_from(number(data, "transition_id")?).map_err(|_| "Invalid voice transition")
 }
-/// The 74-byte IP discovery request (type 1, length 70, RustCord's SSRC, zeroed address/port).
+/// The 74-byte IP discovery request (type 1, length 70, Altair's SSRC, zeroed address/port).
 pub(crate) fn discovery_request(ssrc: u32) -> [u8; 74] {
     let mut probe = [0; 74];
     probe[..4].copy_from_slice(&[0, 1, 0, 70]);
     probe[4..8].copy_from_slice(&ssrc.to_be_bytes());
     probe
 }
-/// Parse the IP discovery response: RustCord's external address and port as the server sees them.
+/// Parse the IP discovery response: Altair's external address and port as the server sees them.
 pub(crate) fn discovery(packet: &[u8], ssrc: u32) -> Result<(IpAddr, u16), &'static str> {
     if packet.len() != 74 || packet[..4] != [0, 2, 0, 70] || packet[4..8] != ssrc.to_be_bytes() {
         return Err("Invalid voice UDP discovery reply");
@@ -643,7 +643,7 @@ fn receive_audio(
     dave: &mut Dave,
     mixer: &mut crate::mixer::Mixer,
     deafened: bool,
-    // RustCord: arrivals are noted for the sender's bandwidth estimate while cameras are watched.
+    // Altair: arrivals are noted for the sender's bandwidth estimate while cameras are watched.
     arrivals: Option<&mut crate::transport_feedback::TransportFeedback>,
 ) -> Option<crate::crypto::Rtp> {
     if length > MAX_PACKET {
@@ -695,7 +695,7 @@ pub(crate) async fn run(
     allow_loopback: bool,
 ) -> Result<(), &'static str> {
     use std::sync::atomic::Ordering as Atomic;
-    // RustCord: other people's cameras, one decoder each.
+    // Altair: other people's cameras, one decoder each.
     let mut receivers = crate::video_receive::Receivers::default();
     let mut decoders = CameraDecoders::new();
     let mut receive_reports = crate::video_feedback::ReceiveReports::new(std::time::Instant::now());
@@ -704,7 +704,7 @@ pub(crate) async fn run(
     let mut next_receive_report = Instant::now();
     let mut next_transport_feedback = Instant::now();
     let mut cameras_enabled = false;
-    // RustCord: the camera. `Some` starts sending that source, `None` stops.
+    // Altair: the camera. `Some` starts sending that source, `None` stops.
     let mut video: Option<crate::screen::Video> = None;
     let mut camera_closed = false;
     let (mut video_ssrc, mut rtx_ssrc) = (0u32, 0u32);

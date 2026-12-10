@@ -3,7 +3,7 @@
 //! `from:name`, `in:channel`, `has:image`, `mentions:name`, `before:`,
 //! `during:` and `after:` with a date, `pinned:true`, `authorType:bot`.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use discord::http::SearchQuery;
 use discord::model::{Id, User, DISCORD_EPOCH};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Modifiers, Order, Rect, Sense, Stroke};
@@ -155,7 +155,7 @@ const FILTER_ROW_H: f32 = 44.0;
 const VALUE_ROW_H: f32 = 36.0;
 const MAX_VALUES: usize = 10;
 
-impl RustCord {
+impl Altair {
     /// What the search box's text asks Discord for, or what in it can't be
     /// asked ("Couldn't find …").
     pub(super) fn search_query(&self, ch: Id, text: &str) -> Result<SearchQuery, String> {

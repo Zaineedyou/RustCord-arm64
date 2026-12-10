@@ -94,7 +94,7 @@ pub mod channel_kind {
         matches!(k, GUILD_FORUM | GUILD_MEDIA)
     }
     /// Kinds Discord's channel list shows (Guild Space, lobbies and kinds
-    /// newer than RustCord are left out, as Discord leaves out what it
+    /// newer than Altair are left out, as Discord leaves out what it
     /// doesn't know).
     pub fn is_listed(k: u8) -> bool {
         matches!(
@@ -105,7 +105,7 @@ pub mod channel_kind {
     pub fn is_voice(k: u8) -> bool {
         matches!(k, GUILD_VOICE | GUILD_STAGE_VOICE)
     }
-    /// Channels whose message history RustCord can show.
+    /// Channels whose message history Altair can show.
     pub fn is_text(k: u8) -> bool {
         matches!(k, GUILD_TEXT | DM | GROUP_DM | GUILD_ANNOUNCEMENT) || is_thread(k)
     }
@@ -1435,7 +1435,7 @@ pub struct PastEdit {
     pub timestamp: Option<String>,
 }
 
-/// Client-side state attached to a message. Never sent to Discord; Rencord
+/// Client-side state attached to a message. Never sent to Discord; Altair
 /// plugins write to it and the UI renders it.
 #[derive(Clone, Debug, Default)]
 pub struct LocalMeta {
@@ -1734,7 +1734,7 @@ pub struct AllowedMentions {
     pub replied_user: bool,
 }
 
-/// A message about to be sent. Rencord `before_send` hooks may rewrite it.
+/// A message about to be sent. Altair `before_send` hooks may rewrite it.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct OutgoingMessage {
     #[serde(skip)]

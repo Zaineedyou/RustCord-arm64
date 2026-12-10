@@ -1,7 +1,7 @@
-# Contributing to RustCord
+# Contributing to Altair
 
-Thanks for wanting to help! Bug reports, ideas, fixes, Rencord plugins and pull requests are all
-welcome. This page explains what RustCord cares about and what a change needs before it's
+Thanks for wanting to help! Bug reports, ideas, fixes, Altair plugins and pull requests are all
+welcome. This page explains what Altair cares about and what a change needs before it's
 merged.
 
 Please follow the [code of conduct](CODE_OF_CONDUCT.md). Security problems go through the
@@ -18,7 +18,7 @@ private form in [SECURITY.md](SECURITY.md), never into a public issue.
 - **Fix something.** Issues labelled
   [good first issue](https://github.com/VRonGitHub/RustCord/labels/good%20first%20issue) and
   [help wanted](https://github.com/VRonGitHub/RustCord/labels/help%20wanted) are a good start.
-- **Port a Vencord plugin** to [Rencord](#rencord-plugins).
+- **Port a Vencord plugin** to [Altair](#rencord-plugins).
 
 For anything big, such as a new feature, a new dependency or a change across many files, open an
 issue first, so nobody spends a weekend on something that can't be merged.
@@ -35,7 +35,7 @@ cargo clippy --workspace   # lints
 ```
 
 Use demo mode for UI work: it needs no account and comes with servers, channels, messages and
-embeds to try things on. Debug builds also turn on the developer switches (`RUSTCORD_DEV_*`, `RUSTCORD_DUMP_*`).
+embeds to try things on. Debug builds also turn on the developer switches (`ALTAIR_DEV_*`, `ALTAIR_DUMP_*`).
 
 Build failing? The README lists the [usual causes and their fixes](README.md#build-problems).
 
@@ -44,7 +44,7 @@ Every pull request is built and tested on Windows, Linux and macOS by GitHub Act
 [macos.yml](.github/workflows/macos.yml)). A first pull request from a new contributor waits
 until the maintainer approves its run.
 
-## What RustCord cares about
+## What Altair cares about
 
 **1. Light and fast.** Using less RAM and CPU than the official app is the whole point. Avoid
 needless allocations, clones, polling and work done every frame that could be done once. If a
@@ -54,12 +54,12 @@ Viewer, or Task Manager) and put the numbers in the pull request.
 **2. Looks and works like Discord.** Sizes, colours, icons, strings and behaviour are taken from
 Discord's web client and rebuilt natively with egui. The interface is never a web page: the only
 embedded browser is Discord's own login page (and its captcha), and it closes as soon as you're
-in. For a UI change, attach screenshots of RustCord and of Discord's web client side by side.
+in. For a UI change, attach screenshots of Altair and of Discord's web client side by side.
 Don't copy Discord's code; reimplement what it does.
 
 **3. Private.** No telemetry, analytics or crash uploads. The token goes to discord.com only, and
 never into logs, the cache or error messages. If a change contacts a new host, say why in the pull
-request and add it to "Everything RustCord connects to" in the README.
+request and add it to "Everything Altair connects to" in the README.
 
 **4. Blends in with the web client.** Discord flags clients that stand out, so requests should
 match what the web client sends: the same endpoints, headers, payloads and pacing (see
@@ -76,13 +76,13 @@ code, commented-out blocks, debug output, experiments or personal paths behind. 
 
 ## Wording
 
-- RustCord's own text calls it "RustCord", never "we", "our" or "I". That covers the interface,
-  docs, comments and release notes: "RustCord couldn't load this channel", not "We couldn't…".
-- Text that exists in Discord uses Discord's exact wording. RustCord's own text is short and
+- Altair's own text calls it "Altair", never "we", "our" or "I". That covers the interface,
+  docs, comments and release notes: "Altair couldn't load this channel", not "We couldn't…".
+- Text that exists in Discord uses Discord's exact wording. Altair's own text is short and
   plain.
-- British spelling, as in the rest of RustCord: colour, licence, favourite.
+- British spelling, as in the rest of Altair: colour, licence, favourite.
 
-## Rencord plugins
+## Altair plugins
 
 The README's [Writing a plugin](README.md#rencord) shows the plugin API. A plugin lives in
 `crates/rencord/src/plugins/` and is registered in `plugins::builtin()`.
@@ -91,10 +91,10 @@ The README's [Writing a plugin](README.md#rencord) shows the plugin API. A plugi
   like AlwaysTrust, must stay off by default.
 - A port keeps the Vencord plugin's name and, where they make sense, its settings, and sets
   `vencord_equivalent`.
-- Credit yourself in `authors`, after "RustCord".
+- Credit yourself in `authors`, after "Altair".
 - Plugins don't send requests the web client wouldn't send. Opening a page in the user's browser
   (like Translate does) is fine.
-- Add the plugin to the Rencord table in the README.
+- Add the plugin to the Altair table in the README.
 
 ## Pull requests
 
@@ -102,14 +102,14 @@ The README's [Writing a plugin](README.md#rencord) shows the plugin API. A plugi
 - Keep **Allow edits by maintainers** ticked: small fixes can then go straight onto your branch
   instead of another round of review.
 - Pull requests are squash-merged, so the title becomes the commit message. Describe the change
-  plainly, for example "MemberCount and PlatformIndicators Rencord plugins".
+  plainly, for example "MemberCount and PlatformIndicators Altair plugins".
 - Leave the version number and release notes alone; they change when a release is made.
 - A new dependency needs a reason: download size and build time matter. Its licence must allow
-  use in RustCord, and code adapted from other projects is credited in
+  use in Altair, and code adapted from other projects is credited in
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Licence
 
-RustCord is released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (the voice crate
+Altair is released under the [PolyForm Noncommercial License 1.0.0](LICENSE) (the voice crate
 under MIT OR Apache-2.0, see its [NOTICE](crates/voice/NOTICE.md)). By opening a pull request you
 agree that your contribution is released under the same licence as the code it changes.

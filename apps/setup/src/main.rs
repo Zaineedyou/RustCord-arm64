@@ -1,13 +1,13 @@
-//! RustCordSetup.exe: installs RustCord for the current user.
+//! AltairSetup.exe: installs Altair for the current user.
 //!
 //! Double-click it for a window that asks where to install and whether to add
-//! a desktop shortcut, shows its progress, asks whether RustCord should keep
+//! a desktop shortcut, shows its progress, asks whether Altair should keep
 //! itself up to date and offers to start it; or run it from a script:
-//!   RustCordSetup.exe /S [--dir <folder>] [--no-desktop] [--no-launch]
+//!   AltairSetup.exe /S [--dir <folder>] [--no-desktop] [--no-launch]
 //!                        [--auto-update | --no-auto-update]
 //! Running it again over an existing install updates it. The window closes a
-//! running RustCord first; a silent update leaves it open, and the new
-//! version starts the next time RustCord does.
+//! running Altair first; a silent update leaves it open, and the new
+//! version starts the next time Altair does.
 //!
 //! The programs it installs are in a ZIP archive appended to this file by
 //! rustcord-pack (build-installer.cmd runs it), as in a self-extracting ZIP:
@@ -16,7 +16,7 @@
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("RustCord's installer is for Windows.");
+    eprintln!("Altair's installer is for Windows.");
 }
 
 #[cfg(windows)]
@@ -41,7 +41,7 @@ mod setup {
             let entries = archive::entries(&file).map_err(|e| format!("This installer couldn't read itself ({e}). Download it again."))?;
             let find = |name: &str| entries.iter().find(|e| e.name == name).cloned();
             let (Some(rustcord), Some(uninstaller)) = (find(EXE), find(UNINSTALLER)) else {
-                return Err("This installer has no RustCord inside it. Build it with build-installer.cmd, which packs RustCord and the uninstaller into it.".into());
+                return Err("This installer has no Altair inside it. Build it with build-installer.cmd, which packs Altair and the uninstaller into it.".into());
             };
             Ok(Self { file, rustcord, uninstaller })
         }
@@ -70,7 +70,7 @@ mod setup {
     /// progress from `from` to `to`.
     /// The file is written next to `path` first and swapped in when complete,
     /// so a failure leaves the installed one as it was. A file that is in use
-    /// (RustCord is running) can't be replaced but can be renamed: it is moved
+    /// (Altair is running) can't be replaced but can be renamed: it is moved
     /// aside as `.old` and cleaned up by a later install.
     fn unpack(archive: &Path, entry: &archive::Entry, path: &Path, job: &Job, (from, to): (u32, u32), cancellable: bool) -> Result<(), Failure> {
         let failed = |e: std::io::Error| Failure::Error(format!("Couldn't write {}: {e}", path.display()));
@@ -135,7 +135,7 @@ mod setup {
                 }
             }
             let size_kb = (payload.size() / 1024) as u32;
-            register_uninstaller(dir, size_kb).map_err(|e| Failure::Error(format!("Couldn't add RustCord to Installed apps: {e}")))?;
+            register_uninstaller(dir, size_kb).map_err(|e| Failure::Error(format!("Couldn't add Altair to Installed apps: {e}")))?;
             refresh_icons();
             job.progress.store(1000, Ordering::Relaxed);
             Ok(())
@@ -172,9 +172,9 @@ mod setup {
         dir: PathBuf,
         updating: bool,
         desktop: bool,
-        /// RustCord updates itself (asked on the last page).
+        /// Altair updates itself (asked on the last page).
         auto_update: bool,
-        /// Offer to start RustCord at the end.
+        /// Offer to start Altair at the end.
         offer_launch: bool,
         stage: Stage,
     }
@@ -184,7 +184,7 @@ mod setup {
             let mb = self.payload.size().div_ceil(1024 * 1024);
             let folder = format!("Folder: {}", self.dir.display());
             let (heading, text, go) = if self.updating {
-                let running = if running_from(&self.dir).is_empty() { "" } else { "\n\nRustCord is open: it is closed first." };
+                let running = if running_from(&self.dir).is_empty() { "" } else { "\n\nAltair is open: it is closed first." };
                 let kept = "Your settings and login are kept.";
                 // What is there now decides what this is: an update, the same
                 // version again, or (worth a warning) a step back.
@@ -234,7 +234,7 @@ mod setup {
                 }
                 (Stage::Asking, BROWSE) => {
                     if let Some(mut picked) = pick_folder(ui.hwnd(), &self.dir) {
-                        // RustCord gets a folder of its own, not a place among
+                        // Altair gets a folder of its own, not a place among
                         // other files (unless that is where it already is).
                         let own = picked.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(APP));
                         if !own && !picked.join(EXE).exists() {
@@ -313,7 +313,7 @@ mod setup {
         // An update doesn't bring back a desktop shortcut that was deleted.
         let desktop = !opts.no_desktop && (!updating || desktop_link().is_some_and(|l| l.exists()));
         if opts.silent {
-            // (RustCord's own updates come this way: what was chosen before is kept.)
+            // (Altair's own updates come this way: what was chosen before is kept.)
             let installed = install(&payload, &dir, desktop, false, &Job::default());
             if let (Ok(()), Some(on)) = (&installed, opts.auto_update) {
                 let _ = set_auto_update(on);
@@ -326,7 +326,7 @@ mod setup {
         let (button, _) = run(first, &mut wizard);
         match wizard.stage {
             Stage::Done => {
-                // Saved before RustCord starts: it reads this as it opens.
+                // Saved before Altair starts: it reads this as it opens.
                 let _ = set_auto_update(wizard.auto_update);
                 if button == LAUNCH {
                     let _ = std::process::Command::new(wizard.dir.join(EXE)).current_dir(&wizard.dir).spawn();

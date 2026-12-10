@@ -14,7 +14,7 @@
 //! open the matching page on discord.com.
 
 use super::guild_pages::{boost_level, has_feature, modal_frame, rgb, strong};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, medium, rgba, Theme};
 use chrono::{DateTime, Local};
 use discord::model::{permissions, Guild, Id, User};
@@ -464,7 +464,7 @@ impl BoostsData {
         if self.unlocked.contains_key(&p.sku) {
             return (Status::Active, ends(&p.sku));
         }
-        // Until Discord says what is switched on, the level is what RustCord knows.
+        // Until Discord says what is switched on, the level is what Altair knows.
         match level {
             Some(n) if !self.unlocked_known && tier as usize > n => (Status::Active, None),
             _ => (Status::Inactive, None),
@@ -884,7 +884,7 @@ struct PerkCard {
     packs: bool,
 }
 
-impl RustCord {
+impl Altair {
     /// Ask Discord for what the page shows (opening it).
     pub(super) fn boosts_open(&mut self, guild: Id) {
         let subs = subs_tag(guild);

@@ -1,4 +1,4 @@
-// RustCord's own (MIT OR Apache-2.0). See crates/voice/NOTICE.md.
+// Altair's own (MIT OR Apache-2.0). See crates/voice/NOTICE.md.
 //! What went wrong with a call's audio, counted lock-free on the media and device threads
 //! and written to the log twice a minute while anything is non-zero. A call that "paused
 //! and came back" leaves a line saying whether the network lost packets, the media thread

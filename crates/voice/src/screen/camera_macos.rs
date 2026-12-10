@@ -1,4 +1,4 @@
-// RustCord addition (not from Serein); MIT OR Apache-2.0 like the rest of the crate.
+// Altair addition (not from Serein); MIT OR Apache-2.0 like the rest of the crate.
 //! Experimental webcam capture on macOS: an AVFoundation capture session whose video
 //! output hands over top-down BGRA pictures, fed into the same queue as on Windows so the
 //! encoder, preview and pacing are shared. Off until Settings → Experimental turns it on.
@@ -46,7 +46,7 @@ const UNAVAILABLE: &str = "Cameras are unavailable on this Mac";
 pub(super) const OPEN_FAILED: &str = "The camera could not be opened; another app may be using it";
 pub(super) const NOT_FOUND: &str = "The selected camera is not connected";
 const DENIED: &str =
-    "RustCord may not use the camera: allow it in System Settings → Privacy & Security → Camera";
+    "Altair may not use the camera: allow it in System Settings → Privacy & Security → Camera";
 /// Camera types macOS 14 added: USB cameras, an iPhone (Continuity Camera), and its Desk View.
 const NEWER_TYPES: [&CStr; 3] = [
     c"AVCaptureDeviceTypeExternal",
@@ -127,8 +127,8 @@ fn at_least_macos_14() -> bool {
     })
 }
 
-/// A device type that macOS 14 added, looked up when RustCord runs: naming it directly
-/// would keep RustCord from starting at all on macOS 11 to 13.
+/// A device type that macOS 14 added, looked up when Altair runs: naming it directly
+/// would keep Altair from starting at all on macOS 11 to 13.
 fn device_type(symbol: &CStr) -> Option<&'static AVCaptureDeviceType> {
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -317,7 +317,7 @@ unsafe fn copy(sample: &CMSampleBuffer, data: &mut Vec<u8>) -> Option<(u32, u32)
 define_class!(
     // SAFETY: NSObject has no subclassing requirements, and `FrameSink` has no Drop.
     #[unsafe(super(NSObject))]
-    #[name = "RustCordCameraFrames"]
+    #[name = "AltairCameraFrames"]
     #[ivars = Delivery]
     struct FrameSink;
 

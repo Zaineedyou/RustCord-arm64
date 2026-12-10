@@ -88,7 +88,7 @@ pub struct MemberList {
     pub group_counts: HashMap<String, u32>,
 }
 
-/// What RustCord knows of someone's membership in a server (for name colours,
+/// What Altair knows of someone's membership in a server (for name colours,
 /// nicknames and role icons in chat).
 #[derive(Clone, Debug, Default)]
 pub struct MemberInfo {
@@ -261,7 +261,7 @@ pub struct Store {
     pub member_lists: HashMap<(Id, String), MemberList>,
     /// Known server members by (guild, user).
     pub members: HashMap<(Id, Id), MemberInfo>,
-    /// Members already asked for (op 8), so RustCord doesn't ask twice.
+    /// Members already asked for (op 8), so Altair doesn't ask twice.
     pub members_requested: HashSet<(Id, Id)>,
     /// Who's in which voice channel: channel → users.
     pub voice: HashMap<Id, Vec<Id>>,
@@ -300,9 +300,9 @@ pub struct VoiceFlags {
 fn parse_presence(v: &Value) -> Option<(Id, Presence)> {
     let id = Id::from_value(&v["user"]["id"]).or_else(|| Id::from_value(&v["user_id"]))?;
     let status = v["status"].as_str().unwrap_or("offline").to_string();
-    // Dev aid: RUSTCORD_TRACE_USER=<id> logs every presence seen for that user.
+    // Dev aid: ALTAIR_TRACE_USER=<id> logs every presence seen for that user.
     static TRACE: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    if *TRACE.get_or_init(|| crate::diagnostics::dev_var("RUSTCORD_TRACE_USER").ok().and_then(|s| s.parse().ok())) == Some(id.0) {
+    if *TRACE.get_or_init(|| crate::diagnostics::dev_var("ALTAIR_TRACE_USER").ok().and_then(|s| s.parse().ok())) == Some(id.0) {
         log::info!("presence for {id}: {v}");
     }
     let activities = parse_activities(&v["activities"]);
@@ -329,7 +329,7 @@ fn parse_activities(v: &Value) -> Vec<Activity> {
 
 /// Your own activities from your sessions (READY's `sessions`, then each
 /// SESSIONS_REPLACE), the way Discord web's SelfPresenceStore builds them:
-/// this session's own (the games and Spotify RustCord shares; none while
+/// this session's own (the games and Spotify Altair shares; none while
 /// you're invisible), then the first other active session's (say, the
 /// desktop app you're playing on) but its custom status; one per type,
 /// application and name, ordered as Discord orders activities, and a single
@@ -752,7 +752,7 @@ impl Store {
         }
     }
 
-    /// THREAD_MEMBERS_UPDATE: people joined or left a thread; RustCord only
+    /// THREAD_MEMBERS_UPDATE: people joined or left a thread; Altair only
     /// tracks your own.
     pub fn thread_members_update(&mut self, v: &Value) {
         let (Some(id), Some(me)) = (Id::from_value(&v["id"]), self.me_id()) else { return };
@@ -764,7 +764,7 @@ impl Store {
         }
     }
 
-    /// A channel RustCord can open: one it knows, of a kind Discord's channel
+    /// A channel Altair can open: one it knows, of a kind Discord's channel
     /// list shows (so not the server hub), or a thread.
     pub fn can_open(&self, id: Id) -> bool {
         self.channels.get(&id).is_some_and(|c| {
@@ -773,7 +773,7 @@ impl Store {
     }
 
 
-    /// A channel RustCord may open by itself (a server's last or first
+    /// A channel Altair may open by itself (a server's last or first
     /// channel): one you can see. While your roles there aren't known, locked
     /// channels (hidden from @everyone, like moderator rooms) don't count.
     pub fn can_open_unasked(&self, id: Id) -> bool {
@@ -899,7 +899,7 @@ impl Store {
     }
 
     /// Your permissions in a server channel, overwrites applied (Discord's
-    /// algorithm: @everyone, roles, member). None for DMs or when RustCord doesn't
+    /// algorithm: @everyone, roles, member). None for DMs or when Altair doesn't
     /// know enough yet.
     pub fn channel_perms(&self, ch: &Channel) -> Option<u64> {
         let base = self.base_perms(ch.guild_id?)?;
@@ -908,7 +908,7 @@ impl Store {
 
     /// Your server-wide permissions before any channel overwrite (@everyone
     /// plus your roles), `u64::MAX` for the owner and administrators. None
-    /// when RustCord doesn't know enough yet. The same for every channel of a
+    /// when Altair doesn't know enough yet. The same for every channel of a
     /// server, so callers scanning many channels compute it once.
     pub fn base_perms(&self, gid: Id) -> Option<u64> {
         let (g, me) = (self.guilds.get(&gid)?, self.me_id()?);
@@ -1033,7 +1033,7 @@ impl Store {
             .channels
             .iter()
             .filter_map(|id| self.channels.get(id))
-            // (Discord's list: no server hub, nothing it sent RustCord blanked.)
+            // (Discord's list: no server hub, nothing it sent Altair blanked.)
             .filter(|c| channel_kind::is_listed(c.kind) && c.flags & Channel::FLAG_OBFUSCATED == 0)
             .collect();
         // A channel's row, then the threads of it you're in.
@@ -1208,7 +1208,7 @@ impl Store {
     }
 
     /// Your mentions in every server and DM: the taskbar badge's number, as
-    /// Discord totals it. A channel RustCord doesn't know doesn't count.
+    /// Discord totals it. A channel Altair doesn't know doesn't count.
     pub fn badge_mentions(&self) -> u32 {
         let mut bases: HashMap<Id, Option<u64>> = HashMap::new();
         self.read_states
@@ -1344,7 +1344,7 @@ impl Store {
         let id = Id::from_value(&v["message_id"]);
         // Like Discord's ReadStateStore: only a manual ack ("Mark Unread",
         // here or on another device) moves the marker back. Otherwise an
-        // ack's echo arriving after a newer one (RustCord's: acks go out while
+        // ack's echo arriving after a newer one (Altair's: acks go out while
         // messages keep coming) made a channel you were reading unread again.
         let manual = v["manual"].as_bool().unwrap_or(false);
         if !manual && id.is_some_and(|id| rs.last_read.is_some_and(|r| id < r)) {
@@ -1516,7 +1516,7 @@ impl Store {
             }
         }
         for (u, p) in fresh_presences {
-            // People RustCord already tracks get live PRESENCE_UPDATEs; the list's
+            // People Altair already tracks get live PRESENCE_UPDATEs; the list's
             // copy is this server's view and mustn't replace theirs.
             if !self.presence_ts.contains_key(&u.id) && (p.status != "offline" || self.presences.contains_key(&u.id)) {
                 self.presences.insert(u.id, p);
@@ -1539,7 +1539,7 @@ impl Store {
         self.members.get(&(guild?, user))?.styles.as_ref()
     }
 
-    /// Authors in a server's messages RustCord has no member info for yet.
+    /// Authors in a server's messages Altair has no member info for yet.
     pub fn unknown_members(&self, guild: Id, msgs: &[Message]) -> Vec<Id> {
         let mut out: Vec<Id> = msgs
             .iter()
@@ -1629,7 +1629,7 @@ impl Store {
         self.voice_flags.get(&(channel, user)).copied().unwrap_or_default()
     }
 
-    /// People in voice channels of `guild` RustCord has no user / member info for.
+    /// People in voice channels of `guild` Altair has no user / member info for.
     pub fn unknown_voice_members(&self, guild: Id) -> Vec<Id> {
         let gs = match self.guilds.get(&guild) {
             Some(gs) => gs,
@@ -1822,7 +1822,7 @@ impl Store {
     }
 
     /// Insert a live message. Ignored (returns false) if the channel's history
-    /// hasn't been loaded yet, so RustCord never shows a channel with a gap.
+    /// hasn't been loaded yet, so Altair never shows a channel with a gap.
     pub fn insert_message(&mut self, mut m: Message) -> bool {
         // Messages from channels that aren't open are dropped (and their
         // authors not remembered): on a big account that's most traffic.
@@ -1832,7 +1832,7 @@ impl Store {
         self.keep_thread(&mut m);
         let Some(cm) = self.messages.get_mut(&m.channel_id) else { return false };
         self.users.insert(m.author.id, m.author.clone());
-        // Replace RustCord's optimistic copy when the gateway echoes it back.
+        // Replace Altair's optimistic copy when the gateway echoes it back.
         if let Some(nonce) = m.nonce_string() {
             cm.list.retain(|x| !(x.meta.pending && x.nonce_string().as_deref() == Some(nonce.as_str())));
         }
@@ -2223,7 +2223,7 @@ mod tests {
         let names = |store: &Store| store.activities_of(Id(1)).iter().map(|a| a.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&store), ["Custom Status", "Spotify"], "not the combined \"all\" session");
 
-        // The desktop app plays a game; RustCord's own Rich Presence has one too.
+        // The desktop app plays a game; Altair's own Rich Presence has one too.
         store.sessions_replace(&json!([
             { "session_id": "all", "status": "dnd", "activities": [] },
             { "session_id": "mine", "status": "dnd", "activities": [custom.clone(), game("7", "Mine"), spotify.clone()] },
@@ -2505,7 +2505,7 @@ mod tests {
 
     /// The red numbers count mentions the way Discord's do: not from a channel
     /// you can't open (a voice channel needs Connect too), a server's resource
-    /// channel, or one RustCord doesn't know; DMs too. Muting and "Show All
+    /// channel, or one Altair doesn't know; DMs too. Muting and "Show All
     /// Channels" hide none.
     #[test]
     fn badges_count_mentions_like_discord() {

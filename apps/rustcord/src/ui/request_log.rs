@@ -1,12 +1,12 @@
 //! Settings → Experimental → Request Log: a window that lists every request
-//! RustCord sends (Discord's API, and pictures / media) as it happens, with
+//! Altair sends (Discord's API, and pictures / media) as it happens, with
 //! the last minute's rate on top. It floats over the app, so it can stay
-//! open while you use RustCord.
+//! open while you use Altair.
 //!
 //! Recording lives in `discord::reqlog` and only runs while the experiment
 //! is on; the log is in memory only.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{medium, overlay, Theme};
 use discord::reqlog::{self, Entry, Kind};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Order, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui};
@@ -97,7 +97,7 @@ fn last_minute(log: &std::collections::VecDeque<Entry>) -> Minute {
     m
 }
 
-impl RustCord {
+impl Altair {
     /// The Request Log window, while open (and the experiment is on).
     pub fn request_log_ui(&mut self, ctx: &egui::Context) {
         if !self.request_log.open || !self.prefs.experiments.request_log {
@@ -137,7 +137,7 @@ impl RustCord {
                 (minute.api, "to Discord's API", t.header_primary),
                 (minute.media, "pictures & media", t.header_primary),
                 (minute.limited, "rate limited (429)", if minute.limited > 0 { Color32::from_rgb(0xf2, 0x3f, 0x43) } else { t.header_primary }),
-                (minute.held, "held back by RustCord", t.header_primary),
+                (minute.held, "held back by Altair", t.header_primary),
             ]
             .into_iter()
             .enumerate()
@@ -231,7 +231,7 @@ impl RustCord {
                 .collect();
             if rows.is_empty() {
                 ui.add_space(12.0);
-                let empty = crate::i18n::tr(if log.is_empty() { "Nothing yet: requests show here as RustCord sends them." } else { "No requests match." });
+                let empty = crate::i18n::tr(if log.is_empty() { "Nothing yet: requests show here as Altair sends them." } else { "No requests match." });
                 ui.label(RichText::new(empty).size(14.0).color(t.text_muted));
                 return;
             }

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/discord", "crates/rencord", "crates/voice", "apps/rustcord", "apps/setup"]
-# Everything but the Windows installer: `cargo run` at the root starts RustCord,
-# and `cargo build` builds only RustCord. build-installer.cmd builds the
+# Everything but the Windows installer: `cargo run` at the root starts Altair,
+# and `cargo build` builds only Altair. build-installer.cmd builds the
 # installer by name (-p rustcord-setup), and --workspace still takes it in.
 default-members = ["crates/discord", "crates/rencord", "crates/voice", "apps/rustcord"]
 
@@ -10,7 +10,7 @@ default-members = ["crates/discord", "crates/rencord", "crates/voice", "apps/rus
 version = "0.4.47"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
-# The oldest Rust that builds RustCord (Arc::new_zeroed_slice, in net_images.rs).
+# The oldest Rust that builds Altair (Arc::new_zeroed_slice, in net_images.rs).
 rust-version = "1.92"
 
 # Dependencies (egui, image and audio decoding, crypto) are optimised even in

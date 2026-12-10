@@ -1,4 +1,4 @@
-//! `--demo` mode: a simulated Discord, so RustCord and Rencord
+//! `--demo` mode: a simulated Discord, so Altair and Altair
 //! can be tried without an account. Everything flows through the same
 //! gateway-event code paths as the real client.
 
@@ -72,7 +72,7 @@ fn user(id: u64) -> Value {
         FERRIS => ("ferris", "Ferris", false, "0004"),
         CLIPPY => ("clippy", "Clippy", false, "0003"),
         CORRO => ("corro", "Corro the Unsafe Rusturchin", false, "0005"),
-        BOT => ("rencord-bot", "Rencord Bot", true, "0002"),
+        BOT => ("rencord-bot", "Altair Bot", true, "0002"),
         SYSTEM => ("discord", "Discord", false, "0000"),
         _ => ("someone", "Someone", false, "0"),
     };
@@ -95,7 +95,7 @@ fn user(id: u64) -> Value {
 
 fn profile(user_id: u64, guild: Option<u64>) -> Value {
     let (bio, pronouns, accent) = match user_id {
-        ME => ("Trying out **RustCord** 🦀", "they/them", 0x5865F2),
+        ME => ("Trying out **Altair** 🦀", "they/them", 0x5865F2),
         FERRIS => ("Rust's unofficial mascot. I like `cargo`, crabs and *memory safety*.", "it/its", 0xE8590C),
         CLIPPY => ("It looks like you're reading my bio. Would you like help with that? 📎", "he/him", 0xFEE75C),
         CORRO => ("unsafe { be_spiky() }", "they/them", 0xEB459E),
@@ -144,7 +144,7 @@ fn member_roles(author: u64, guild: u64) -> Vec<String> {
 /// Starting reactions on some scripted messages.
 fn reactions_for(text: &str) -> Value {
     let r = |emoji: &str, count: u32, me: bool| json!({ "count": count, "me": me, "emoji": { "id": null, "name": emoji } });
-    if text.starts_with("Welcome to **RustCord**") {
+    if text.starts_with("Welcome to **Altair**") {
         json!([r("🦀", 5, false), r("👍", 2, true)])
     } else if text.starts_with("Markdown works") {
         json!([r("🔥", 3, false)])
@@ -234,14 +234,14 @@ fn message(id: u64, channel: u64, author: u64, content: &str) -> Value {
         return v;
     }
     if let Some(which) = content.strip_prefix("[[embed:").and_then(|r| r.strip_suffix("]]")) {
-        // Embeds as Discord's API delivers them, one per kind RustCord draws.
+        // Embeds as Discord's API delivers them, one per kind Altair draws.
         let cdn = |n: u32| format!("https://cdn.discordapp.com/embed/avatars/{n}.png");
         let (text, embeds): (String, Value) = match which {
             // Everything a bot's rich embed can carry.
             "rich" => (String::new(), json!([{
                 "type": "rich", "color": 0x57F287, "url": "https://www.rust-lang.org",
                 "author": { "name": "Ferris the Crab", "url": "https://rustacean.net", "icon_url": cdn(0), "proxy_icon_url": cdn(0) },
-                "title": "Release notes: **RustCord** embeds",
+                "title": "Release notes: **Altair** embeds",
                 "description": "A description with *markdown*, `code`, a [masked link](https://example.com), a mention <@1001> and a channel <#12>.\n> and a quote\n- a list item",
                 "fields": [
                     { "name": "Inline one", "value": "first of three", "inline": true },
@@ -455,7 +455,7 @@ fn chan(id: u64, kind: u8, name: &str, parent: Option<u64>, position: i32) -> Va
 
 fn ready() -> Value {
     let mut mod_only = chan(C_MOD_ONLY, 0, "mod-only", Some(C_VEN_CAT), 3);
-    // @everyone is denied VIEW_CHANNEL here, so RustCord's permission
+    // @everyone is denied VIEW_CHANNEL here, so Altair's permission
     // calculation hides it like the official client would.
     mod_only["permission_overwrites"] = json!([{ "id": G_VEN.to_string(), "type": 0, "allow": "0", "deny": "1024" }]);
     // A user limit, for Discord's "people / limit" pill on the row.
@@ -591,11 +591,11 @@ fn demo_settings() -> discord::settings_proto::UserSettings {
 fn script(channel: u64) -> &'static [(u64, &'static str)] {
     match channel {
         C_GENERAL => &[
-            (FERRIS, "Welcome to **RustCord** 🦀 a native Discord client written in Rust. No Electron, no web runtime."),
+            (FERRIS, "Welcome to **Altair** 🦀 a native Discord client written in Rust. No Electron, no web runtime."),
             (CLIPPY, "It looks like you're trying to chat. Would you like help with that?"),
-            (CORRO, "**Rencord** is RustCord's built-in mod system, RustCord's own take on Vencord. Open ⚙️ → *Rencord Plugins* to toggle things."),
+            (CORRO, "**Altair** is Altair's built-in mod system, Altair's own take on Vencord. Open ⚙️ → *Altair Plugins* to toggle things."),
             (FERRIS, "Markdown works: *italics*, __underline__, ~~strike~~, `inline code`, ||spoilers (click me)|| and [masked links](https://www.rust-lang.org)."),
-            (CLIPPY, "```rust\nfn main() {\n    println!(\"Hello from RustCord!\");\n}\n```"),
+            (CLIPPY, "```rust\nfn main() {\n    println!(\"Hello from Altair!\");\n}\n```"),
             (CORRO, "> quotes render too\n- and so do\n- bullet lists\n-# and subtext"),
             (FERRIS, "Try sending a link like https://example.com/page?id=42&utm_source=newsletter&fbclid=IwAR0abc and **ClearURLs** strips the trackers before it's sent."),
             (CLIPPY, "Keep watching this channel: people here edit and delete messages a lot. **MessageLogger** keeps them visible 👀"),
@@ -608,11 +608,11 @@ fn script(channel: u64) -> &'static [(u64, &'static str)] {
             (CORRO, "[[sticker:823974530686648440:3:Screaming]]"),
         ],
         C_RENCORD => &[
-            (CORRO, "# Writing a Rencord plugin"),
+            (CORRO, "# Writing a Altair plugin"),
             (CORRO, "Implement the `Plugin` trait. Hooks: `before_send`, `before_edit`, `message_create`, `message_update`, `message_delete`, `typing`, `message_actions`."),
-            (FERRIS, "Settings are declarative (`SettingDef::bool`, `::text`, `::select`) and RustCord renders the UI for you, like Vencord's `definePluginSettings`."),
+            (FERRIS, "Settings are declarative (`SettingDef::bool`, `::text`, `::select`) and Altair renders the UI for you, like Vencord's `definePluginSettings`."),
             (CLIPPY, "A plugin that panics gets disabled instead of crashing the client."),
-            (FERRIS, "[[fwd]] Welcome to **RustCord** 🦀 a native Discord client written in Rust."),
+            (FERRIS, "[[fwd]] Welcome to **Altair** 🦀 a native Discord client written in Rust."),
         ],
         C_LINKS => &[
             (FERRIS, "https://www.rust-lang.org"),
@@ -655,12 +655,12 @@ fn script(channel: u64) -> &'static [(u64, &'static str)] {
             (CORRO, "[[sticker:823974530686648440:3:Screaming]]"),
         ],
         C_VEN_CHAT => &[
-            (FERRIS, "Coming from Vencord? Your favourite plugins can be ported to Rencord."),
+            (FERRIS, "Coming from Vencord? Your favourite plugins can be ported to Altair."),
             (CORRO, "So far: **MessageLogger** and **ClearURLs**."),
         ],
         C_THEMES => &[
             (CLIPPY, "Themes: ⚙ → **Themes**, then paste a Vencord/BetterDiscord theme URL."),
-            (CLIPPY, "RustCord can't run CSS, but it translates the theme's color variables (`--background-primary`, `--text-normal`, `--brand-experiment`, …) into native colors."),
+            (CLIPPY, "Altair can't run CSS, but it translates the theme's color variables (`--background-primary`, `--text-normal`, `--brand-experiment`, …) into native colors."),
             (FERRIS, "QuickCSS works the same way: `:root { --brand-experiment: #e8590c; }`"),
         ],
         DM_FERRIS => &[
@@ -736,7 +736,7 @@ fn history(channel: u64, before: Option<u64>) -> Vec<Value> {
 fn demo_form(channel: Id) -> Value {
     json!({
         "id": "1", "custom_id": "confession", "title": "Confession", "channel_id": channel.to_string(),
-        "application": { "id": BOT.to_string(), "name": "Rencord Bot", "icon": null },
+        "application": { "id": BOT.to_string(), "name": "Altair Bot", "icon": null },
         "components": [
             { "type": 18, "id": 1, "label": "Your confession", "component": { "type": 4, "id": 2, "custom_id": "text", "style": 2, "required": true, "max_length": 2000 } },
             { "type": 18, "id": 3, "label": "Link", "description": "Optional.", "component": { "type": 4, "id": 4, "custom_id": "url", "style": 1 } },
@@ -839,7 +839,7 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
     let state = Arc::new(DemoState::default());
     let client = reqwest::Client::new();
     let mut started = false;
-    // "Show that I use RustCord", as the pretend registry last heard it.
+    // "Show that I use Altair", as the pretend registry last heard it.
     let mut registry_share = true;
 
     while let Some(cmd) = rx.recv().await {
@@ -857,9 +857,9 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
             }
             Command::FetchMessages { channel, before } => {
                 let (em, state) = (em.clone(), state.clone());
-                // (Dev aid: RUSTCORD_DEMO_HISTORY_MS slows older pages down, to
+                // (Dev aid: ALTAIR_DEMO_HISTORY_MS slows older pages down, to
                 // watch the stand-in messages while they load.)
-                let wait = if before.is_some() { crate::diagnostics::dev_var("RUSTCORD_DEMO_HISTORY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(150) } else { 150 };
+                let wait = if before.is_some() { crate::diagnostics::dev_var("ALTAIR_DEMO_HISTORY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(150) } else { 150 };
                 tokio::spawn(async move {
                     sleep(Duration::from_millis(wait)).await;
                     let page = history(channel.0, before.map(|b| b.0));
@@ -1067,7 +1067,7 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                 em.emit(Event::SpotifyPlayer(Ok((Some(player.clone()), Vec::new()))));
             }
             Command::AddServer { request, .. } => em.emit(Event::AddServer { request, result: Err("Demo mode: nothing is changed on Discord.".into()), captcha: None }),
-            Command::CreateInvite { channel, .. } => em.emit(Event::Invite { channel, result: Ok("https://discord.gg/rustcord-demo".into()) }),
+            Command::CreateInvite { channel, .. } => em.emit(Event::Invite { channel, result: Ok("https://discord.gg/altair-demo".into()) }),
             Command::SendInvite { user, .. } => em.emit(Event::InviteSent { user, result: Ok(()) }),
             Command::Ignore { user, on } => em.emit(Event::Ignored { user, on, result: Ok(()) }),
             Command::AnswerRequest { channel, accept } => {
@@ -1125,7 +1125,7 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                     ["Compile Time Chill", "https://open.spotify.com/playlist/demo2"],
                 ])),
             }),
-            // The RustCord badge: you (since four months ago, on it now) and
+            // The Altair badge: you (since four months ago, on it now) and
             // Ferris (a year, not on it right now). With the setting off you
             // drop out of the list, like the real service does.
             Command::Registry { me, share, .. } => {

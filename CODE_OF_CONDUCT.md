@@ -1,6 +1,6 @@
 # Code of conduct
 
-RustCord is built in the open by people who give their free time to it. Everyone who takes
+Altair is built in the open by people who give their free time to it. Everyone who takes
 part, in issues, pull requests, reviews, commits or anywhere else the project lives, is
 expected to keep it a friendly place to be.
 
@@ -11,7 +11,7 @@ expected to keep it a friendly place to be.
 - Assume good intent, and ask before you conclude.
 - Criticise code and ideas, never people. Say what's wrong and, if you can, how to fix it.
 - Take a "no" gracefully, whether it's about a feature, a pull request or a design choice.
-- Stay on topic: RustCord, its code and the people who use it.
+- Stay on topic: Altair, its code and the people who use it.
 
 ## Not accepted
 
@@ -23,14 +23,14 @@ expected to keep it a friendly place to be.
   Discord IDs, tokens, screenshots of private messages
 - Trolling, flame wars, spam, advertising and repeated off-topic posts
 - Asking for or contributing tools aimed at other Discord users or servers, such as self-bots,
-  mass-DM or raid tools, scrapers and token grabbers. RustCord is a client for people, not a
+  mass-DM or raid tools, scrapers and token grabbers. Altair is a client for people, not a
   tool against them.
 - Encouraging any of the above
 
 ## Scope
 
 This applies everywhere the project lives: the repository, its issues, pull requests,
-discussions and releases, and any other place where someone speaks for RustCord.
+discussions and releases, and any other place where someone speaks for Altair.
 
 ## Reporting
 

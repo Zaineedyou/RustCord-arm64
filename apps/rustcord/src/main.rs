@@ -94,12 +94,12 @@ fn main() -> eframe::Result<()> {
     // Before anything (the log, the saved accounts) is written there.
     cache::make_folders_private();
     #[cfg(target_os = "linux")]
-    if std::env::args().any(|arg| arg == "--rustcord-login-helper") {
+    if std::env::args().any(|arg| arg == "--altair-login-helper") {
         login_view::run_linux_helper();
         return Ok(());
     }
     #[cfg(target_os = "linux")]
-    if std::env::args().any(|arg| arg == "--rustcord-captcha-helper") {
+    if std::env::args().any(|arg| arg == "--altair-captcha-helper") {
         captcha_view::run_linux_helper();
         return Ok(());
     }
@@ -124,12 +124,12 @@ fn main() -> eframe::Result<()> {
     let backend = backend::Backend::spawn(demo);
     let launch = app::Launch::begin(&backend, demo);
 
-    let phone_mode = std::env::var_os("RUSTCORD_PHONE_MODE").is_some();
+    let phone_mode = std::env::var_os("ALTAIR_PHONE_MODE").is_some();
     let min_size = if phone_mode { [400.0, 240.0] } else { [940.0, 560.0] };
     let viewport = egui::ViewportBuilder::default()
-        .with_title(if demo { "RustCord (demo)" } else { "RustCord" })
-        // Linux: matches rustcord.desktop, so the dock shows RustCord's icon.
-        .with_app_id("rustcord")
+        .with_title(if demo { "Altair (demo)" } else { "Altair" })
+        // Linux: matches rustcord.desktop, so the dock shows Altair's icon.
+        .with_app_id("altair")
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size(min_size)
         .with_icon(app_icon());
@@ -143,8 +143,8 @@ fn main() -> eframe::Result<()> {
     let viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
     // Bellatrix's OpenGL is the CPU rasterizer, so a full-window repaint
     // costs a core there; its GPU is reachable through Vulkan, so draw with
-    // wgpu when there is one. `RUSTCORD_RENDERER=glow|wgpu` overrides it.
-    let forced = std::env::var("RUSTCORD_RENDERER").ok();
+    // wgpu when there is one. `ALTAIR_RENDERER=glow|wgpu` overrides it.
+    let forced = std::env::var("ALTAIR_RENDERER").ok();
     let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
     if phone_mode {
         // Never fall back to Vulkan's software rasterizer (lavapipe): it is
@@ -165,7 +165,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions { viewport, renderer, wgpu_options, ..Default::default() };
 
     let result = eframe::run_native(
-        "RustCord",
+        "Altair",
         options,
         Box::new(move |cc| {
             #[cfg(target_os = "linux")]
@@ -182,14 +182,14 @@ fn main() -> eframe::Result<()> {
             // Icons: the glow shader marks icon glyphs with a negative v, wgpu
             // samples the atlas as it is (see epaint's `set_gray_v_sign`).
             egui::epaint::text::set_gray_v_sign(cc.wgpu_render_state.is_none());
-            Ok(Box::new(app::RustCord::new(cc, demo, backend, launch)))
+            Ok(Box::new(app::Altair::new(cc, demo, backend, launch)))
         }),
     );
     // No icon left behind in the notification area.
     tray::remove();
     match &result {
-        Ok(()) => log::info!("RustCord exited normally (window closed)"),
-        Err(e) => log::error!("RustCord exited with an error: {e}"),
+        Ok(()) => log::info!("Altair exited normally (window closed)"),
+        Err(e) => log::error!("Altair exited with an error: {e}"),
     }
     // A window that never opened is worse than a slower one: if the Vulkan
     // path failed (no usable swapchain on this phone's driver), start again
@@ -199,7 +199,7 @@ fn main() -> eframe::Result<()> {
         log::warn!("wgpu/Vulkan didn't start; starting again with OpenGL");
         use std::os::unix::process::CommandExt as _;
         if let Ok(exe) = std::env::current_exe() {
-            let error = std::process::Command::new(exe).env("RUSTCORD_RENDERER", "glow").args(std::env::args_os().skip(1)).exec();
+            let error = std::process::Command::new(exe).env("ALTAIR_RENDERER", "glow").args(std::env::args_os().skip(1)).exec();
             log::error!("could not start again with OpenGL: {error}");
         }
     }

@@ -11,7 +11,7 @@
 //! a still frame; only the hovered one plays.
 
 use super::{acronym, animating, paint_cover, paint_text_emoji, ANIMATE_EMOJI};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::emoji::twemoji_url;
 use crate::emoji_data::CATEGORIES;
@@ -586,7 +586,7 @@ fn install_posters(ctx: &egui::Context) {
     let cache: Arc<Mutex<HashMap<String, Still>>> = Default::default();
     let (tx, rx) = std::sync::mpsc::channel::<(String, Arc<[u8]>)>();
     let (shared, ctx2) = (cache.clone(), ctx.clone());
-    let _ = std::thread::Builder::new().name("rustcord-posters".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("altair-posters".into()).spawn(move || {
         while let Ok((uri, bytes)) = rx.recv() {
             let still = match first_frame(&bytes) {
                 Ok(img) => Still::Ready(Arc::new(img)),
@@ -956,7 +956,7 @@ fn unicode_name(e: &str) -> &'static str {
     CATEGORIES.iter().flat_map(|(_, items)| items.iter()).find(|(emoji, _)| *emoji == e).map(|(_, n)| *n).unwrap_or("")
 }
 
-impl RustCord {
+impl Altair {
     // ---- opening and closing --------------------------------------------
 
     /// A composer button: open the picker on `tab`, switch to it, or close
@@ -1070,7 +1070,7 @@ impl RustCord {
                 let fresh = v["settings"].as_str().and_then(|s| decode_frecency(s).ok());
                 let out_of_date = v["out_of_date"].as_bool() == Some(true);
                 match (fresh, out_of_date, pending) {
-                    // Changed elsewhere meanwhile: apply RustCord's on top, once.
+                    // Changed elsewhere meanwhile: apply Altair's on top, once.
                     (Some(f), true, Some((gif, add, false))) => {
                         self.compose.frecency = Some(f);
                         self.replay_pending_emoji();
@@ -1212,7 +1212,7 @@ impl RustCord {
             let tile = Tile::from_gif(g);
             (tile.still, tile.moving)
         });
-        // Discord's "Play GIFs when Discord is focused" (and RustCord focused,
+        // Discord's "Play GIFs when Discord is focused" (and Altair focused,
         // reduced motion off: `playing` checks those).
         let autoplay = self.discord_setting("gif_auto_play", true);
         let mut action = None;
@@ -1337,7 +1337,7 @@ impl RustCord {
 
     /// Every server's stickers you can see (this server first, then in your
     /// server list's order), with Frequently Used on top: Discord's ranking
-    /// plus stickers sent from RustCord.
+    /// plus stickers sent from Altair.
     fn sticker_sections(&self, channel: Id, query: &str) -> Sections<StickerItem> {
         let q = query.trim().to_lowercase();
         let here = self.store.channels.get(&channel).and_then(|c| c.guild_id);
@@ -1613,7 +1613,7 @@ impl RustCord {
     /// Emoji tab, and the reaction picker on its own) for an emoji going to
     /// `channel`. Returns a pick, and whether Shift was held (pick several).
     /// Emoji that need Nitro there show a lock and can't be picked (Discord
-    /// opens a Nitro ad instead; RustCord doesn't copy that).
+    /// opens a Nitro ad instead; Altair doesn't copy that).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emoji_panel(
         &self,

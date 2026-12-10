@@ -6,7 +6,7 @@
 //! carrying an attachment box. The block's height is decided up front, so
 //! the list doesn't move when it's replaced by real messages.
 //!
-//! RustCord adds a soft shine sweeping across the blobs while they show
+//! Altair adds a soft shine sweeping across the blobs while they show
 //! (Discord web's are still; off with Reduced Motion).
 
 use eframe::egui::{self, epaint, pos2, vec2, Color32, Pos2, Rect, Shape, Ui};

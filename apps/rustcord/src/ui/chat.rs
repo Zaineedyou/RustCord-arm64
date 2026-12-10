@@ -2,7 +2,7 @@
 
 use super::{format_timestamp, format_unix, human_size, paint_avatar, short_time};
 use super::chat_placeholder::Placeholder;
-use crate::app::{ContextMenu, EditState, RustCord};
+use crate::app::{ContextMenu, EditState, Altair};
 use crate::emoji::twemoji_url;
 use crate::features::PickerTarget;
 use crate::markdown::{self, Block, Inline, LineKind};
@@ -87,9 +87,9 @@ pub enum UiAction {
     MarkRead(Id),
     /// Scrolled up to the NEW line: the bar has done its job.
     HideNewBar(Id),
-    /// Open a thread (fetched first if RustCord doesn't know it yet).
+    /// Open a thread (fetched first if Altair doesn't know it yet).
     OpenThread(Id),
-    /// Rencord's MessageSelect: check a message off (or un-check it).
+    /// Altair's MessageSelect: check a message off (or un-check it).
     PickMessage { channel: Id, msg: Id },
 }
 
@@ -442,7 +442,7 @@ fn system_text(m: &Message, who: &str) -> Option<String> {
         18 | 46 | FRIEND_REQUEST_ACCEPTED => return None,
         _ => {
             if m.content.is_empty() {
-                crate::i18n::trf("{who} did something RustCord can't display yet.", &[("who", &who)])
+                crate::i18n::trf("{who} did something Altair can't display yet.", &[("who", &who)])
             } else {
                 return None;
             }
@@ -709,9 +709,9 @@ fn upload_tile(ui: &mut Ui, t: &crate::style::Theme, u: &crate::features::Pendin
     resp.on_hover_text(crate::i18n::tr("Remove attachment")).clicked()
 }
 
-impl RustCord {
+impl Altair {
     pub fn chat_ui(&mut self, ui: &mut Ui) {
-        // A thread RustCord had to fetch before opening it.
+        // A thread Altair had to fetch before opening it.
         match self.api_take("open-thread") {
             Some(Ok(v)) => {
                 self.store.upsert_channel(&v);
@@ -903,7 +903,7 @@ impl RustCord {
                         }
                         // DMs and group DMs: Discord's "Start Video Call" and "Start
                         // Voice Call" (joins the call; Discord rings the others). The
-                        // camera is Windows-only in RustCord so far.
+                        // camera is Windows-only in Altair so far.
                         if with_people {
                             let in_call = self.voice.as_ref().is_some_and(|v| v.channel == ch);
                             if cfg!(windows) {
@@ -1015,7 +1015,7 @@ impl RustCord {
         if !channel_kind::is_text(channel.kind) {
             CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary))).show_inside(ui, |ui| {
                 ui.centered_and_justified(|ui| {
-                    let what = if channel_kind::is_voice(channel.kind) { crate::i18n::tr("Voice channels aren't supported in RustCord yet.") } else { crate::i18n::tr("This kind of channel isn't supported in RustCord yet.") };
+                    let what = if channel_kind::is_voice(channel.kind) { crate::i18n::tr("Voice channels aren't supported in Altair yet.") } else { crate::i18n::tr("This kind of channel isn't supported in Altair yet.") };
                     ui.label(RichText::new(what).size(16.0).color(t.text_muted));
                 });
             });
@@ -1155,7 +1155,7 @@ impl RustCord {
         close
     }
 
-    /// Rencord's MessageSelect, before the chat is drawn: whether Ctrl/Cmd + Shift
+    /// Altair's MessageSelect, before the chat is drawn: whether Ctrl/Cmd + Shift
     /// is picking messages, and Ctrl/Cmd + C / Esc on the picked ones.
     fn message_select_input(&mut self, ch: Id) {
         let Some(plugin) = self.rencord.enabled(rencord::plugins::message_select::ID) else {
@@ -1171,7 +1171,7 @@ impl RustCord {
             return;
         }
         // Taken out of the input, so a text selection or the message box
-        // doesn't copy over RustCord's.
+        // doesn't copy over Altair's.
         let (copy, clear) = self.ctx.input_mut(|i| {
             let before = i.events.len();
             i.events.retain(|e| !matches!(e, egui::Event::Copy));
@@ -1694,7 +1694,7 @@ impl RustCord {
         // Messages you missed: the first gets the red NEW line (as does a
         // "Mark Unread" spot), and the blue bar counts them.
         let new_since = self.new_since.filter(|n| n.channel == ch);
-        // Rencord's NoBlockedMessages: messages from people you've blocked
+        // Altair's NoBlockedMessages: messages from people you've blocked
         // (and, if set, ignored) aren't shown, and don't count as missed.
         let hide = self.rencord.enabled("NoBlockedMessages").map(|e| e.settings.bool("alsoHideIgnored"));
         let relationships = &self.store.relationships;
@@ -2498,7 +2498,7 @@ impl RustCord {
         m.guild_id.or_else(|| self.store.channels.get(&m.channel_id).and_then(|c| c.guild_id))
     }
 
-    /// The author's roles here: from the message, else what RustCord knows of them.
+    /// The author's roles here: from the message, else what Altair knows of them.
     fn author_roles(&self, m: &Message) -> Vec<Id> {
         if let Some(mem) = &m.member {
             return mem.roles.clone();
@@ -2530,7 +2530,7 @@ impl RustCord {
         Some((if m.kind == 3 { call_text(m, &who, self.store.me_id()).0 } else { line }, who))
     }
 
-    /// The message header's name, and with Rencord's ShowMeYourName
+    /// The message header's name, and with Altair's ShowMeYourName
     /// (Vencord's) the other name in brackets after it.
     fn header_names(&self, m: &Message) -> (String, Option<String>) {
         let name = self.author_name(m);
@@ -2960,7 +2960,7 @@ impl RustCord {
         let mentions_me = me.is_some_and(|me| m.mentions.iter().any(|u| u.id == me))
             || m.mention_everyone
             || my_roles.is_some_and(|r| m.mention_roles.iter().any(|id| r.contains(id)));
-        // Rencord's MessageSelect: a circle beside the message while Ctrl +
+        // Altair's MessageSelect: a circle beside the message while Ctrl +
         // Shift is held (and on the checked ones after), the row one big button.
         let picked = self.picked_msgs.0 == m.channel_id && self.picked_msgs.1.contains(&m.id);
         if self.picking {
@@ -3029,7 +3029,7 @@ impl RustCord {
     /// AutoMod's messages (type 24), drawn like Discord's: a raid alert card
     /// ("Unusual Mention Activity Detected", what it did, Remove
     /// Restrictions / Configure Settings), or "AutoMod has blocked a message"
-    /// with the blocked text and the rule. False if it isn't one RustCord knows.
+    /// with the blocked text and the rule. False if it isn't one Altair knows.
     fn automod_ui(&self, ui: &mut Ui, m: &Message, actions: &mut Vec<UiAction>) -> bool {
         let t = &self.theme;
         let Some(e) = m.embeds.first() else { return false };
@@ -3307,7 +3307,7 @@ impl RustCord {
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("sticker_popout_anchor"), (rect, frame)));
             }
             if ui.is_rect_visible(rect) {
-                // (`paint_sticker` also stops when RustCord isn't focused.)
+                // (`paint_sticker` also stops when Altair isn't focused.)
                 // "On hover" stickers also play while their popout is open
                 // (Discord's isInteracting).
                 let play = match sticker_anim {
@@ -4815,7 +4815,7 @@ fn pad_to_whole(ui: &mut Ui, origin: f32) {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Discord's richer system messages: "X started a thread: **name**" with the
     /// thread's card, and a closed poll's result ("X's poll **question** has
     /// closed.", the winning answer and "View Poll").
@@ -4965,12 +4965,12 @@ fn over_limit(text: &str, premium_type: Option<u8>) -> Option<(usize, usize)> {
     (len > limit).then_some((len, limit))
 }
 
-impl RustCord {
+impl Altair {
     /// Discord's "Your message is too long." alert (its en-US strings), shown
     /// instead of sending. The same modal as "Accept friend request?" (398 px,
     /// 20 px title 24 px in, 16/20 text under it, a 40 px close button), with
     /// one "Okay" button across. Enter, Esc, ✕ or a click on the dim closes it.
-    /// (Discord web without Nitro offers Nitro here instead; RustCord shows
+    /// (Discord web without Nitro offers Nitro here instead; Altair shows
     /// the same alert to everyone.)
     pub fn message_too_long_ui(&mut self, ctx: &egui::Context) {
         let Some((len, limit)) = self.compose.too_long else { return };

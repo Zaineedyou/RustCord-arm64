@@ -1,4 +1,4 @@
-//! Settings → Performance → Process Viewer: what RustCord is using right
+//! Settings → Performance → Process Viewer: what Altair is using right
 //! now. Its own process and the helpers it started (the embedded browser
 //! behind the login page and embed players), with memory, processor use and
 //! threads for each, the last minute as graphs, and a button that hands
@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::diagnostics::ProcessInfo;
 use crate::style::{medium, overlay, Theme};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Rect, RichText, Sense, Shape, Stroke, Ui};
@@ -40,7 +40,7 @@ fn strong(size: f32) -> FontId {
 
 #[derive(Default)]
 pub struct ProcessViewer {
-    /// RustCord first, then its helpers.
+    /// Altair first, then its helpers.
     processes: Vec<ProcessInfo>,
     /// Each process's share of the whole processor since the last sample, 0–100.
     cpu: HashMap<u32, f32>,
@@ -82,11 +82,11 @@ fn percent(v: f32) -> String {
 /// What a helper process is, from its program's name.
 fn describe(p: &ProcessInfo, main: bool) -> String {
     if main {
-        return "RustCord".into();
+        return "Altair".into();
     }
     match p.name.to_ascii_lowercase().as_str() {
         "msedgewebview2.exe" => crate::i18n::tr("Embedded browser (WebView2)").into(),
-        "rustcord.exe" => crate::i18n::tr("RustCord helper").into(),
+        "rustcord.exe" => crate::i18n::tr("Altair helper").into(),
         _ => p.name.clone(),
     }
 }
@@ -160,7 +160,7 @@ fn ceiling_for(peak: f32, steps: &[f32]) -> f32 {
     steps.iter().copied().find(|s| *s >= peak * 1.15).unwrap_or_else(|| (peak * 1.25 / 100.0).ceil() * 100.0)
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn process_viewer_tab(&mut self, ui: &mut Ui, t: &Theme) {
         // A fresh sample every second while the page is open.
         if self.process_viewer.sampled.is_none_or(|at| at.elapsed() >= SAMPLE_EVERY) {
@@ -171,7 +171,7 @@ impl RustCord {
 
         ui.label(RichText::new(crate::i18n::tr("Process Viewer")).font(strong(20.0)).color(t.header_primary));
         ui.add_space(4.0);
-        ui.add(egui::Label::new(RichText::new(crate::i18n::tr("What RustCord is using right now: its own process and any helpers it has started. Updated every second while this page is open.")).size(14.0).color(t.text_muted)).wrap());
+        ui.add(egui::Label::new(RichText::new(crate::i18n::tr("What Altair is using right now: its own process and any helpers it has started. Updated every second while this page is open.")).size(14.0).color(t.text_muted)).wrap());
         ui.add_space(16.0);
 
         let total_memory: u64 = pv.processes.iter().map(memory).sum();
@@ -185,10 +185,10 @@ impl RustCord {
         let (row, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
         let w = (width - gap * 3.0) / 4.0;
         let tiles = [
-            (mb(total_memory), "Memory", crate::i18n::trf("RAM only RustCord is using. This is the figure {monitor} shows.", &[("monitor", &crate::i18n::tr(MONITOR))])),
-            (mb(total_in_ram), "In RAM, with shared", crate::i18n::trf("Everything of RustCord's that is in RAM, including program files and fonts that {system} shares with other apps.", &[("system", &crate::i18n::tr(SYSTEM))])),
+            (mb(total_memory), "Memory", crate::i18n::trf("RAM only Altair is using. This is the figure {monitor} shows.", &[("monitor", &crate::i18n::tr(MONITOR))])),
+            (mb(total_in_ram), "In RAM, with shared", crate::i18n::trf("Everything of Altair's that is in RAM, including program files and fonts that {system} shares with other apps.", &[("system", &crate::i18n::tr(SYSTEM))])),
             (percent(total_cpu), "Processor", "Share of the whole processor used over the last second.".to_string()),
-            (threads.to_string(), "Threads", "Threads across RustCord and its helpers.".to_string()),
+            (threads.to_string(), "Threads", "Threads across Altair and its helpers.".to_string()),
         ];
         for (i, (value, label, hint)) in tiles.iter().enumerate() {
             let r = Rect::from_min_size(pos2(row.left() + (w + gap) * i as f32, row.top()), vec2(w, 72.0));
@@ -226,7 +226,7 @@ impl RustCord {
             if resp.hovered() {
                 ui.painter().rect_filled(r, 6.0, overlay(0.06));
             }
-            // Helpers sit a step in under RustCord.
+            // Helpers sit a step in under Altair.
             let indent = if i == 0 { 0.0 } else { 18.0 };
             let name = describe(p, i == 0);
             let clip = ui.painter_at(Rect::from_min_max(r.min, pos2(r.right() - 12.0 - figures - 8.0, r.bottom())));
@@ -246,9 +246,9 @@ impl RustCord {
         }
         ui.add_space(20.0);
 
-        // ---- RustCord itself, in more detail ----
+        // ---- Altair itself, in more detail ----
         if let Some(me) = pv.processes.first() {
-            ui.label(RichText::new(crate::i18n::tr("RustCord in detail")).font(strong(16.0)).color(t.header_primary));
+            ui.label(RichText::new(crate::i18n::tr("Altair in detail")).font(strong(16.0)).color(t.header_primary));
             ui.add_space(8.0);
             let up = ui.input(|i| i.time) as u64;
             let uptime = if up >= 3600 {
@@ -259,9 +259,9 @@ impl RustCord {
                 crate::i18n::trf("{s} s", &[("s", &up)])
             };
             let rows = [
-                ("Reserved memory (commit)", mb(me.committed), crate::i18n::trf("Memory {system} has set aside for RustCord, whether it is in RAM or not.", &[("system", &crate::i18n::tr(SYSTEM))])),
+                ("Reserved memory (commit)", mb(me.committed), crate::i18n::trf("Memory {system} has set aside for Altair, whether it is in RAM or not.", &[("system", &crate::i18n::tr(SYSTEM))])),
                 ("Most in RAM since it started", mb(me.peak_working_set), "The highest the \"In RAM, with shared\" figure has been.".to_string()),
-                ("Processor time used", format!("{:.1} s", me.cpu_seconds), "Total processor time since RustCord started.".to_string()),
+                ("Processor time used", format!("{:.1} s", me.cpu_seconds), "Total processor time since Altair started.".to_string()),
                 ("Handles", me.handles.to_string(), "Open files, connections and other system objects.".to_string()),
                 ("Running for", uptime, String::new()),
             ];
@@ -290,7 +290,7 @@ impl RustCord {
             }
         });
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(crate::i18n::trf("Hands memory RustCord isn't using back to {system}. RustCord also does this by itself when it has been quiet for a while.", &[("system", &crate::i18n::tr(SYSTEM))])).size(13.0).color(t.text_muted)).wrap());
+        ui.add(egui::Label::new(RichText::new(crate::i18n::trf("Hands memory Altair isn't using back to {system}. Altair also does this by itself when it has been quiet for a while.", &[("system", &crate::i18n::tr(SYSTEM))])).size(13.0).color(t.text_muted)).wrap());
         if free {
             let before = crate::diagnostics::working_set_mb() as i64;
             crate::diagnostics::release_unused_memory();

@@ -8,7 +8,7 @@
 //! crate's `start_stream` / `watch_stream`). STREAM_UPDATE lists viewers;
 //! STREAM_DELETE ends it. Who is live comes from `self_stream` in voice states.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::style::{icon_font, overlay, Theme};
 use discord::model::Id;
@@ -27,7 +27,7 @@ pub const LIVE_RED: Color32 = Color32::from_rgb(0xed, 0x42, 0x45);
 /// How long Discord gets to set a stream up.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(25);
 /// How many streams you can watch at once (each is its own video connection
-/// and decoder, so RustCord keeps it to a few).
+/// and decoder, so Altair keeps it to a few).
 pub const MAX_WATCHING: usize = 4;
 
 /// Stream generations (events of a stopped stream are ignored).
@@ -207,7 +207,7 @@ pub fn paint_live(p: &egui::Painter, left_center: egui::Pos2, size: f32) -> f32 
     r.width()
 }
 
-impl RustCord {
+impl Altair {
     // ---- your stream ------------------------------------------------------------
 
     /// The call you're in can be shared from (connected, not already live).
@@ -232,7 +232,7 @@ impl RustCord {
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = self.ctx.clone();
         // Listing windows and grabbing a still of each takes a moment: off the UI thread.
-        let _ = std::thread::Builder::new().name("rustcord-share-sources".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("altair-share-sources".into()).spawn(move || {
             let sources = voice::screen_sources();
             let list = sources.clone().unwrap_or_default();
             let _ = tx.send(PickerMsg::Sources(sources));
@@ -1324,7 +1324,7 @@ mod tests {
         assert_eq!(quality_fps(29.6), 30);
         assert_eq!(quality_fps(45.0), 45);
         let stats = voice::StreamStats { codec: "H264", width: 2560, height: 1440, fps: 58.7, ..Default::default() };
-        assert_eq!(RustCord::quality_label(&stats).as_deref(), Some("1440p 60FPS"));
-        assert!(RustCord::quality_label(&voice::StreamStats::default()).is_none());
+        assert_eq!(Altair::quality_label(&stats).as_deref(), Some("1440p 60FPS"));
+        assert!(Altair::quality_label(&voice::StreamStats::default()).is_none());
     }
 }

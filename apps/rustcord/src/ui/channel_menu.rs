@@ -7,7 +7,7 @@
 //! here yet.
 
 use super::guild_menu::{draw_menu, item, level_label, mute_until_label, sub_path_id, Row, MUTE_TIMES};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::store::GuildNotify;
 use crate::style::icon;
 use discord::model::{channel_kind, permissions, Channel, Id};
@@ -44,7 +44,7 @@ pub enum ChannelAct {
     ChannelList(bool),
 }
 
-impl RustCord {
+impl Altair {
     /// Right-click on a channel in the server's channel list.
     pub fn open_channel_menu(&mut self, channel: Id, at: Pos2) {
         self.server_menu = None;

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in RustCord is broken or behaves differently from Discord.
+description: Something in Altair is broken or behaves differently from Discord.
 labels: [bug]
 body:
   - type: markdown
@@ -7,12 +7,12 @@ body:
       value: |
         Thanks for reporting! Please [search the open issues](https://github.com/VRonGitHub/RustCord/issues) first, in case it's already known.
 
-        **Never post your Discord token**, and don't report RustCord problems to Discord: RustCord is unofficial.
+        **Never post your Discord token**, and don't report Altair problems to Discord: Altair is unofficial.
 
   - type: input
     id: version
     attributes:
-      label: RustCord version
+      label: Altair version
       description: Shown in Settings → About.
       placeholder: "0.4.37"
     validations:
@@ -49,7 +49,7 @@ body:
         - Login and accounts
         - Themes and appearance
         - Accessibility
-        - Rencord plugins
+        - Altair plugins
         - Notifications
         - Performance (RAM, CPU)
         - Installer and updates
@@ -78,7 +78,7 @@ body:
     attributes:
       label: Log file
       description: |
-        Settings → Voice & Video → **Log files → Open Folder**, then drag `rustcord.log` in here (`rustcord-previous.log` if RustCord crashed and you've restarted it since).
+        Settings → Voice & Video → **Log files → Open Folder**, then drag `rustcord.log` in here (`rustcord-previous.log` if Altair crashed and you've restarted it since).
         Logs never contain your token, but they can name servers, channels and users, so skim the file before attaching it.
 
   - type: textarea

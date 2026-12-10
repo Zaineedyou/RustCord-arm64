@@ -4,7 +4,7 @@
 //! "Voice Connected" panel above the user panel (with its connection stats),
 //! and the Voice & Video preferences. The call view is in `ui/call.rs`.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::style::{icon_font, rgba, Theme};
 use crate::ui::SizedOffScreen;
@@ -24,7 +24,7 @@ pub const VOICE_GREEN: Color32 = Color32::from_rgb(0x23, 0xa5, 0x5a);
 /// with enlarged targets): 6 px on top, the status and channel lines, a gap,
 /// the 32 px call buttons, then 12 px down to the separator.
 pub const VOICE_PANEL_H: f32 = 6.0 + 44.0 + 7.0 + 32.0 + 12.0;
-/// The line Rencord's CallTimer adds under the channel in the Voice Connected panel.
+/// The line Altair's CallTimer adds under the channel in the Voice Connected panel.
 pub const CALL_TIMER_LINE: f32 = 16.0;
 const VOICE_YELLOW: Color32 = Color32::from_rgb(0xf0, 0xb2, 0x32);
 const VOICE_RED: Color32 = Color32::from_rgb(0xf2, 0x3f, 0x43);
@@ -74,12 +74,12 @@ pub struct VoiceSession {
     pub channel: Id,
     /// Generation of the running call (see `next_gen`).
     pub gen: u64,
-    /// When RustCord last asked to join (op 4), for the join timeout.
+    /// When Altair last asked to join (op 4), for the join timeout.
     pub joined_at: Instant,
     /// Rejoins since the call last stayed up for `STABLE_AFTER`.
     pub attempt: usize,
     pub rejoin: Option<Rejoin>,
-    /// A leave RustCord sent itself (rejoin): its "left the channel" update isn't the end.
+    /// A leave Altair sent itself (rejoin): its "left the channel" update isn't the end.
     pub leave_pending: bool,
     /// When the current connection came up (the call timer keeps `connected_at`).
     pub up_since: Option<Instant>,
@@ -101,7 +101,7 @@ pub struct VoiceSession {
     /// Where connecting stands (`VoiceEvent::Progress`), shown while not connected.
     pub phase: &'static str,
     /// The main gateway session this call was joined under. A READY for a *new* session
-    /// takes the voice session with it (rejoin); the READY of the session RustCord joined
+    /// takes the voice session with it (rejoin); the READY of the session Altair joined
     /// under (joining right after connecting) does not.
     pub gateway_session: Option<String>,
     /// The outgoing bitrate last handed to the call (`voice_bitrate`).
@@ -130,7 +130,7 @@ pub fn ping_color(ms: Option<u32>) -> Color32 {
 }
 
 /// Disconnect reasons that come back identically on every attempt, so an automatic rejoin
-/// only costs time: the channel runs without DAVE end-to-end encryption (RustCord joins
+/// only costs time: the channel runs without DAVE end-to-end encryption (Altair joins
 /// only encrypted calls), Discord refused the credentials, or the endpoint was unusable.
 fn permanent_failure(reason: &str) -> bool {
     reason.contains("encryption was not negotiated")
@@ -151,7 +151,7 @@ fn permanent_failure(reason: &str) -> bool {
 /// A permanent failure, said the way a person reads it.
 fn explain_failure(reason: &str) -> String {
     if reason.contains("encryption was not negotiated") || reason.contains("encryption downgrade") {
-        crate::i18n::tr("this channel isn't running end-to-end encryption (someone in it, often a bot, doesn't support it). RustCord only joins encrypted calls.").into()
+        crate::i18n::tr("this channel isn't running end-to-end encryption (someone in it, often a bot, doesn't support it). Altair only joins encrypted calls.").into()
     } else {
         reason.to_string()
     }
@@ -394,7 +394,7 @@ impl VoiceUi {
         self.listed_at = Some(Instant::now());
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
-        let spawned = std::thread::Builder::new().name("rustcord-audio-devices".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("altair-audio-devices".into()).spawn(move || {
             let _ = tx.send(voice::audio_devices());
             ctx.request_repaint();
         });
@@ -491,7 +491,7 @@ impl VoiceUi {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// The bitrate to send at in `channel`: its own setting, capped by its server's boost
     /// level, 64 kbit/s where it has none (DM calls).
     fn voice_bitrate(&self, guild: Option<Id>, channel: Id) -> u32 {
@@ -530,7 +530,7 @@ impl RustCord {
     }
 
     /// The DM header's video call button: the call, with the camera on once
-    /// you're connected (Windows only, where RustCord has a camera).
+    /// you're connected (Windows only, where Altair has a camera).
     pub fn start_dm_video_call(&mut self, channel: Id) {
         let already_in = self.voice.as_ref().is_some_and(|v| v.channel == channel);
         self.start_dm_call(channel);
@@ -591,7 +591,7 @@ impl RustCord {
     pub fn decline_call(&mut self, channel: Id) {
         log::info!("call: declining the call in {channel}");
         self.dismissed_calls.insert(channel);
-        if crate::diagnostics::dev_var_os("RUSTCORD_DEV_CALL").is_some() {
+        if crate::diagnostics::dev_var_os("ALTAIR_DEV_CALL").is_some() {
             return;
         }
         self.api("call-stop-ringing", reqwest::Method::POST, format!("/channels/{channel}/call/stop-ringing"), Some(serde_json::json!({})));
@@ -606,11 +606,11 @@ impl RustCord {
     /// call sounds going: "ringing" while someone calls you, "calling" while you wait alone
     /// in a call that still rings somebody. Cheap; runs every frame.
     pub fn calls_tick(&mut self) {
-        // Developer aid for screenshots: RUSTCORD_DEV_CALL=connected shows the Voice
+        // Developer aid for screenshots: ALTAIR_DEV_CALL=connected shows the Voice
         // Connected panel as if you were in a call in the open channel; incoming |
         // outgoing pretends the open DM has a call that rings you / the other person.
         // Nothing is sent, and joins stay blocked.
-        if let (Ok("connected"), None, Some(channel)) = (crate::diagnostics::dev_var("RUSTCORD_DEV_CALL").as_deref(), self.voice.as_ref(), self.current_channel) {
+        if let (Ok("connected"), None, Some(channel)) = (crate::diagnostics::dev_var("ALTAIR_DEV_CALL").as_deref(), self.voice.as_ref(), self.current_channel) {
             let now = Instant::now();
             self.voice = Some(VoiceSession {
                 guild: self.current_guild,
@@ -635,7 +635,7 @@ impl RustCord {
                 bitrate_sent: None,
             });
         }
-        if let (Ok(kind), Some(channel), Some(me)) = (crate::diagnostics::dev_var("RUSTCORD_DEV_CALL"), self.current_channel.filter(|_| self.current_guild.is_none()), self.store.me_id()) {
+        if let (Ok(kind), Some(channel), Some(me)) = (crate::diagnostics::dev_var("ALTAIR_DEV_CALL"), self.current_channel.filter(|_| self.current_guild.is_none()), self.store.me_id()) {
             if kind != "connected" && !self.calls.contains_key(&channel) && !self.dismissed_calls.contains(&channel) {
                 let other = self.store.channels.get(&channel).and_then(|c| c.recipients.first().map(|u| u.id));
                 let ringing = if kind == "incoming" { vec![me] } else { other.into_iter().collect() };
@@ -703,7 +703,7 @@ impl RustCord {
             None
         };
         // (The screenshot aid stays silent: it must not ring into a real call.)
-        let ring = ring.filter(|_| crate::diagnostics::dev_var_os("RUSTCORD_DEV_CALL").is_none());
+        let ring = ring.filter(|_| crate::diagnostics::dev_var_os("ALTAIR_DEV_CALL").is_none());
         // Notifications → Sounds: Incoming Ring, and the switch for all sounds.
         let ring = ring.filter(|c| self.prefs.sounds_allowed() && (*c != crate::audio::Cue::Ringing || self.prefs.sound_ring) && !self.prefs.muted_cues.iter().any(|m| m == c.name()));
         self.audio.set_ring(ring, self.voice_ui.prefs.output_volume / 100.0);
@@ -767,8 +767,8 @@ impl RustCord {
     /// already in opens the call view.
     pub fn join_voice(&mut self, channel: Id) {
         // The screenshot aid never touches the account's real voice connection.
-        if crate::diagnostics::dev_var_os("RUSTCORD_DEV_CALL").is_some() {
-            log::info!("voice: RUSTCORD_DEV_CALL is set; not joining {channel}");
+        if crate::diagnostics::dev_var_os("ALTAIR_DEV_CALL").is_some() {
+            log::info!("voice: ALTAIR_DEV_CALL is set; not joining {channel}");
             return;
         }
         if self.demo {
@@ -833,7 +833,7 @@ impl RustCord {
         self.camera_when_connected = None;
         self.end_streams();
         let Some(v) = self.voice.take() else { return };
-        if crate::diagnostics::dev_var_os("RUSTCORD_DEV_CALL").is_some() {
+        if crate::diagnostics::dev_var_os("ALTAIR_DEV_CALL").is_some() {
             return;
         }
         // (Leaving one is too.)
@@ -909,7 +909,7 @@ impl RustCord {
                     return;
                 }
                 match Id::from_value(&d["channel_id"]) {
-                    // RustCord's own leave during a rejoin: not the end of the call.
+                    // Altair's own leave during a rejoin: not the end of the call.
                     None if v.leave_pending => {
                         v.leave_pending = false;
                         if let Some(r) = v.rejoin.as_mut() {
@@ -1095,7 +1095,7 @@ impl RustCord {
 
     pub fn on_voice_event(&mut self, gen: u64, e: voice::VoiceEvent) {
         let Some(v) = self.voice.as_mut() else { return };
-        // A call RustCord already replaced or stopped.
+        // A call Altair already replaced or stopped.
         if gen != v.gen {
             return;
         }
@@ -1144,7 +1144,7 @@ impl RustCord {
             voice::VoiceEvent::Disconnected { reason } => {
                 log::info!("voice: disconnected ({reason:?}, call {gen})");
                 match reason {
-                    // RustCord stopped it itself.
+                    // Altair stopped it itself.
                     None => {}
                     // Discord ended this device's call on purpose (moved to another device,
                     // disconnected by a moderator, channel deleted): don't fight it.
@@ -1157,7 +1157,7 @@ impl RustCord {
                         self.backend.send(Command::VoiceState { guild, channel: None, mute: self.self_mute || self.self_deaf, deaf: self.self_deaf });
                     }
                     // A failure that a rejoin can't fix (the channel can't be joined the way
-                    // RustCord joins calls): say so at once instead of retrying for a minute.
+                    // Altair joins calls): say so at once instead of retrying for a minute.
                     Some(r) if permanent_failure(&r) => {
                         log::warn!("voice: not retrying: {r}");
                         self.toast(crate::i18n::trf("Couldn't join voice: {why}", &[("why", &explain_failure(&r))]), true);
@@ -1175,7 +1175,7 @@ impl RustCord {
         self.voice.as_ref().is_some_and(|v| v.speaking.contains(&user.0))
     }
 
-    /// When Rencord's CallTimer counts from: the call's connection, while
+    /// When Altair's CallTimer counts from: the call's connection, while
     /// it's up and the plugin is on (the panel is a line taller then).
     pub fn call_timer_since(&self) -> Option<Instant> {
         self.rencord.enabled(rencord::plugins::ui_plugins::CALL_TIMER_ID)?;
@@ -1217,7 +1217,7 @@ impl RustCord {
         }
         ui.painter().text(pos2(status.left() + 12.0, status.center().y), Align2::CENTER_CENTER, SIGNAL, icon_font(13.0), color);
         ui.painter().text(pos2(status.left() + 24.0, status.center().y), Align2::LEFT_CENTER, label, bold, color);
-        // Rencord's CallTimer (Vencord's): how long you've been in the call,
+        // Altair's CallTimer (Vencord's): how long you've been in the call,
         // on a line of its own under the channel.
         let call_time = self.call_timer_since().zip(self.rencord.enabled(rencord::plugins::ui_plugins::CALL_TIMER_ID)).map(|(at, p)| {
             rencord::plugins::ui_plugins::call_time(at.elapsed().as_secs(), p.settings.text("format") == "human")
@@ -1270,7 +1270,7 @@ impl RustCord {
             ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
         // Discord's row of call buttons under it: camera, Share Your Screen and the
-        // Soundboard (Activities aren't in RustCord, so they aren't shown).
+        // Soundboard (Activities aren't in Altair, so they aren't shown).
         ui.add_space(7.0);
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
         let w = (row.width() - 16.0) / 3.0;

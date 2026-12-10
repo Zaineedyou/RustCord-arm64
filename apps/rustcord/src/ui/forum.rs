@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::features::ForumView;
 use crate::store::Store;
 use crate::style::{icon, icon_font, medium, overlay, Theme};
@@ -51,8 +51,8 @@ pub struct ForumState {
     posts: Vec<Id>,
     /// Each post's first message, for the preview line and thumbnail.
     first: HashMap<Id, Message>,
-    /// Posts Discord listed for RustCord (so a missing first message means it was
-    /// deleted, not that RustCord hasn't asked).
+    /// Posts Discord listed for Altair (so a missing first message means it was
+    /// deleted, not that Altair hasn't asked).
     listed: std::collections::HashSet<Id>,
     has_more: bool,
     loaded: bool,
@@ -505,7 +505,7 @@ enum ViewChange {
     ClearTags,
 }
 
-impl RustCord {
+impl Altair {
     /// This forum's Sort & View choices, with its own defaults filled in:
     /// (sort by creation, gallery, match all tags).
     fn forum_view(&self, ch: &Channel) -> (bool, bool, bool) {
@@ -1123,7 +1123,7 @@ impl RustCord {
 
                     // ---- the posts ----
                     // Active posts first: the ones Discord listed, and any the
-                    // gateway has told RustCord of since (a post made just now).
+                    // gateway has told Altair of since (a post made just now).
                     let by_creation = self.forum.by_creation;
                     let tags = &self.forum.tags;
                     let wanted = |c: &Channel| {

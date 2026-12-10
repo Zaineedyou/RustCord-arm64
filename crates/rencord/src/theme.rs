@@ -1,7 +1,7 @@
 //! Vencord / BetterDiscord theme translator.
 //!
 //! Discord themes are CSS, and most of what they change is a set of CSS custom
-//! properties (`--background-primary`, `--text-normal`, …). RustCord has no
+//! properties (`--background-primary`, `--text-normal`, …). Altair has no
 //! CSS engine, but it can read those variables, resolve `var()`, `calc()`,
 //! `hsl()` and friends, and map the results onto its native palette. The
 //! font a theme names is read too (`font-family`, `--font-primary`) and
@@ -178,7 +178,7 @@ fn collect_vars(css: &str) -> HashMap<String, String> {
 }
 
 /// The fonts a theme asks for, as `font-family` lists in CSS order, before
-/// anything is looked up. Empty: RustCord's own.
+/// anything is looked up. Empty: Altair's own.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Fonts {
     /// The text font.
@@ -635,7 +635,7 @@ mod tests {
         assert_eq!(t.fonts.text, list(&["D"]));
         let t = translate("body { font-family: A; } .theme-light { --font-primary: B; }");
         assert_eq!(t.fonts.text, list(&["A"]));
-        // Rules for other elements don't set RustCord's font.
+        // Rules for other elements don't set Altair's font.
         assert!(translate(".message { font-family: A; } h1 { font-family: B }").fonts.text.is_empty());
         // Names stay names: whitespace folded, the absurd dropped.
         assert_eq!(families(&format!("  Comic   Sans MS ,, {} ", "x".repeat(65))), list(&["Comic Sans MS"]));

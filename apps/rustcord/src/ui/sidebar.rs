@@ -1,7 +1,7 @@
 //! Server bar (folders, badges), channel list, Home (Friends + DMs) and the user panel.
 
 use super::{acronym, paint_avatar, paint_status_dot};
-use crate::app::{ConnState, RailDrag, RustCord};
+use crate::app::{ConnState, RailDrag, Altair};
 use crate::store::{ChannelRow, Store};
 use crate::style::{bold, icon, icon_font, overlay, Theme};
 use discord::model::{channel_kind, Id};
@@ -10,8 +10,8 @@ use eframe::egui::{
     Rect, Response, ScrollArea, Sense, Stroke, TopBottomPanel, Ui,
 };
 
-impl RustCord {
-    /// Rencord's TypingIndicator: who's typing in `channel` ("Name is
+impl Altair {
+    /// Altair's TypingIndicator: who's typing in `channel` ("Name is
     /// typing…"), when the plugin is on and its settings let this channel
     /// show, and how long until the first of them stops counting. Like
     /// Vencord's, people you've blocked don't count.
@@ -115,7 +115,7 @@ fn tip_row(ui: &mut Ui, t: &Theme, bg: Color32, row: &TipRow) {
     }
 }
 
-/// Rencord's MemberCount in a server's tooltip: (online, everyone). The
+/// Altair's MemberCount in a server's tooltip: (online, everyone). The
 /// online count comes with the server's member list, so until that has been
 /// opened it is 0 and only the total shows.
 fn guild_counts_for_tip(store: &Store, gid: Id) -> Option<(u64, u64)> {
@@ -190,8 +190,8 @@ fn drag_began(ui: &Ui, resp: &Response) -> bool {
 /// on Bellatrix (phone mode and touch scrolling) rows must not take drags,
 /// or the list reorders them instead of scrolling. A mouse still does.
 fn touch_drag(ui: &Ui) -> bool {
-    std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some()
-        || std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+    std::env::var_os("ALTAIR_TOUCH_SCROLL").is_some()
+        || std::env::var_os("ALTAIR_PHONE_MODE").is_some()
         || ui.input(|input| {
             input.events.iter().any(|event| {
                 matches!(
@@ -386,12 +386,12 @@ struct RowExtras {
     can_edit: bool,
     /// A voice channel with a user limit: (people in it, the limit).
     users: Option<(usize, u32)>,
-    /// Room kept after the name for Rencord marks (BetterNsfwTag's badge,
+    /// Room kept after the name for Altair marks (BetterNsfwTag's badge,
     /// TypingIndicator's dots).
     marks_w: f32,
 }
 
-/// Room Rencord's marks take after a channel's name.
+/// Room Altair's marks take after a channel's name.
 const NSFW_TAG_W: f32 = 40.0;
 const TYPING_DOTS_W: f32 = 22.0;
 
@@ -403,7 +403,7 @@ struct RowRight {
     buttons: u8,
     /// A voice channel's "people / limit" pill.
     users: Option<(usize, u32)>,
-    /// Room kept after the name for Rencord marks.
+    /// Room kept after the name for Altair marks.
     marks_w: f32,
 }
 
@@ -451,7 +451,7 @@ fn channel_row_ex(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: b
 }
 
 /// A channel link. `right`: what its right end shows; the name is cut with
-/// "…" before it, like Discord's. Also gives where Rencord marks go: after
+/// "…" before it, like Discord's. Also gives where Altair marks go: after
 /// the name, before the badge, the user count or the hover buttons.
 fn channel_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool, mentions: u32, icon_text: &str, name: &str, right: RowRight) -> (Response, Rect) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(34.0)), Sense::click());
@@ -606,7 +606,7 @@ fn thread_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool,
     resp
 }
 
-impl RustCord {
+impl Altair {
     pub fn guild_bar(&mut self, ui: &mut Ui) {
         let t = self.theme.clone();
         let mut clicked: Option<Option<Id>> = None;
@@ -626,7 +626,7 @@ impl RustCord {
         // No tooltips while a server or folder is being dragged.
         let dragging = self.rail_drag.is_some();
 
-        // Layout: folders from settings-proto if RustCord has them, else READY order.
+        // Layout: folders from settings-proto if Altair has them, else READY order.
         let mut layout: Vec<(Option<u64>, Option<String>, Option<u32>, Vec<Id>)> = self
             .store
             .folders
@@ -719,7 +719,7 @@ impl RustCord {
                     }
                 }
                 if self.rencord.enabled(rencord::plugins::ui_plugins::READ_ALL_ID).is_some() {
-                    // Rencord's ReadAllNotificationsButton (Vencord's): "Read All"
+                    // Altair's ReadAllNotificationsButton (Vencord's): "Read All"
                     // under Home, in the separator's place, always there like Vencord's.
                     let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 22.0), Sense::click());
                     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Mark all servers as read");
@@ -1489,7 +1489,7 @@ impl RustCord {
         let mut watch_stream: Option<(Id, Id)> = None;
         let mut join_voice: Option<Id> = None;
         let mut channel_menu: Option<(Id, egui::Pos2)> = None;
-        // Names for people in voice RustCord hasn't seen yet (op 8).
+        // Names for people in voice Altair hasn't seen yet (op 8).
         let unknown = self.store.unknown_voice_members(gid);
         if !unknown.is_empty() {
             for chunk in unknown.chunks(100) {
@@ -1605,7 +1605,7 @@ impl RustCord {
                         .filter(|c| self.store.channel_perms(c).is_none_or(|p| p & CONNECT != 0))
                         .map(|c| (self.store.voice.get(id).map_or(0, Vec::len), c.user_limit));
                     let typing = if channel_kind::is_voice(*kind) { None } else { self.typing_indicator(*id, selected, muted) };
-                    // Rencord's BetterNsfwTag: a badge after an age-restricted channel's name.
+                    // Altair's BetterNsfwTag: a badge after an age-restricted channel's name.
                     let nsfw_tag = ch.is_some_and(|c| c.nsfw) && self.rencord.enabled("BetterNsfwTag").is_some();
                     let ex = RowExtras {
                         private: ch.is_some_and(|c| self.store.is_private(c)),
@@ -1637,7 +1637,7 @@ impl RustCord {
                     } else if out.resp.clicked() {
                         select = Some(*id);
                     }
-                    // Rencord's TypingIndicator (Vencord's): dots after the name while
+                    // Altair's TypingIndicator (Vencord's): dots after the name while
                     // someone types here, who in the tooltip.
                     let mut marks = out.marks;
                     if nsfw_tag {
@@ -2196,7 +2196,7 @@ impl RustCord {
         let mut toggle_game = false;
         let cy = row.center().y;
         // Discord's geometry: 12 px in from the border on both sides; the
-        // buttons are 32 + 1 + 16, 8, 32 + 1 + 16, 8, 32 wide (and Rencord's
+        // buttons are 32 + 1 + 16, 8, 32 + 1 + 16, 8, 32 wide (and Altair's
         // GameActivityToggle adds 32 and 8 more before Settings).
         let buttons_left = row.right() - 13.0 - if show_game_toggle { 186.0 } else { 146.0 };
         let area = Rect::from_min_max(pos2(row.left() + 8.0, cy - 23.5), pos2(buttons_left - 8.0, cy + 23.5));

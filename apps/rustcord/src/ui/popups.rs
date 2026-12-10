@@ -1,7 +1,7 @@
 //! Floating UI: emoji picker, Forward dialog and user profile popout.
 
 use super::{expression, paint_avatar};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::features::PickerTarget;
 use crate::style::{bold, icon_font};
 use discord::model::{channel_kind, Id};
@@ -21,7 +21,7 @@ pub fn long_date(ms: u64) -> String {
         .unwrap_or_default()
 }
 
-impl RustCord {
+impl Altair {
     // ---- media viewer -------------------------------------------------------
 
     /// Discord's image viewer: the picture over a dark backdrop, fitted to the
@@ -570,7 +570,7 @@ enum StickerKind {
     Guild { guild: Id, joined: bool, public: Option<serde_json::Value> },
 }
 
-impl RustCord {
+impl Altair {
     /// Discord's sticker popout: 288 px, 8 px right of the sticker and centred
     /// on it, 16 px padding (read from its web app 2026-11-23). A sticker from
     /// one of Discord's packs: its name, "This is a {pack} sticker.", three
@@ -579,7 +579,7 @@ impl RustCord {
     /// it, then the server on the darker strip ("This sticker is from" / "Get
     /// this sticker from": 32 px icon, name, "N Online • Discoverable Server"
     /// or "Invite-Only Server"), with "Show More Stickers" for servers you
-    /// aren't in. "Join Server" isn't offered (RustCord doesn't join servers
+    /// aren't in. "Join Server" isn't offered (Altair doesn't join servers
     /// from discovery).
     pub fn sticker_popout_ui(&mut self, ctx: &egui::Context) {
         let Some(p) = self.sticker_popout.as_ref() else { return };

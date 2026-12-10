@@ -10,7 +10,7 @@
 //! save when let go.
 
 use super::SizedOffScreen;
-use crate::app::{RustCord, SettingsTab};
+use crate::app::{Altair, SettingsTab};
 use crate::style::{icon, icon_font, overlay, rgba, Theme};
 use discord::model::{permissions, Id};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Order, Rect, Rounding, Sense, Stroke, Ui};
@@ -288,7 +288,7 @@ fn level_row(ui: &mut Ui, t: &Theme, level_db: f32, threshold_db: f32) {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Open `kind` (or close it if it's the one open): the chevrons call this.
     pub fn toggle_voice_menu(&mut self, kind: VoiceMenuKind, anchor: Rect) {
         // Someone in a server's voice channel: the member menu, which has the

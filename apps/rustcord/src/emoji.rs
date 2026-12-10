@@ -63,7 +63,7 @@ pub fn install_text_emoji(ctx: &eframe::egui::Context) {
     // can't request the repaint that loads it: a helper thread does.
     let (wake, woken) = std::sync::mpsc::channel::<()>();
     let repaint = ctx.clone();
-    let _ = std::thread::Builder::new().name("rustcord-emoji-wake".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("altair-emoji-wake".into()).spawn(move || {
         while woken.recv().is_ok() {
             while woken.try_recv().is_ok() {}
             repaint.request_repaint();
@@ -193,7 +193,7 @@ pub fn by_any_name(name: &str) -> Option<&'static str> {
 // ---- skin tones ---------------------------------------------------------------
 
 /// The skin tone the emoji picker is set to: 0 none (yellow), 1 light … 5
-/// dark. Discord's "diversity" selector; kept in RustCord's own preferences.
+/// dark. Discord's "diversity" selector; kept in Altair's own preferences.
 static SKIN_TONE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub fn skin_tone() -> u8 {

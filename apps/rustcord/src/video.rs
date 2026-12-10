@@ -82,7 +82,7 @@ const TICK_MS: u64 = 33;
 /// clips that stayed on screen, and was thrown away ten seconds later.
 const SETTLE: Duration = Duration::from_millis(100);
 /// A clip that hasn't played for this long (scrolled away, no longer hovered,
-/// or RustCord isn't the focused window) gives its frames back and keeps only
+/// or Altair isn't the focused window) gives its frames back and keeps only
 /// the first, as its still. Its file is in the image cache (memory, then
 /// disk), so playing it again costs a decode, not a download.
 const IDLE: Duration = Duration::from_secs(10);
@@ -96,7 +96,7 @@ const KEEP_BYTES: usize = 12 << 20;
 /// ...but only clips that last played this long before the latest one did:
 /// out of view while others play. A tile scrolled back to shows its first
 /// frame until it is decoded again, a fifth of a second. (Nothing plays
-/// while RustCord isn't the focused window, and then nothing is let go
+/// while Altair isn't the focused window, and then nothing is let go
 /// early.)
 const UNSEEN: Duration = Duration::from_millis(250);
 
@@ -216,7 +216,7 @@ impl Frames {
     /// Frame `i` stored whole, or (`on`) frame `i - 1` turned into frame `i`.
     fn rebuild(&self, i: usize, on: Option<Packed>) -> Packed {
         let s = &self.stored[i];
-        // (It can't fail: RustCord compressed it. A frame that did would be black.)
+        // (It can't fail: Altair compressed it. A frame that did would be black.)
         let bytes = lz4_flex::block::decompress(self.lz4(i), s.len).unwrap_or_default();
         match on {
             Some(mut p) if s.diff && bytes.len() == p.data.len() => {
@@ -658,7 +658,7 @@ pub fn install(ctx: &egui::Context) {
     let rx = Arc::new(Mutex::new(rx));
     for i in 0..2 {
         let (rx, ctx) = (rx.clone(), ctx.clone());
-        let _ = std::thread::Builder::new().name(format!("rustcord-anim-{i}")).spawn(move || loop {
+        let _ = std::thread::Builder::new().name(format!("altair-anim-{i}")).spawn(move || loop {
             let job = rx.lock().ok().and_then(|r| r.recv().ok());
             let Some((key, bytes)) = job else { return };
             let file = key.clone();
@@ -712,7 +712,7 @@ pub fn install(ctx: &egui::Context) {
 /// itself: any image whose URI ends in ".gif" or has ".gif#" in it gets
 /// "#<frame>" added and goes to egui_extras' GIF loader, which decodes the
 /// whole file on the UI thread, keeps every frame at full size, and wakes the
-/// window at each GIF's own pace. RustCord's frame URI of a GIF file with no query
+/// window at each GIF's own pace. Altair's frame URI of a GIF file with no query
 /// ("x.gif#vframe=12") looked like that: egui then decoded the whole GIF once
 /// per frame *number* (hundreds of MB for a few GIFs, a stall each time) and
 /// redrew ~100 times a second. So a clip's key never looks like a GIF to
@@ -733,7 +733,7 @@ pub fn clip_key(url: &str) -> std::borrow::Cow<'_, str> {
         key.push(if path.contains('?') { '&' } else { '?' });
     }
     if let Some(f) = fragment {
-        // (Fragments are RustCord's, never sent: anything will do there.)
+        // (Fragments are Altair's, never sent: anything will do there.)
         key.push('#');
         key.push_str(&f.replace(".gif#", ".gif~#"));
         if f.ends_with(".gif") {
@@ -1075,7 +1075,7 @@ pub fn mp4_frames(bytes: &[u8], scale: &dyn Fn(&FrameRows) -> ColorImage, on_fra
 /// Where a video comes from: bytes already in memory (short GIF clips), or
 /// an address Media Foundation reads itself — an https URL (streamed, with
 /// range requests for seeking) or a file path. A player uses the latter so
-/// the file is never held in RustCord's memory.
+/// the file is never held in Altair's memory.
 #[derive(Clone, Copy)]
 pub enum MediaSrc<'a> {
     Bytes(&'a [u8]),
@@ -1083,7 +1083,7 @@ pub enum MediaSrc<'a> {
 }
 
 /// The audio track Discord plays (#71). Chromium plays the first audio track
-/// an MP4 marks enabled (tkhd), else the first one. RustCord asked Media
+/// an MP4 marks enabled (tkhd), else the first one. Altair asked Media
 /// Foundation for its first audio stream, but Media Foundation ignores that
 /// flag and lists an MP4's tracks last first, so that was the file's last
 /// audio track (in a clip with mic, game and system sound on separate tracks,
@@ -1610,7 +1610,7 @@ fn read_frames(
                     Ok(b) => b,
                     Err(_) => sample.ConvertToContiguousBuffer().map_err(e)?,
                 };
-                // BGRX → RustCord's RGBA, a row at a time as `scale` reads it.
+                // BGRX → Altair's RGBA, a row at a time as `scale` reads it.
                 let put_row = |src: &[u8], out: &mut [u8]| {
                     for (s, d) in src.as_chunks::<4>().0.iter().zip(out.as_chunks_mut::<4>().0) {
                         *d = [s[2], s[1], s[0], 255];

@@ -1,4 +1,4 @@
-//! egui rendering. Each submodule adds `impl RustCord` blocks.
+//! egui rendering. Each submodule adds `impl Altair` blocks.
 
 mod call;
 mod chat;
@@ -59,7 +59,7 @@ pub mod app_directory;
 pub mod voice_notice;
 pub mod updates;
 
-use crate::app::{RustCord, Screen};
+use crate::app::{Altair, Screen};
 use crate::style::{color_for, icon, icon_font, Theme};
 use discord::model::channel_kind;
 use eframe::egui::{
@@ -83,13 +83,13 @@ pub const HEADER: f32 = 48.0;
 /// Space kept free under the server and channel lists for the floating user panel.
 pub const USER_PANEL_SPACE: f32 = 72.0;
 
-impl RustCord {
+impl Altair {
     /// Discord-style title bar: where you are in the middle, window buttons on
     /// the right; drag to move, double-click to maximise.
     pub fn title_bar(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         let location: Option<(Option<String>, String)> = match self.screen {
-            Screen::Login => Some((None, "RustCord".into())),
+            Screen::Login => Some((None, "Altair".into())),
             Screen::Main => match self.current_guild {
                 Some(crate::app::FAVORITES) => Some((None, crate::i18n::tr("Favourites").into())),
                 // A server without an icon gets its acronym tile, as in Discord.
@@ -508,7 +508,7 @@ impl RustCord {
 
     /// The floating user panel's height (Discord's --custom-app-panels-height):
     /// the 56 px account row inside a 1 px border, plus "Voice Connected" in a
-    /// call (a line more with Rencord's CallTimer).
+    /// call (a line more with Altair's CallTimer).
     pub fn user_panel_height(&self) -> f32 {
         let timer = if self.call_timer_since().is_some() { crate::voice_call::CALL_TIMER_LINE } else { 0.0 };
         let voice = if self.voice.is_some() { crate::voice_call::VOICE_PANEL_H + timer } else { 0.0 };
@@ -648,7 +648,7 @@ fn paint_caption_glyph(p: &egui::Painter, m: egui::Pos2, cmd: u8, maximized: boo
     }
 }
 
-/// Whether GIFs / animated emoji play right now (only while RustCord is the
+/// Whether GIFs / animated emoji play right now (only while Altair is the
 /// focused window, like Discord's default; a playing GIF redraws the window
 /// many times a second).
 static ANIMATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -1265,7 +1265,7 @@ pub fn set_glow_renderer(glow: bool) {
 pub fn phone_screen() -> bool {
     static PHONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PHONE.get_or_init(|| {
-        std::env::var_os("RUSTCORD_TOUCH_SCROLL").is_some() || std::env::var_os("RUSTCORD_PHONE_MODE").is_some()
+        std::env::var_os("ALTAIR_TOUCH_SCROLL").is_some() || std::env::var_os("ALTAIR_PHONE_MODE").is_some()
     })
 }
 
@@ -1543,7 +1543,7 @@ pub fn theme_surface_color(ctx: &egui::Context, at: egui::Pos2, surface: Surface
     Color32::from_rgb(mix(c.r(), o.r()), mix(c.g(), o.g()), mix(c.b(), o.b()))
 }
 
-impl RustCord {
+impl Altair {
     /// `user` as they appear in `guild`: Discord lets a member set a display
     /// name style per server, which replaces their own one there.
     pub(crate) fn user_in<'a>(&self, user: &'a discord::model::User, guild: Option<discord::model::Id>) -> std::borrow::Cow<'a, discord::model::User> {
@@ -1559,7 +1559,7 @@ impl RustCord {
 }
 
 /// `font` in the user's Nitro display-name font (when they have one and
-/// RustCord has it), same size.
+/// Altair has it), same size.
 pub fn name_font(user: &discord::model::User, font: FontId) -> FontId {
     if !NAME_STYLES.load(std::sync::atomic::Ordering::Relaxed) {
         return font;
@@ -2033,7 +2033,7 @@ pub fn locked_icon(glyph: &str) -> &str {
     }
 }
 
-/// Icon-font characters: Segoe's Private Use Area and RustCord's U+F1001….
+/// Icon-font characters: Segoe's Private Use Area and Altair's U+F1001….
 pub fn is_icon_char(c: char) -> bool {
     ('\u{E000}'..='\u{F8FF}').contains(&c) || ('\u{F0000}'..='\u{FFFFD}').contains(&c)
 }

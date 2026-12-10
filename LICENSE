@@ -1,9 +1,9 @@
 Required Notice: Copyright (c) 2026 VRonGitHub (https://github.com/VRonGitHub/RustCord)
 
-RustCord is licensed under the PolyForm Noncommercial License 1.0.0, below.
+Altair is licensed under the PolyForm Noncommercial License 1.0.0, below.
 In short: you may use, change and share it for any noncommercial purpose, as long as
 you keep the Required Notice above. Selling it or using it to make money is not allowed.
-Parts of RustCord keep other licences: crates/voice is MIT OR Apache-2.0 (see its
+Parts of Altair keep other licences: crates/voice is MIT OR Apache-2.0 (see its
 LICENSE-MIT, LICENSE-APACHE and NOTICE.md), and third-party code and assets keep theirs
 (THIRD_PARTY_NOTICES.md). The short summary above is not part of the licence.
 

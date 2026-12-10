@@ -2,11 +2,11 @@
 // file `crates/discord-voice/src/transport.rs` (`run_stream_inner`, `StreamAudio`,
 // `announce_video`, `stream_video_packet`, `decrypt_video`, `receive_stream_video`,
 // `VideoWatch`, `invalidate_stream`) and its test module `test_stream.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: H.264 only (no H.265/AV1 negotiation); diagnostics removed; heartbeat
-// round trips reported; capture failures end the stream with their reason; RustCord's TLS
+// Altair changes: H.264 only (no H.265/AV1 negotiation); diagnostics removed; heartbeat
+// round trips reported; capture failures end the stream with their reason; Altair's TLS
 // connector and DAVE group helper; larger UDP socket buffers; statistics for the app.
 // Signaling order, pacing, RTX/NACK, PLI, receiver and transport-wide feedback, sink wants
 // and A/V sync follow Serein.
@@ -62,7 +62,7 @@ pub(crate) enum StreamStatus {
     Securing,
     /// Joined and secured, but nobody else is in the stream yet.
     WaitingForPeer,
-    /// Media flows: RustCord's first keyframe went out, or it subscribed as a viewer.
+    /// Media flows: Altair's first keyframe went out, or it subscribed as a viewer.
     Ready,
     Ping(u32),
 }
@@ -186,7 +186,7 @@ fn h264_selected(data: &Value) -> bool {
         .is_some_and(|codec| codec.eq_ignore_ascii_case("H264"))
 }
 
-/// Route authenticated video by RustCord's advertised receive payload assignments; RTX restores
+/// Route authenticated video by Altair's advertised receive payload assignments; RTX restores
 /// the original SSRC and sequence (RFC 4588).
 pub(crate) fn stream_video_packet(
     receivers: &mut Receivers,
@@ -386,7 +386,7 @@ pub(crate) async fn run_stream(
     url: String,
     allow_loopback: bool,
 ) -> Result<(), &'static str> {
-    // Statistics: what RustCord receives (watching) or sends (streaming).
+    // Statistics: what Altair receives (watching) or sends (streaming).
     let stats = sink
         .as_ref()
         .map(|sink| sink.stats.clone())

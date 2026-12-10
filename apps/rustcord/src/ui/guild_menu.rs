@@ -3,7 +3,7 @@
 //! Security Actions, Report a Raid and Active Threads. Items, order and
 //! strings follow Discord's web app (read 2026-11-23).
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::store::{GuildNotify, Store};
 use crate::style::{bold, icon, Theme};
 use discord::model::{channel_kind, permissions, Id};
@@ -127,7 +127,7 @@ pub const SETTINGS_PAGES: [(&str, &str); 19] = [
     ("GUILD_TEMPLATES", "Server Template"),
 ];
 
-impl RustCord {
+impl Altair {
     /// Right-click on a server icon.
     pub fn open_guild_menu(&mut self, guild: Id, at: Pos2) {
         self.server_menu = None;
@@ -242,7 +242,7 @@ impl RustCord {
 
     /// Do what a server menu row asked.
     pub fn guild_act(&mut self, g: Id, act: GuildAct) {
-        let settings = |app: &mut RustCord, patch: Value| app.save_guild_settings(g, patch);
+        let settings = |app: &mut Altair, patch: Value| app.save_guild_settings(g, patch);
         let notify = self.store.guild_notify.get(&g).cloned().unwrap_or_default();
         match act {
             GuildAct::MarkRead => self.mark_guild_read(g),
@@ -376,7 +376,7 @@ impl RustCord {
         self.mark_guilds_read(&[g]);
     }
 
-    /// Mark as Read for several servers at once (Rencord's Read All): their
+    /// Mark as Read for several servers at once (Altair's Read All): their
     /// channels go in one list, so it takes as few requests as one server.
     pub fn mark_guilds_read(&mut self, guilds: &[Id]) {
         let ids: Vec<Id> = self
@@ -440,7 +440,7 @@ impl RustCord {
     }
 
     /// "Edit Per-server Profile": your nickname in this server (Discord opens
-    /// the per-server profile editor; RustCord's covers the nickname).
+    /// the per-server profile editor; Altair's covers the nickname).
     fn open_per_server_profile(&mut self, g: Id) {
         let nick = self.store.me_id().and_then(|me| self.store.members.get(&(g, me))).and_then(|m| m.nick.clone()).unwrap_or_default();
         if let Some(me) = self.store.me_id() {
@@ -822,7 +822,7 @@ impl RustCord {
 
     fn threads_dialog(&mut self, ctx: &egui::Context, g: Id) -> bool {
         let t = self.theme.clone();
-        // Active threads the gateway told RustCord about, newest first, by channel.
+        // Active threads the gateway told Altair about, newest first, by channel.
         let mut threads: Vec<(String, Id, String, u32)> = self
             .store
             .channels

@@ -3,7 +3,7 @@
 //! an invite. Text, sizes, icons and the requests sent are Discord web's
 //! (read from its live page, 2026-11).
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::features::AddServerRequest;
 use crate::style::{icon, icon_font, medium, Theme};
@@ -276,7 +276,7 @@ impl AddServer {
         Self { step: Step::Landing, template: 0, name: String::new(), named: false, keyboard: None, icon: None, invite: String::new(), error: None, busy: false }
     }
 
-    /// The dialog opened on `page` (`RUSTCORD_DEV_VIEW=add-server:<page>`).
+    /// The dialog opened on `page` (`ALTAIR_DEV_VIEW=add-server:<page>`).
     pub fn dev(page: &str) -> Self {
         let step = match page {
             "intent" => Step::Intent,
@@ -307,7 +307,7 @@ impl AddServer {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Open "Add a Server" (the server list's "+").
     pub fn open_add_server(&mut self) {
         self.add_server = Some(AddServer::new());

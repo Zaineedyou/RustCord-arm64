@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/video_playout.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: H.264 only; its statistics are read by the tests only, apart from a
+// Altair changes: H.264 only; its statistics are read by the tests only, apart from a
 // discarded-picture count for the application's stream statistics.
 //! Bounded decode scheduling. RTP clock ownership lives only in stream_sync.
 use crate::{

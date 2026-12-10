@@ -1312,7 +1312,7 @@ impl Tessellator {
             return;
         }
 
-        // RustCord: the pictures of the emoji in a text (see `crate::emoji`),
+        // Altair: the pictures of the emoji in a text (see `crate::emoji`),
         // drawn after it as meshes of their own (each has its own texture).
         let emoji = match &shape {
             Shape::Text(text) if crate::emoji::enabled() => self.emoji_quads(text, clip_rect),
@@ -1367,7 +1367,7 @@ impl Tessellator {
         }
     }
 
-    /// RustCord: where the emoji pictures of a text go: (texture, rectangle,
+    /// Altair: where the emoji pictures of a text go: (texture, rectangle,
     /// tint). Layout left a gap on the first character of each sequence.
     fn emoji_quads(&self, text_shape: &TextShape, clip_rect: Rect) -> Vec<(TextureId, Rect, Color32)> {
         let mut out = Vec::new();

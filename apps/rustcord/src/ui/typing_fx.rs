@@ -1,4 +1,4 @@
-//! Typing effects (RustCord's own, not Discord's): the letters of the message
+//! Typing effects (Altair's own, not Discord's): the letters of the message
 //! box move as you type and can have their own colours. Only the box you type
 //! in: what you send looks normal to everyone.
 //!
@@ -91,7 +91,7 @@ pub struct Fx<'a> {
     pub style: Style,
     pub state: &'a State,
     pub now: f64,
-    /// False with Reduced Motion, or while RustCord isn't the focused window:
+    /// False with Reduced Motion, or while Altair isn't the focused window:
     /// colours stay, nothing moves.
     pub motion: bool,
 }
@@ -214,7 +214,7 @@ impl Fx<'_> {
     /// ranges (first, count) that aren't text (the gaps emoji pictures go in).
     ///
     /// The letters go out as a copy of the galley (a text shape), not a mesh
-    /// of RustCord's own: a glyph's texture coordinates are font-atlas pixels, and
+    /// of Altair's own: a glyph's texture coordinates are font-atlas pixels, and
     /// egui turns them into 0–1 only when it draws the frame, with the atlas
     /// size *then*. A mesh made here had to use the size at this moment, and
     /// when later text in the same frame grew the atlas (lots of new letters

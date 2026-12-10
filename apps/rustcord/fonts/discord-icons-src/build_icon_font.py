@@ -1,4 +1,4 @@
-"""Discord's 24x24 SVG icons -> a TrueType icon font for RustCord.
+"""Discord's 24x24 SVG icons -> a TrueType icon font for Altair.
 
 Glyphs fill the em box like Segoe Fluent Icons (UPM 2048, ascent 2048,
 descent 0), so they drop in at the same code points and sizes.
@@ -23,7 +23,7 @@ from fontTools.svgLib.path import parse_path
 UPM = 2048
 S = UPM / 24.0
 
-# Segoe code points RustCord already uses -> Discord icon (rotation in degrees).
+# Segoe code points Altair already uses -> Discord icon (rotation in degrees).
 SEGOE = {
     0xE713: 'settings', 0xE720: 'mic', 0xF781: 'mic_off', 0xE7F6: 'headphones',
     0xE710: 'add', 0xE711: 'close', 0xE712: 'more', 0xE718: 'pin', 0xE70F: 'edit',
@@ -52,9 +52,9 @@ EXTRA = {
     0xF1025: 'music', 0xF1026: 'tv', 0xF1027: 'apps', 0xF1028: 'sticker_small',
     0xF1029: 'crown',
 }
-# Segoe code points RustCord still draws with Windows' own icon font. Other
+# Segoe code points Altair still draws with Windows' own icon font. Other
 # systems have no Segoe, so Discord's nearest icons stand in for these, in a
-# separate font that RustCord loads only there (Windows looks the same).
+# separate font that Altair loads only there (Windows looks the same).
 FALLBACK = {
     0xE72B: 'arrow_left', 0xE72A: 'arrow_right', 0xE77A: 'pin_slash', 0xE896: 'download',
     0xE8A7: 'window_launch', 0xEA86: 'puzzle_piece', 0xE8BD: 'chat', 0xE8D6: 'music',
@@ -223,9 +223,9 @@ def build(icons, specs, path, family):
 
 def main():
     icons = json.load(open(sys.argv[1], encoding='utf-8'))
-    build(icons, {**SEGOE, **EXTRA}, sys.argv[2], 'RustCord Discord Icons')
+    build(icons, {**SEGOE, **EXTRA}, sys.argv[2], 'Altair Discord Icons')
     if len(sys.argv) > 3:
-        build(icons, FALLBACK, sys.argv[3], 'RustCord Discord Icons Fallback')
+        build(icons, FALLBACK, sys.argv[3], 'Altair Discord Icons Fallback')
 
 
 if __name__ == '__main__':

@@ -121,7 +121,7 @@ pub struct FontData {
     /// Extra scale and vertical tweak to apply to all text of this font.
     pub tweak: FontTweak,
 
-    /// RustCord: when set, only the characters this accepts are taken from
+    /// Altair: when set, only the characters this accepts are taken from
     /// this font; the rest fall through to the next font of the family (a
     /// fallback for some scripts only).
     #[cfg_attr(feature = "serde", serde(skip))]
@@ -151,7 +151,7 @@ impl FontData {
         Self { tweak, ..self }
     }
 
-    /// RustCord: see [`Self::only`].
+    /// Altair: see [`Self::only`].
     pub fn only(self, only: fn(char) -> bool) -> Self {
         Self { only: Some(only), ..self }
     }
@@ -771,7 +771,7 @@ struct FontImplCache {
     /// The parsed fonts, with their tweak, face index and character filter.
     ab_glyph_fonts: BTreeMap<String, (FontTweak, ab_glyph::FontArc, u32, Option<fn(char) -> bool>)>,
 
-    /// RustCord: the bytes (and face index) of fonts with `'static` data.
+    /// Altair: the bytes (and face index) of fonts with `'static` data.
     static_fonts: BTreeMap<String, (&'static [u8], u32)>,
 
     /// Map font pixel sizes and names to the cached [`FontImpl`].
@@ -791,7 +791,7 @@ impl FontImplCache {
                 (name.clone(), (font_data.tweak, ab_glyph, font_data.index, font_data.only))
             })
             .collect();
-        // RustCord: fonts compiled into the program can be hinted (their
+        // Altair: fonts compiled into the program can be hinted (their
         // bytes live as long as the hinter needs them).
         let static_fonts = font_data
             .iter()
@@ -820,7 +820,7 @@ impl FontImplCache {
             .clone();
 
         let scale_in_pixels = self.pixels_per_point * scale_in_points;
-        // RustCord: what the hinter needs: the font's bytes and pixels per em.
+        // Altair: what the hinter needs: the font's bytes and pixels per em.
         let hinting = self.static_fonts.get(font_name).map(|(bytes, index)| (*bytes, *index, scale_in_pixels * tweak.scale));
 
         // Scale the font properly (see https://github.com/emilk/egui/issues/2068).
@@ -832,7 +832,7 @@ impl FontImplCache {
 
         self.cache
             .entry((
-                // RustCord: sizes aren't rounded to whole pixels any more.
+                // Altair: sizes aren't rounded to whole pixels any more.
                 (scale_in_pixels * tweak.scale * 64.0).round() as u32,
                 font_name.to_owned(),
             ))

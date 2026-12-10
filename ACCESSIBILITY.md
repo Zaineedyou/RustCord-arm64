@@ -1,10 +1,10 @@
 # Accessibility
 
-RustCord should be usable by everyone who can use Discord, and it offers the accessibility
+Altair should be usable by everyone who can use Discord, and it offers the accessibility
 settings Discord's own app has. This page says what works today, what doesn't yet, and how to
 report a barrier.
 
-## What RustCord offers
+## What Altair offers
 
 **Settings → Accessibility**, with Discord's options:
 
@@ -35,7 +35,7 @@ Elsewhere:
 
 ## Known limitations
 
-- **Screen readers can't read most of RustCord yet.** RustCord draws its own interface (egui on
+- **Screen readers can't read most of Altair yet.** Altair draws its own interface (egui on
   OpenGL) instead of using the system's controls or a browser, and its controls aren't labelled
   for assistive technology yet. Narrator, NVDA, JAWS, Orca and VoiceOver therefore see little
   beyond the window. This is the biggest gap. Speak Message can read single messages aloud in the
@@ -45,11 +45,11 @@ Elsewhere:
   mouse.
 - **Following system settings works on Windows only.** There, Reduced Motion can follow
   "Animation effects", High Contrast can follow Windows' contrast themes, and the theme can follow
-  light and dark mode. On Linux and macOS, set them in RustCord.
-- **The system's text size setting isn't followed.** RustCord scales with the display, but not
+  light and dark mode. On Linux and macOS, set them in Altair.
+- **The system's text size setting isn't followed.** Altair scales with the display, but not
   with a separate system text size; use Zoom or chat text size instead.
 - **The login page is Discord's.** It's Discord's own web page in an embedded browser, so its
-  accessibility is Discord's, not RustCord's.
+  accessibility is Discord's, not Altair's.
 
 ## Supported environments
 

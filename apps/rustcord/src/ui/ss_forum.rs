@@ -340,7 +340,7 @@ fn layout_picture(ui: &mut Ui, t: &Theme, gallery: bool) {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// A forum's (or media channel's) Overview below the name.
     pub(super) fn ss_forum_overview(&self, ui: &mut Ui, t: &Theme, st: &mut Ss, acts: &mut Vec<Act>, ch: &Channel) {
         let c = ch.id;
@@ -379,7 +379,7 @@ impl RustCord {
         super::super::paint_icon(ui.painter(), Rect::from_center_size(er.center(), vec2(20.0, 20.0)), icon::EMOJI, if eresp.hovered() { t.header_primary } else { t.interactive_normal });
         if eresp.clicked() {
             let at = er.right_bottom() + vec2(8.0, 0.0);
-            acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.open_emoji_picker(PickerTarget::Settings { channel: c, slot: EmojiSlot::Guidelines }, at))));
+            acts.push(Act::Run(Box::new(move |app: &mut Altair| app.open_emoji_picker(PickerTarget::Settings { channel: c, slot: EmojiSlot::Guidelines }, at))));
         }
         let field = Frame::none()
             .fill(crate::ui::select::field_fill(t))
@@ -449,7 +449,7 @@ impl RustCord {
                     let r = btn(ui, t, Btn::Primary, "Select emoji", true);
                     if r.clicked() {
                         let at = r.rect.right_top() + vec2(8.0, -120.0);
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.open_emoji_picker(PickerTarget::Settings { channel: c, slot: EmojiSlot::Reaction }, at))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| app.open_emoji_picker(PickerTarget::Settings { channel: c, slot: EmojiSlot::Reaction }, at))));
                     }
                     if d.reaction.is_some() {
                         ui.add_space(8.0);
@@ -593,7 +593,7 @@ impl RustCord {
                     }
                     if er.clicked() {
                         let at = eb.left_bottom() + vec2(0.0, 6.0);
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.open_emoji_picker(PickerTarget::Settings { channel: c, slot: EmojiSlot::Tag }, at))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| app.open_emoji_picker(PickerTarget::Settings { channel: c, slot: EmojiSlot::Tag }, at))));
                     }
                     if er.secondary_clicked() {
                         form.emoji = None;

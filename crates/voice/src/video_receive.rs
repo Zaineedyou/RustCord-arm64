@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/video_receive.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: H.264 only. Decoding uses Media Foundation (DXVA hardware, else its
+// Altair changes: H.264 only. Decoding uses Media Foundation (DXVA hardware, else its
 // software decoder) on Windows with OpenH264 as the fallback, straight to bounded RGBA
 // pictures published for the UI (no I420 sink, no diagnostics); a decoder is replaced only
 // when it fails, never because of queueing; a backlog is decoded without being shown;

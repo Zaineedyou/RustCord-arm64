@@ -1,4 +1,4 @@
-//! RustCord: colour emoji in any text.
+//! Altair: colour emoji in any text.
 //!
 //! epaint draws glyphs from one-colour font atlases, so an emoji in a label
 //! came out as whatever outline a fallback font had (or a box). With a

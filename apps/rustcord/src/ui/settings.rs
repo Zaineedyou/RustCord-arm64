@@ -1,7 +1,7 @@
 //! User Settings, laid out like Discord's own (2026) settings window: your
 //! card and a search box at the top of the sidebar, then General, Billing,
-//! Experience, Games & Apps and Other sections, RustCord's own pages
-//! (Rencord, Themes, About) and Log Out.
+//! Experience, Games & Apps and Other sections, Altair's own pages
+//! (Altair, Themes, About) and Log Out.
 //!
 //! Settings that belong to your Discord account are read from and written to
 //! `GET/PATCH /users/@me/settings` (so they match the official apps), or, for
@@ -10,7 +10,7 @@
 //! accessibility…) are saved locally in `prefs.json`.
 
 use super::{paint_avatar, toggle_switch};
-use crate::app::{RustCord, SettingsTab};
+use crate::app::{Altair, SettingsTab};
 use crate::style::{bold, icon, icon_font, overlay, Theme};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Button, CollapsingHeader, Color32, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
@@ -179,7 +179,7 @@ fn color_swatch(ui: &mut Ui, t: &Theme, g: Option<&crate::style::Gradient>, plai
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::tr(name))
 }
 
-/// A page's big title on RustCord's own pages (Discord's section title style).
+/// A page's big title on Altair's own pages (Discord's section title style).
 pub(super) fn heading(ui: &mut Ui, t: &Theme, text: &str) {
     let text = crate::i18n::tr(text);
     ui.label(RichText::new(text).font(crate::style::medium(24.0)).color(t.header_primary));
@@ -324,15 +324,15 @@ pub(super) fn toggle_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, on: bo
 /// Why a row can't be changed here.
 #[derive(Clone, Copy, PartialEq)]
 enum Locked {
-    /// An account setting RustCord can't write yet: the tag opens discord.com.
+    /// An account setting Altair can't write yet: the tag opens discord.com.
     Web,
-    /// Something the app itself would have to do, which RustCord doesn't yet.
+    /// Something the app itself would have to do, which Altair doesn't yet.
     Soon,
     /// Always on (Discord shows it greyed too).
     Always,
 }
 
-/// A row from Discord's settings that RustCord shows but can't change:
+/// A row from Discord's settings that Altair shows but can't change:
 /// greyed like Discord's own disabled rows, with why on the right.
 fn locked_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, why: Locked) {
     let (title, desc) = (crate::i18n::tr(title), crate::i18n::tr(desc));
@@ -350,7 +350,7 @@ fn locked_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, why: Locked) {
                 }
             }
             Locked::Soon => {
-                ui.label(RichText::new(crate::i18n::tr("Not in RustCord yet")).size(13.0).color(t.text_muted));
+                ui.label(RichText::new(crate::i18n::tr("Not in Altair yet")).size(13.0).color(t.text_muted));
             }
             Locked::Always => {
                 ui.label(RichText::new(crate::i18n::tr("Always on")).size(13.0).color(t.text_muted));
@@ -593,7 +593,7 @@ const fn page(tab: SettingsTab, label: &'static str, icon: &'static str, subs: &
 
 /// The sidebar, as Discord's (2026): group, pages, each page's sections.
 /// System's sections. Discord's General (what the title bar's X does) is
-/// left out on macOS, which has no tray icon (see `RustCord::tray_available`).
+/// left out on macOS, which has no tray icon (see `Altair::tray_available`).
 const SYSTEM_SECTIONS: &[&str] = if cfg!(any(windows, target_os = "linux")) { &["General", "Custom Keybinds", "Default Keybinds"] } else { &["Custom Keybinds", "Default Keybinds"] };
 
 const NAV: &[(&str, &[Page])] = &[
@@ -635,9 +635,9 @@ const NAV: &[(&str, &[Page])] = &[
     ),
     ("Other", &[page(SettingsTab::Developer, "Developer", "developer", &[])]),
     (
-        "RustCord",
+        "Altair",
         &[
-            page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
+            page(SettingsTab::Plugins, "Altair Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
@@ -658,7 +658,7 @@ fn nav_icon(ui: &Ui, name: &str, c: egui::Pos2, color: Color32) {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// A boolean from your Discord settings (`default` until they've loaded).
     pub fn discord_setting(&self, key: &str, default: bool) -> bool {
         match self.api_results.get("us:settings") {
@@ -737,7 +737,7 @@ impl RustCord {
         }
     }
 
-    /// Settings RustCord follows itself (animated emoji…).
+    /// Settings Altair follows itself (animated emoji…).
     pub fn apply_discord_settings(&mut self) {
         super::ANIMATE_EMOJI.store(self.discord_setting("animate_emoji", true), std::sync::atomic::Ordering::Relaxed);
         // Sticker animations: kept for the next launch too (see LocalPrefs).
@@ -764,7 +764,7 @@ impl RustCord {
         }
     }
 
-    /// Save the RustCord-only preferences and apply them.
+    /// Save the Altair-only preferences and apply them.
     pub(crate) fn save_prefs(&self) {
         crate::features::save_prefs(self.config_dir.as_deref(), &self.prefs);
         crate::features::apply_prefs(&self.prefs);
@@ -783,7 +783,7 @@ impl RustCord {
             }
             _ => {}
         }
-        // A change to the newer settings store: what RustCord shows is already the
+        // A change to the newer settings store: what Altair shows is already the
         // new value, so only a failure needs handling (ask for the real ones).
         if let Some(Err(e)) = self.api_take("us:proto") {
             self.toast(crate::i18n::trf("Couldn't save that setting: {e}", &[("e", &e)]), true);
@@ -829,7 +829,7 @@ impl RustCord {
         egui::Area::new(egui::Id::new("settings_window")).order(Order::Foreground).fixed_pos(modal.min).show(ctx, |ui| {
             // (Not while a popup is open: egui's colour pickers are layers of
             // their own, and raising the window every frame buried them.
-            // RustCord's dropdowns keep themselves above the window.)
+            // Altair's dropdowns keep themselves above the window.)
             let me = ui.layer_id();
             if !ui.ctx().memory(|m| m.any_popup_open()) {
                 ui.ctx().move_to_top(me);
@@ -985,7 +985,7 @@ impl RustCord {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    ui.label(RichText::new(concat!("RustCord ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
+                    ui.label(RichText::new(concat!("Altair ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
                 });
                 ui.add_space(16.0);
             });
@@ -1232,7 +1232,7 @@ impl RustCord {
                     self.account_editor(ui, t, 4);
                 }
             }
-            note(ui, t, "One of these is this RustCord: logging it out signs you out here.");
+            note(ui, t, "One of these is this Altair: logging it out signs you out here.");
         }
 
         section(ui, t, 2, "Account Status");
@@ -1427,10 +1427,10 @@ impl RustCord {
             Ok(v) => v,
         };
         if let Some(mfa) = v.get("__mfa") {
-            // The ways RustCord can answer (a security key or a texted code needs discord.com).
+            // The ways Altair can answer (a security key or a texted code needs discord.com).
             let methods: Vec<String> = mfa["methods"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str()).filter(|k| matches!(*k, "totp" | "password" | "backup")).map(String::from).collect();
             if methods.is_empty() {
-                self.account_edit.error = Some(crate::i18n::tr("Discord wants a security key or a texted code for this, which RustCord can't do: make this change on discord.com.").into());
+                self.account_edit.error = Some(crate::i18n::tr("Discord wants a security key or a texted code for this, which Altair can't do: make this change on discord.com.").into());
                 return;
             }
             self.account_edit.mfa_kind = methods[0].clone();
@@ -1597,7 +1597,7 @@ impl RustCord {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(crate::i18n::tr("Changing your password logs your other devices out. RustCord stays signed in.")).size(13.0).color(t.text_muted));
+                        ui.label(RichText::new(crate::i18n::tr("Changing your password logs your other devices out. Altair stays signed in.")).size(13.0).color(t.text_muted));
                     }
                     _ => {
                         ui.add(egui::Label::new(RichText::new(crate::i18n::trf("Log out {name}? Discord will ask you to verify it's you.", &[("name", &e.device_name)])).size(14.0).color(t.text_normal)).wrap());
@@ -1703,14 +1703,14 @@ impl RustCord {
         self.proto_toggle(ui, t, &[8, 35], "Show my message content from Discoverable channels on web pages", "Allow message content that you send in Discoverable channels to appear on web pages. Admins of Discoverable servers control which channels are Discoverable. These messages will appear as you wrote them, but won't show your username.", true, true, true);
         self.proto_toggle(ui, t, &[19, 1], "Allow my voice to be recorded in Clips", "Allows your voice to be included when someone in the same voice channel uses Clips.", false, true, true);
         self.data_request(ui, t);
-        // RustCord's own: the registry behind the RustCord badge.
-        subheading(ui, t, "RustCord");
+        // Altair's own: the registry behind the Altair badge.
+        subheading(ui, t, "Altair");
         let desc = if crate::registry::url().is_some() {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now (not while you're Invisible), and shows you theirs. While on, RustCord tells RustCord's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, RustCord doesn't contact it at all."
+            "Shows other Altair users a Altair badge on your profile, with how long you've used Altair and whether you're on it now (not while you're Invisible), and shows you theirs. While on, Altair tells Altair's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, Altair doesn't contact it at all."
         } else {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now. Badges are off in this build."
+            "Shows other Altair users a Altair badge on your profile, with how long you've used Altair and whether you're on it now. Badges are off in this build."
         };
-        if let Some(v) = toggle_row(ui, t, "Show that I use RustCord", desc, self.prefs.share_rustcord) {
+        if let Some(v) = toggle_row(ui, t, "Show that I use Altair", desc, self.prefs.share_rustcord) {
             self.prefs.share_rustcord = v;
             self.save_prefs();
             self.start_registry(true);
@@ -1890,7 +1890,7 @@ impl RustCord {
             self.prefs.desktop_notifications = v;
             self.save_prefs();
             if v {
-                crate::tray::notify("RustCord", crate::i18n::tr("Notifications are on."));
+                crate::tray::notify("Altair", crate::i18n::tr("Notifications are on."));
             }
         }
         subheading(ui, t, "Notify me when...");
@@ -2438,7 +2438,7 @@ impl RustCord {
         }
         // Discord's Nitro colour themes.
         subheading(ui, t, "Colour Themes");
-        note(ui, t, "Tints all of RustCord with one of Discord's gradients. The first one follows the theme you picked in Discord.");
+        note(ui, t, "Tints all of Altair with one of Discord's gradients. The first one follows the theme you picked in Discord.");
         let choice = self.prefs.theme_color.clone();
         let account: Option<crate::style::Gradient> = match self.client_theme.preset.and_then(crate::style::gradient_preset) {
             Some(p) => Some(p.gradient()),
@@ -2479,7 +2479,7 @@ impl RustCord {
             self.save_prefs();
         }
         subheading(ui, t, "Zoom Level");
-        note(ui, t, "Make everything in RustCord bigger or smaller.");
+        note(ui, t, "Make everything in Altair bigger or smaller.");
         let mut zoom = ui.ctx().zoom_factor() * 100.0;
         let r = ui.add(Slider::new(&mut zoom, 50.0..=200.0).clamping(egui::SliderClamping::Edits).step_by(10.0).suffix("%"));
         if r.drag_stopped() || (r.changed() && !r.dragged()) {
@@ -2488,13 +2488,13 @@ impl RustCord {
             self.save_prefs();
         }
         ui.add_space(12.0);
-        note(ui, t, "Custom themes and QuickCSS are under RustCord → Themes.");
+        note(ui, t, "Custom themes and QuickCSS are under Altair → Themes.");
         if related(ui, t, "accessibility", "Accessibility", "Change saturation of colours, enable high-contrast mode and more") {
             self.go_settings(SettingsTab::Accessibility);
         }
 
         section(ui, t, 1, "App Icon");
-        note(ui, t, "RustCord has one app icon.");
+        note(ui, t, "Altair has one app icon.");
 
         section(ui, t, 2, "Messages");
         subheading(ui, t, "Show images, videos and lolcats...");
@@ -2598,7 +2598,7 @@ impl RustCord {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
         ui.painter().rect(rect, 8.0, t.input_bg, Stroke::new(1.0_f32, t.border_subtle));
         if ui.is_rect_visible(rect) {
-            const SAMPLE: &str = "Typing in RustCord can look like this!";
+            const SAMPLE: &str = "Typing in Altair can look like this!";
             let sample = crate::i18n::tr(SAMPLE);
             let now = ui.input(|i| i.time);
             let motion = super::animating();
@@ -2766,7 +2766,7 @@ impl RustCord {
             self.prefs.reduced_motion_sync = v;
             self.save_prefs();
         }
-        // RustCord's own: how popouts, menus and dialogs arrive and leave.
+        // Altair's own: how popouts, menus and dialogs arrive and leave.
         let reduced = crate::ui::REDUCED_MOTION.load(std::sync::atomic::Ordering::Relaxed);
         let about = if reduced {
             "Popouts, menus and dialogs slide and fade as they open and close. Off while Reduced Motion is on."
@@ -2779,12 +2779,12 @@ impl RustCord {
         }
         let stays = [5u32, 10, 15, 30, 60];
         let at = stays.iter().position(|s| *s == self.prefs.toast_seconds).unwrap_or(0);
-        if let Some(i) = marks_slider(ui, t, "Minimum notification duration", "Keep RustCord's pop-up messages (like \"Link copied.\") on screen for at least this long.", &["5s", "10s", "15s", "30s", "60s"], at) {
+        if let Some(i) = marks_slider(ui, t, "Minimum notification duration", "Keep Altair's pop-up messages (like \"Link copied.\") on screen for at least this long.", &["5s", "10s", "15s", "30s", "60s"], at) {
             self.prefs.toast_seconds = stays[i];
             self.save_prefs();
         }
         if ready {
-            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when RustCord is focused", "", false, true);
+            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when Altair is focused", "", false, true);
             self.discord_toggle(ui, t, "animate_emoji", "Play animated emojis", "", false, true);
             subheading(ui, t, "Play sticker animations");
             let st = self.sticker_animation().unwrap_or(0);
@@ -2829,15 +2829,15 @@ impl RustCord {
         if general == 1 {
             section(ui, t, 0, "General");
             if self.tray_available() {
-                if let Some(v) = toggle_row(ui, t, "Minimize RustCord to System Tray", "Clicking X minimizes RustCord instead of closing it completely.", self.prefs.minimize_to_tray) {
+                if let Some(v) = toggle_row(ui, t, "Minimize Altair to System Tray", "Clicking X minimizes Altair instead of closing it completely.", self.prefs.minimize_to_tray) {
                     self.prefs.minimize_to_tray = v;
                     self.save_prefs();
                 }
             } else {
-                note(ui, t, "Clicking X closes RustCord: this desktop doesn't show notification-area icons.");
+                note(ui, t, "Clicking X closes Altair: this desktop doesn't show notification-area icons.");
             }
             if cfg!(windows) {
-                if let Some(v) = toggle_row(ui, t, "Use Windows' Title Bar", "Show Windows' own title bar and window frame instead of RustCord's. Some older graphics drivers draw RustCord's out of place (a black bar at the top, clicks landing below the pointer); RustCord switches by itself when it sees that.", self.native_frame) {
+                if let Some(v) = toggle_row(ui, t, "Use Windows' Title Bar", "Show Windows' own title bar and window frame instead of Altair's. Some older graphics drivers draw Altair's out of place (a black bar at the top, clicks landing below the pointer); Altair switches by itself when it sees that.", self.native_frame) {
                     self.set_windows_title_bar(ui.ctx(), v);
                 }
             }
@@ -2852,7 +2852,7 @@ impl RustCord {
 
         section(ui, t, general + 1, "Default Keybinds");
         use super::shortcuts::{groups, hint, key_text, COMBOS_TOGGLE, MAC};
-        note(ui, t, &crate::i18n::trf("RustCord's built-in keyboard shortcuts. {keys} shows them anywhere.", &[("keys", &hint(COMBOS_TOGGLE, MAC))]));
+        note(ui, t, &crate::i18n::trf("Altair's built-in keyboard shortcuts. {keys} shows them anywhere.", &[("keys", &hint(COMBOS_TOGGLE, MAC))]));
         for (name, list) in groups(MAC) {
             subheading(ui, t, name);
             for s in list {
@@ -2877,7 +2877,7 @@ impl RustCord {
 
     fn language_tab(&mut self, ui: &mut Ui, t: &Theme) {
         section(ui, t, 0, "Select a Language");
-        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. RustCord's own menus and settings follow it too.");
+        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. Altair's own menus and settings follow it too.");
         if self.settings_ready(ui, t) {
             let current = self.setting_value("locale").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "en-US".into());
             let label = LOCALES.iter().find(|(k, _)| *k == current).map(|(_, l)| *l).unwrap_or(current.as_str()).to_string();
@@ -3038,12 +3038,12 @@ impl RustCord {
         soon(ui, t, "Application Test Mode", "Enter your Discord application ID to enable test mode for that application.");
     }
 
-    // ---- RustCord ---------------------------------------------------------------
+    // ---- Altair ---------------------------------------------------------------
 
     fn plugins_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        heading(ui, t, "Rencord Plugins");
+        heading(ui, t, "Altair Plugins");
         ui.label(
-            RichText::new(crate::i18n::tr("RustCord's built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name."))
+            RichText::new(crate::i18n::tr("Altair's built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name."))
                 .color(t.text_muted),
         );
         ui.add_space(12.0);
@@ -3094,7 +3094,7 @@ impl RustCord {
         heading(ui, t, "Themes");
         ui.label(
             RichText::new(crate::i18n::tr(
-                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. RustCord applies the theme's \
+                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. Altair applies the theme's \
                  colour variables (--background-primary, --text-normal, --brand-experiment, …) and the font it names, if it's installed on this PC.",
             ))
             .color(t.text_muted),
@@ -3160,7 +3160,7 @@ impl RustCord {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Voice & Video → Camera: which camera, a test picture, and whether to
     /// preview before turning it on.
     fn camera_settings(&mut self, ui: &mut Ui, t: &Theme) {
@@ -3177,7 +3177,7 @@ impl RustCord {
             note(ui, t, "Cameras on macOS are experimental. Turn them on in Settings → Experimental → Cameras on macOS.");
         }
         let options: Vec<&str> = names.iter().map(String::as_str).collect();
-        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera RustCord turns on in a call (the camera button in the call's controls).", &options, current) {
+        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera Altair turns on in a call (the camera button in the call's controls).", &options, current) {
             if let Some(d) = devices.get(i) {
                 self.voice_ui.prefs.camera_device = Some(d.id.clone());
                 self.voice_ui.prefs.camera_device_name = Some(d.name.clone());
@@ -3271,7 +3271,7 @@ impl RustCord {
             }
         }
         if self.voice_ui.prefs.push_to_talk && self.voice_ui.prefs.ptt_key == 0 {
-            note(ui, t, "Until a shortcut is set, RustCord keeps sending while you speak.");
+            note(ui, t, "Until a shortcut is set, Altair keeps sending while you speak.");
         }
         ui.add_space(8.0);
     }
@@ -3354,7 +3354,7 @@ impl RustCord {
         ui.add_space(6.0);
         match self.voice_ui.mic_test.as_ref().and_then(|m| m.error()) {
             Some(e) => ui.label(RichText::new(e).size(13.0).color(t.danger)),
-            None => ui.label(RichText::new(crate::i18n::tr("Say something: RustCord plays your voice back the way others hear it. The bright part of the meter is what gets sent.")).size(13.0).color(t.text_muted)),
+            None => ui.label(RichText::new(crate::i18n::tr("Say something: Altair plays your voice back the way others hear it. The bright part of the meter is what gets sent.")).size(13.0).color(t.text_muted)),
         };
 
         ui.add_space(18.0);
@@ -3415,7 +3415,7 @@ impl RustCord {
         subheading(ui, t, "Input Mode");
         let ptt = self.voice_ui.prefs.push_to_talk;
         for (on, title, desc) in [
-            (false, "Voice Activity", "RustCord sends while you speak, above the Input Sensitivity level."),
+            (false, "Voice Activity", "Altair sends while you speak, above the Input Sensitivity level."),
             (true, "Push to Talk", "Your microphone is sent only while you hold the shortcut, in any app."),
         ] {
             if radio_row(ui, t, title, desc, ptt == on) && ptt != on {
@@ -3543,7 +3543,7 @@ impl RustCord {
             self.voice_ui.prefs.video_hardware_acceleration = v;
             self.voice_ui.changed();
         }
-        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to RustCord's log file, for tracking down a problem.", self.prefs.debug_logging) {
+        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to Altair's log file, for tracking down a problem.", self.prefs.debug_logging) {
             self.prefs.debug_logging = v;
             self.save_prefs();
         }
@@ -3627,7 +3627,7 @@ fn volume_slider(ui: &mut Ui, value: &mut f32, max: f32, width: f32) -> egui::Re
 }
 
 /// The mic test meter: thin ticks lit up to the level, dim below the level
-/// at which RustCord starts sending, bright above it.
+/// at which Altair starts sending, bright above it.
 fn mic_meter(ui: &mut Ui, level_db: f32, threshold_db: f32, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width.max(60.0), 32.0), Sense::hover());
     let norm = |db: f32| ((db + 70.0) / 60.0).clamp(0.0, 1.0);
@@ -3648,21 +3648,57 @@ fn mic_meter(ui: &mut Ui, level_db: f32, threshold_db: f32, width: f32) {
     }
 }
 
-impl RustCord {
+impl Altair {
     fn about_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        ui.horizontal(|ui| {
-            ui.add(egui::Image::new(super::badges::rustcord_icon()).fit_to_exact_size(vec2(64.0, 64.0)));
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.add_space(10.0);
-                ui.label(RichText::new("RustCord").font(strong(24.0)).color(t.header_primary));
-                ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(14.0).color(t.text_muted));
+        // Pink banner with the icon and name over it.
+        let (banner, _) = ui.allocate_exact_size(vec2(ui.available_width(), 118.0), Sense::hover());
+        {
+            let p = ui.painter();
+            let top = egui::Color32::from_rgb(255, 110, 165);
+            let bottom = egui::Color32::from_rgb(199, 21, 133);
+            let mix = |from: u8, to: u8, f: f32| (from as f32 + (to as f32 - from as f32) * f).round() as u8;
+            let strips = 24;
+            for i in 0..strips {
+                let f0 = i as f32 / strips as f32;
+                let f1 = (i + 1) as f32 / strips as f32;
+                let y0 = banner.top() + banner.height() * f0;
+                let y1 = banner.top() + banner.height() * f1;
+                let c = egui::Color32::from_rgb(mix(top.r(), bottom.r(), f0), mix(top.g(), bottom.g(), f0), mix(top.b(), bottom.b(), f0));
+                p.rect_filled(egui::Rect::from_min_max(pos2(banner.left(), y0), pos2(banner.right(), y1 + 1.0)), 0.0, c);
+            }
+        }
+        egui::Image::new(super::badges::rustcord_icon())
+            .fit_to_exact_size(vec2(64.0, 64.0))
+            .paint_at(ui, egui::Rect::from_min_size(pos2(banner.left() + 18.0, banner.center().y - 32.0), vec2(64.0, 64.0)));
+        ui.painter().text(pos2(banner.left() + 98.0, banner.center().y - 16.0), Align2::LEFT_CENTER, "Altair", egui::FontId::proportional(28.0), egui::Color32::WHITE);
+        ui.painter().text(
+            pos2(banner.left() + 98.0, banner.center().y + 16.0),
+            Align2::LEFT_CENTER,
+            crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))]),
+            egui::FontId::proportional(14.0),
+            egui::Color32::WHITE.gamma_multiply(0.85),
+        );
+        ui.add_space(14.0);
+        for (label, value, url) in [
+            ("GitHub", "Zaineedyou", "https://github.com/Zaineedyou"),
+            ("Instagram", "@dear.claudiaaa", "https://instagram.com/dear.claudiaaa"),
+            ("Discord", "@zaineedyou", "https://discord.com/users/1133016364857180301"),
+        ] {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(label).size(14.0).color(t.text_muted));
+                let resp = ui
+                    .add(egui::Label::new(RichText::new(value).size(14.0).color(t.text_link)).sense(Sense::click()))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if resp.clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
             });
-        });
+            ui.add_space(2.0);
+        }
         ui.add_space(16.0);
         ui.label(crate::i18n::tr("A native Discord client written in Rust with egui. No Electron, no web runtime."));
         ui.add_space(8.0);
-        ui.label(crate::i18n::tr("Rencord is RustCord's mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins."));
+        ui.label(crate::i18n::tr("Altair Plugins is the built-in mod system, inspired by Vencord. Turn its plugins on and off under Altair Plugins."));
         ui.add_space(12.0);
         ui.label(
             RichText::new(crate::i18n::tr("Unofficial and not endorsed by Discord. Third-party clients are against Discord's Terms of Service; use at your own risk.")).color(t.text_muted),
@@ -3670,13 +3706,13 @@ impl RustCord {
         divider(ui, t);
         subheading(ui, t, "Updates");
         let Some(updater) = &mut self.updater else {
-            note(ui, t, "This copy of RustCord wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub.");
+            note(ui, t, "This copy of Altair wasn't installed with AltairSetup, so it doesn't update itself. New versions are on GitHub.");
             if secondary_button(ui, t, "Open Releases").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::RELEASES_PAGE));
             }
             return;
         };
-        let desc = "New versions are downloaded in the background and installed for the next time RustCord starts. RustCord looks for them on GitHub a minute after it starts and every 6 hours.";
+        let desc = "New versions are downloaded in the background and installed for the next time Altair starts. Altair looks for them on GitHub a minute after it starts and every 6 hours.";
         if let Some(on) = toggle_row(ui, t, "Update automatically", desc, updater.enabled()) {
             updater.set_enabled(on);
         }
@@ -3698,16 +3734,16 @@ fn update_status(status: &crate::updater::Status, automatic: bool) -> (String, S
     use crate::updater::Status;
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     match status {
-        Status::Idle if automatic => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
-        Status::Idle => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
+        Status::Idle if automatic => (concat!("Altair ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
+        Status::Idle => (concat!("Altair ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
         Status::Checking => ("Checking for updates\u{2026}".into(), String::new()),
         Status::UpToDate(at) => {
             let clock = if super::hour24() { at.format("%H:%M") } else { at.format("%-I:%M %p") };
-            ("RustCord is up to date".into(), crate::i18n::trf("Checked at {clock}.", &[("clock", &clock)]))
+            ("Altair is up to date".into(), crate::i18n::trf("Checked at {clock}.", &[("clock", &clock)]))
         }
-        Status::Downloading { version, done, total } => (crate::i18n::trf("Downloading RustCord {version}\u{2026}", &[("version", version)]), crate::i18n::trf("{done} of {total} MB", &[("done", &format!("{:.1}", mb(*done))), ("total", &format!("{:.1}", mb(*total)))])),
-        Status::Installing(version) => (crate::i18n::trf("Installing RustCord {version}\u{2026}", &[("version", version)]), String::new()),
-        Status::Ready(version) => (crate::i18n::trf("RustCord {version} is ready", &[("version", version)]), "It's installed and starts the next time RustCord does. Restart to use it now.".into()),
+        Status::Downloading { version, done, total } => (crate::i18n::trf("Downloading Altair {version}\u{2026}", &[("version", version)]), crate::i18n::trf("{done} of {total} MB", &[("done", &format!("{:.1}", mb(*done))), ("total", &format!("{:.1}", mb(*total)))])),
+        Status::Installing(version) => (crate::i18n::trf("Installing Altair {version}\u{2026}", &[("version", version)]), String::new()),
+        Status::Ready(version) => (crate::i18n::trf("Altair {version} is ready", &[("version", version)]), "It's installed and starts the next time Altair does. Restart to use it now.".into()),
         Status::Failed(e) => ("Couldn't update".into(), format!("{e}.")),
     }
 }

@@ -1,8 +1,8 @@
-//! Keyboard shortcuts: RustCord's list of them (User Settings → Keybinds and
+//! Keyboard shortcuts: Altair's list of them (User Settings → Keybinds and
 //! Discord's "Keyboard Combos" dialog, Ctrl + / or ⌘ / on macOS) and the
 //! app-wide keys themselves. Ctrl on Windows and Linux is ⌘ on macOS.
 
-use crate::app::{RustCord, Screen};
+use crate::app::{Altair, Screen};
 use crate::style::{overlay, Theme};
 use eframe::egui::{
     self, load::Bytes, pos2, vec2, Align2, Color32, CursorIcon, FontId, ImageSource, Key, Modifiers, Order, Rect, Rounding, Sense, Stroke, Ui,
@@ -55,7 +55,7 @@ const fn not_mac(label: &'static str, combos: &'static [&'static [KeyToken]]) ->
     Shortcut { label, combos, on: Platforms::NotMac }
 }
 
-/// What RustCord answers to, in Discord's groups and, where Discord has the
+/// What Altair answers to, in Discord's groups and, where Discord has the
 /// same shortcut, with its wording.
 const GROUPS: &[(&str, &[Shortcut])] = &[
     (
@@ -97,7 +97,7 @@ const GROUPS: &[(&str, &[Shortcut])] = &[
             all("Open User Settings", &[&[K::Mod, K::Text(",")]]),
             all("Zoom in or out", &[&[K::Mod, K::Text("+")], &[K::Mod, K::Text("-")]]),
             all("Reset zoom", &[&[K::Mod, K::Text("0")]]),
-            all("Reload RustCord", &[&[K::Mod, K::Text("R")]]),
+            all("Reload Altair", &[&[K::Mod, K::Text("R")]]),
             all("Close a window or menu", &[&[K::Esc]]),
             mac("Close the window", &[&[K::Mod, K::Text("W")]]),
         ],
@@ -242,7 +242,7 @@ const ZOOM_SAVE_DELAY: Duration = Duration::from_millis(500);
 
 const COMBOS_DIM: &str = "keyboard_combos_dim";
 
-/// Whether a dialog other than Keyboard Combos is up. Every RustCord dialog
+/// Whether a dialog other than Keyboard Combos is up. Every Altair dialog
 /// dims the whole window with a layer of its own, so its covering layer
 /// (as of the last frame) is enough: no list of dialogs to keep up to date.
 fn other_dialog_up(ctx: &egui::Context) -> bool {
@@ -261,7 +261,7 @@ fn other_dialog_up(ctx: &egui::Context) -> bool {
 /// The dance arrows' keys, left to right.
 const ARROW_KEYS: [Key; 4] = [Key::ArrowLeft, Key::ArrowDown, Key::ArrowUp, Key::ArrowRight];
 
-impl RustCord {
+impl Altair {
     fn focus_search(&self, ctx: &egui::Context) {
         if self.settings_open {
             if !super::connections::dialog_open(ctx) {

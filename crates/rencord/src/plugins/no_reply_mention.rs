@@ -12,7 +12,7 @@ impl Plugin for NoReplyMention {
             id: "NoReplyMention",
             name: "NoReplyMention",
             description: "Replies start with \"@\" off, so they don't ping the author unless you turn it on.",
-            authors: &["RustCord", "DevModee"],
+            authors: &["Altair", "DevModee"],
             vencord_equivalent: Some("NoReplyMention"),
             default_enabled: false,
         }
@@ -37,7 +37,7 @@ impl Plugin for NoReplyMention {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PluginSettings, Rencord, SettingValue};
+    use crate::{PluginSettings, Altair, SettingValue};
 
     fn settings() -> PluginSettings {
         PluginSettings::new(NoReplyMention.settings(), Default::default())
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn only_while_enabled() {
-        let mut r = Rencord::load(None);
+        let mut r = Altair::load(None);
         let idx = r.entries().iter().position(|e| e.meta.id == "NoReplyMention").expect("NoReplyMention registered");
         assert!(!r.entries()[idx].enabled);
         assert!(r.reply_mention(Id(10), Id(1)));

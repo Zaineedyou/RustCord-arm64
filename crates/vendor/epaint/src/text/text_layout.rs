@@ -165,7 +165,7 @@ fn layout_section(
 
     let mut last_glyph_id = None;
 
-    // RustCord: emoji are pictures (see `crate::emoji`). Each sequence gets a
+    // Altair: emoji are pictures (see `crate::emoji`). Each sequence gets a
     // square gap on its first character and nothing for the rest; the
     // tessellator draws the picture into the gap.
     let section_text = &job.text[byte_range.clone()];
@@ -176,7 +176,7 @@ fn layout_section(
     let emoji_chars: Vec<char> = if emoji { section_text.chars().collect() } else { Vec::new() };
     // Characters left of the sequence being skipped.
     let mut emoji_rest = 0usize;
-    // RustCord: where the shaped run being skipped ends.
+    // Altair: where the shaped run being skipped ends.
     let mut shaped_end = 0;
 
     for (chr_index, (byte, chr)) in section_text.char_indices().enumerate() {
@@ -247,7 +247,7 @@ fn layout_section(
                 unsnapped: false,
             });
 
-            // RustCord: the pen keeps its fractional position (each glyph is
+            // Altair: the pen keeps its fractional position (each glyph is
             // drawn at the nearest pixel), so a line is as wide as in a browser
             // instead of every advance being rounded.
             paragraph.cursor_x += glyph_info.advance_width;
@@ -256,7 +256,7 @@ fn layout_section(
     }
 }
 
-/// RustCord: subpixel positioning. A glyph sits on the whole pixel left of
+/// Altair: subpixel positioning. A glyph sits on the whole pixel left of
 /// the pen (`x_pixels`), shifted right by the nearest third of a pixel of the
 /// remainder: glyph images have a texel per LCD subpixel (see
 /// `FontImpl::allocate_glyph`), so that is one or two texels. Returns the
@@ -275,21 +275,21 @@ fn place_on_pixel_grid(x_pixels: f32, uv_rect: &mut UvRect) -> f32 {
     x_whole
 }
 
-/// RustCord: a letter of a script whose letters join (bidi class AL: Arabic,
+/// Altair: a letter of a script whose letters join (bidi class AL: Arabic,
 /// Syriac, Thaana, N'Ko) or of a Brahmic script (see [`is_brahmic`]), which
 /// starts a run laid out by [`layout_shaped_run`].
 fn starts_shaped_run(c: char) -> bool {
     is_brahmic(c) || c >= '\u{600}' && unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::AL
 }
 
-/// RustCord: what a shaped run goes on with: more such letters, the marks on
+/// Altair: what a shaped run goes on with: more such letters, the marks on
 /// them and the joiners between them.
 fn continues_shaped_run(c: char) -> bool {
     use unicode_bidi::BidiClass::{AL, NSM};
     matches!(c, '\u{200C}' | '\u{200D}') || is_brahmic(c) || matches!(unicode_bidi::bidi_class(c), AL | NSM)
 }
 
-/// RustCord: the scripts of South and South-East Asia, written left to right,
+/// Altair: the scripts of South and South-East Asia, written left to right,
 /// whose letters change with their neighbours: consonants join into
 /// conjuncts, and vowel signs go before, above or below the consonant they
 /// follow in the text. Devanagari to Sinhala (Bengali, Tamil, Telugu…), Thai,
@@ -298,7 +298,7 @@ fn is_brahmic(c: char) -> bool {
     matches!(c, '\u{900}'..='\u{DFF}' | '\u{E00}'..='\u{FFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}')
 }
 
-/// RustCord: lays out a run of joining letters from `start` as a whole
+/// Altair: lays out a run of joining letters from `start` as a whole
 /// (laid out a character at a time they would all take their standalone
 /// forms): shaped (see `FontImpl::shape_run`), one glyph per character in the
 /// text's order, the first of each cluster carrying its picture and width and
@@ -358,7 +358,7 @@ fn layout_shaped_run(
     Some(end)
 }
 
-/// RustCord: the Unicode bidirectional algorithm over a paragraph that has
+/// Altair: the Unicode bidirectional algorithm over a paragraph that has
 /// right-to-left text, with a left-to-right base direction as Discord's
 /// messages have (no `dir`): each glyph gets its level, for
 /// [`reorder_bidi_row`]. Other paragraphs keep level 0 and cost one compare
@@ -376,7 +376,7 @@ fn resolve_bidi_levels(paragraph: &mut Paragraph) {
     }
 }
 
-/// RustCord: puts a row with right-to-left text in visual order (rules L1
+/// Altair: puts a row with right-to-left text in visual order (rules L1
 /// and L2 of the bidirectional algorithm). Only positions change: the glyphs
 /// stay in the text's order, for the cursor and selection. A left-to-right
 /// stretch keeps its spacing (kerning) and moves by whole pixels; other
@@ -767,7 +767,7 @@ fn halign_and_justify_row(
     let num_glyphs_in_range = glyph_range.1 - glyph_range.0;
     assert!(num_glyphs_in_range > 0);
 
-    // RustCord: with right-to-left text the row's first and last characters
+    // Altair: with right-to-left text the row's first and last characters
     // needn't be at its ends (and it isn't justified).
     let bidi = row.glyphs.iter().any(Glyph::is_rtl);
     let justify = justify && !bidi;
@@ -958,7 +958,7 @@ fn tessellate_row(
     mesh.reserve_triangles(row.glyphs.len() * 2);
     mesh.reserve_vertices(row.glyphs.len() * 4);
 
-    // RustCord: backgrounds and lines go across the row in visual order.
+    // Altair: backgrounds and lines go across the row in visual order.
     let visual;
     let glyphs = if (format_summary.any_background || format_summary.any_underline || format_summary.any_strikethrough)
         && row.glyphs.iter().any(Glyph::is_rtl)
@@ -986,7 +986,7 @@ fn tessellate_row(
         add_row_hline(point_scale, glyphs, &mut mesh, |glyph| {
             let format = &job.sections[glyph.section_index as usize].format;
             let stroke = format.underline;
-            // RustCord: just under the baseline, on whole pixels, where a
+            // Altair: just under the baseline, on whole pixels, where a
             // browser draws it (egui put it at the bottom of the line box).
             let half_pixel = 0.5 / point_scale.pixels_per_point();
             let y = glyph.logical_rect().top() + glyph.font_ascent + (glyph.font_height * 0.07).max(1.0);
@@ -1068,7 +1068,7 @@ fn tessellate_glyphs(point_scale: PointScale, job: &LayoutJob, row: &Row, mesh: 
             left_top.y = point_scale.round_to_pixel(left_top.y);
 
             let rect = Rect::from_min_max(left_top, left_top + uv_rect.size);
-            // RustCord: a negative v marks a glyph the shader draws without
+            // Altair: a negative v marks a glyph the shader draws without
             // LCD antialiasing (it takes the absolute value). Only the glow
             // shader reads it; wgpu samples the texture as it is, so there the
             // v stays positive (see `set_gray_v_sign`).

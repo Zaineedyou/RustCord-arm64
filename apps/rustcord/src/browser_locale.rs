@@ -1,4 +1,4 @@
-//! The language and time zone in RustCord's client identity: the PC's, the
+//! The language and time zone in Altair's client identity: the PC's, the
 //! way a browser on it reports them, because that is what Discord's own
 //! login page sends at sign-in (see `discord::fingerprint`, #153).
 //!

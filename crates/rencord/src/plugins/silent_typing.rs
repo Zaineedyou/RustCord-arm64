@@ -12,7 +12,7 @@ impl Plugin for SilentTyping {
             id: "SilentTyping",
             name: "SilentTyping",
             description: "Prevents sending typing indicators so others don't see when you're typing.",
-            authors: &["RustCord", "DevModee"],
+            authors: &["Altair", "DevModee"],
             vencord_equivalent: Some("SilentTyping"),
             default_enabled: false,
         }
@@ -37,7 +37,7 @@ impl Plugin for SilentTyping {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PluginSettings, Rencord, SettingValue};
+    use crate::{PluginSettings, Altair, SettingValue};
 
     fn settings() -> PluginSettings {
         PluginSettings::new(SilentTyping.settings(), Default::default())
@@ -72,7 +72,7 @@ mod tests {
 
     #[test]
     fn works_through_rencord_manager() {
-        let mut r = Rencord::load(None);
+        let mut r = Altair::load(None);
         let idx = r
             .entries()
             .iter()

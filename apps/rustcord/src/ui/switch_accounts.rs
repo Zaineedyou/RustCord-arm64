@@ -5,7 +5,7 @@
 use super::guild_pages::{close_button, modal_frame};
 use super::paint_avatar;
 use crate::accounts::Account;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, overlay, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Frame, Margin, Order, Pos2, Rect, Sense, Stroke, Ui};
@@ -45,7 +45,7 @@ fn paint_active_check(painter: &egui::Painter, center: Pos2) {
 
 /// The accounts to list: the saved ones, or (the demo, which saves none) the
 /// running one alone.
-pub fn listed_accounts(app: &RustCord) -> Vec<Account> {
+pub fn listed_accounts(app: &Altair) -> Vec<Account> {
     if !app.accounts.list.is_empty() {
         return app.accounts.list.clone();
     }
@@ -95,7 +95,7 @@ enum Action {
     Close,
 }
 
-impl RustCord {
+impl Altair {
     pub fn open_manage_accounts(&mut self) {
         self.account_menu = None;
         self.manage_accounts = Some(ManageAccounts::default());

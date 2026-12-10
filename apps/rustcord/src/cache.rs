@@ -30,7 +30,7 @@ const MESSAGES_DIR: &str = "msgs-v2";
 /// What earlier versions left at the top of the cache folder, removed at
 /// start: files written unsealed, and the single account's snapshot and
 /// messages from before accounts had folders of their own (taken over at
-/// the first start, see `accounts::Saved::load`; an older RustCord run since
+/// the first start, see `accounts::Saved::load`; an older Altair run since
 /// may have written them again).
 const STALE: [&str; 4] = ["msgs-v1", "ready-v1.json.z", READY_FILE, MESSAGES_DIR];
 
@@ -86,9 +86,9 @@ mod seal {
     }
 }
 
-/// Create RustCord's two folders, this cache folder and the config folder
+/// Create Altair's two folders, this cache folder and the config folder
 /// (saved accounts, settings, the log), and let only this user open them,
-/// before anything is written there. Everything RustCord keeps is below them,
+/// before anything is written there. Everything Altair keeps is below them,
 /// so nothing inside needs its own mode, and folders made by an earlier
 /// version are tightened at the next start. Without this they get whatever
 /// the umask gives, usually readable by every account on the machine. (On
@@ -103,7 +103,7 @@ pub fn make_folders_private() {
     }
 }
 
-/// Create `dir` if needed and set it to 0700 (best effort: RustCord still
+/// Create `dir` if needed and set it to 0700 (best effort: Altair still
 /// starts if it can't).
 #[cfg(unix)]
 fn make_private(dir: &std::path::Path) {
@@ -115,9 +115,9 @@ fn make_private(dir: &std::path::Path) {
 /// Remove what earlier versions left behind (at start-up, after the saved
 /// accounts were read).
 pub fn remove_stale() {
-    // API responses saved by the RUSTCORD_DUMP_API developer hook (account
+    // API responses saved by the ALTAIR_DUMP_API developer hook (account
     // data, in plain JSON): gone unless that hook is in use right now.
-    if crate::diagnostics::dev_var_os("RUSTCORD_DUMP_API").is_none() {
+    if crate::diagnostics::dev_var_os("ALTAIR_DUMP_API").is_none() {
         if let Some(d) = crate::paths::config_dir() {
             remove_tree(&d.join("api-dump"));
         }
@@ -202,7 +202,7 @@ pub fn save_messages(account: Id, channel: Id, list: &[Message]) {
     if keep.is_empty() {
         return;
     }
-    let _ = std::thread::Builder::new().name("rustcord-cache".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("altair-cache".into()).spawn(move || {
         let Some(d) = dir(account) else { return };
         let Some(sealed) = serde_json::to_vec(&keep).ok().and_then(|json| seal::seal(&json)) else { return };
         write_atomically(&d.join(format!("{channel}.bin")), &sealed);
@@ -255,7 +255,7 @@ pub fn save_ready(account: Id, mut d: Value) {
             }
         }
     }
-    let _ = std::thread::Builder::new().name("rustcord-cache".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("altair-cache".into()).spawn(move || {
         let Some(path) = ready_path(account) else { return };
         // Written straight into the compressor: the account as JSON text
         // (~8 MB on a big account) is never held in memory whole.
@@ -303,7 +303,7 @@ impl Drop for Snapshot {
 /// again (for a pool thread, maybe not for a long while), keeping start-up's
 /// one-off ~25 MB of account JSON in RAM.
 pub fn show_ready(account: Id, show: impl FnOnce(Snapshot) + Send + 'static) {
-    let _ = std::thread::Builder::new().name("rustcord-snapshot".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("altair-snapshot".into()).spawn(move || {
         let start = std::time::Instant::now();
         let Some(value) = load_ready(account) else { return };
         log::info!("cache: account snapshot read in {} ms", start.elapsed().as_millis());
@@ -338,7 +338,7 @@ pub fn forget_account(account: Id) {
 /// players' sign-ins.
 pub fn clear_shared() {
     // (Thousands of small files: off the UI thread.)
-    let _ = std::thread::Builder::new().name("rustcord-cache".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("altair-cache".into()).spawn(|| {
         crate::net_images::clear_disk();
         crate::video_player::clear_temp();
         // The provider players' profile: their cookies, so a Spotify or YouTube
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn folders_are_removed_whole() {
-        let root = std::env::temp_dir().join(format!("rustcord-cache-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("altair-cache-test-{}", std::process::id()));
         std::fs::create_dir_all(root.join("a").join("b")).unwrap();
         std::fs::write(root.join("a").join("b").join("1.bin"), b"x").unwrap();
         std::fs::write(root.join("2.bin"), b"x").unwrap();
@@ -377,7 +377,7 @@ mod tests {
         fn mode(p: &std::path::Path) -> u32 {
             std::fs::metadata(p).unwrap().permissions().mode() & 0o777
         }
-        let root = std::env::temp_dir().join(format!("rustcord-private-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("altair-private-test-{}", std::process::id()));
         let dir = root.join("rustcord");
         super::make_private(&dir);
         assert_eq!(mode(&dir), 0o700);

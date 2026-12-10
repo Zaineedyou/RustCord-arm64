@@ -1,13 +1,13 @@
 //! Login screen: Discord's own login page (`login_view`) fills the window
 //! under the title bar, with a notice bar above it when there is something to say.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use eframe::egui::{self, vec2, Align2, Button, CentralPanel, Color32, Frame, Rect, RichText, Sense, Stroke, UiBuilder};
 
 /// Discord's notice bar: 36 px, 14 px medium text, centred.
 const NOTICE: f32 = 36.0;
 
-impl RustCord {
+impl Altair {
     pub fn login_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         CentralPanel::default().frame(Frame::none().fill(t.bg_tertiary)).show(ctx, |ui| {

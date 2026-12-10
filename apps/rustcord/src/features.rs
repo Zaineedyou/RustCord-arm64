@@ -1,7 +1,7 @@
 //! Message actions and popups state: emoji picker, forwarding, uploads,
 //! pins, Mark Unread, Copy Link, Speak, and user profiles.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use discord::model::{Id, MessageReference, OutgoingMessage, ReactionEmoji, User};
 use eframe::egui::{self, Pos2};
@@ -159,7 +159,7 @@ pub struct ComposeTools {
     pub emoji_pending: Vec<crate::ui::emoji_frecency::PendingUse>,
     pub emoji_sync_at: Option<std::time::Instant>,
     pub emoji_sent: usize,
-    /// Stickers sent from RustCord, newest first (None until read from disk).
+    /// Stickers sent from Altair, newest first (None until read from disk).
     pub recent_stickers: Option<Vec<Id>>,
 }
 
@@ -392,7 +392,7 @@ pub struct AccountEdit {
     pub pending: Option<(reqwest::Method, String, Option<serde_json::Value>)>,
 }
 
-/// RustCord-only preferences (Discord keeps these per device too).
+/// Altair-only preferences (Discord keeps these per device too).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct LocalPrefs {
@@ -407,7 +407,7 @@ pub struct LocalPrefs {
     /// 1 on hover, 2 never), used from launch until your settings arrive:
     /// before, stickers played for the first seconds and then stopped.
     pub animate_stickers: u8,
-    /// The Nitro colour theme RustCord shows: None = your account's (as set in
+    /// The Nitro colour theme Altair shows: None = your account's (as set in
     /// Discord), "none" = Discord's plain colours, "preset:<id>" = one of
     /// Discord's gradient presets.
     pub theme_color: Option<String>,
@@ -416,18 +416,18 @@ pub struct LocalPrefs {
     /// Self mute / deafen, kept across restarts like Discord's client.
     pub self_mute: bool,
     pub self_deaf: bool,
-    /// Tell the RustCord registry you use RustCord (the RustCord badge on
-    /// your profile, as other RustCord users see it).
+    /// Tell the Altair registry you use Altair (the Altair badge on
+    /// your profile, as other Altair users see it).
     pub share_rustcord: bool,
     /// The emoji picker's skin tone: 0 none, 1 light … 5 dark.
     pub skin_tone: u8,
-    /// Closing the window keeps RustCord running in the notification area:
+    /// Closing the window keeps Altair running in the notification area:
     /// Discord's "Minimize to Tray", on out of the box as in Discord. (0.4.40
     /// had it off as `close_to_tray`; a new name, so the default reaches
     /// everyone that file already says "off" for.)
     pub minimize_to_tray: bool,
-    /// Windows' own title bar and frame instead of RustCord's (Windows).
-    /// None until chosen: RustCord's, unless the start-up check found the
+    /// Windows' own title bar and frame instead of Altair's (Windows).
+    /// None until chosen: Altair's, unless the start-up check found the
     /// graphics driver drawing the frameless window out of place (see
     /// window_frame.rs), which makes it Some(true).
     pub windows_title_bar: Option<bool>,
@@ -479,7 +479,7 @@ pub struct LocalPrefs {
     pub name_styles: bool,
     /// Popouts, menus and dialogs ease in and out (see `ui/motion.rs`).
     pub open_animations: bool,
-    // ---- Typing effects (RustCord's own; see ui/typing_fx.rs) ----
+    // ---- Typing effects (Altair's own; see ui/typing_fx.rs) ----
     /// How the message box's letters move as you type: 0 off, 1 bounce, 2 wave,
     /// 3 ripple, 4 shake, 5 pop, 6 drop.
     pub typing_animation: u8,
@@ -510,11 +510,11 @@ pub struct LocalPrefs {
     pub debug_logging: bool,
     /// List rows (channels, DMs, members): 0 compact, 1 default, 2 spacious.
     pub ui_density: u8,
-    /// How long RustCord's pop-up messages stay, in seconds (5 by default).
+    /// How long Altair's pop-up messages stay, in seconds (5 by default).
     pub toast_seconds: u32,
     /// Settings → Experimental.
     pub experiments: Experiments,
-    /// Sites whose links open without "Leaving RustCord" (their subdomains too).
+    /// Sites whose links open without "Leaving Altair" (their subdomains too).
     pub trusted_domains: Vec<String>,
     /// Each forum's Sort & View choices, by channel id.
     pub forum_views: std::collections::HashMap<String, ForumView>,
@@ -531,13 +531,13 @@ pub struct ForumView {
     pub match_all: Option<bool>,
 }
 
-/// Settings → Experimental: RustCord features still being tried out.
+/// Settings → Experimental: Altair features still being tried out.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Experiments {
     /// Warn when what you do looks like spam or a bot to Discord (on by default).
     pub spam_warnings: bool,
-    /// Record every request RustCord sends (the Request Log window).
+    /// Record every request Altair sends (the Request Log window).
     pub request_log: bool,
     /// The Spotify controller above the user panel.
     pub spotify_player: bool,
@@ -572,7 +572,7 @@ impl Default for LocalPrefs {
             spellcheck: true,
             self_mute: false,
             self_deaf: false,
-            // Off until switched on: it contacts RustCord's own server.
+            // Off until switched on: it contacts Altair's own server.
             share_rustcord: false,
             skin_tone: 0,
             minimize_to_tray: true,
@@ -641,7 +641,7 @@ pub struct AccountTheme {
 
 /// The preferences as this process last read or wrote them. A save writes
 /// only what changed since, on top of the file as it is now, so another
-/// RustCord (a second window, an older one still running) can't put back
+/// Altair (a second window, an older one still running) can't put back
 /// settings it loaded before you changed them.
 static PREFS_SEEN: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
 
@@ -703,7 +703,7 @@ fn merge_changed(on_disk: Option<serde_json::Value>, seen: Option<&serde_json::V
 /// Where you were, kept across restarts: the open server and channel, each
 /// server's last channel and how far its channel list was scrolled, and the
 /// categories you folded (`nav.json` beside `prefs.json`). Chat scroll
-/// positions are kept only while RustCord runs.
+/// positions are kept only while Altair runs.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct NavState {
@@ -712,16 +712,16 @@ pub struct NavState {
     pub channel: Option<Id>,
     /// (server or None for Home, its last channel).
     pub last_channel: Vec<(Option<Id>, Id)>,
-    /// Categories folded / unfolded here (see `RustCord::collapsed`).
+    /// Categories folded / unfolded here (see `Altair::collapsed`).
     pub collapsed: Vec<Id>,
     /// (server or None for Home, its channel list's scroll offset in points).
     pub channel_scroll: Vec<(Option<Id>, f32)>,
 }
 
 /// The file an account's place is kept in: `nav.json` in its config folder,
-/// or RUSTCORD_DEV_NAV's file (test windows, so they never touch yours).
+/// or ALTAIR_DEV_NAV's file (test windows, so they never touch yours).
 pub fn nav_file(account: Option<Id>) -> Option<PathBuf> {
-    crate::diagnostics::dev_var_os("RUSTCORD_DEV_NAV").map(PathBuf::from).or_else(|| crate::accounts::config_folder(account?).map(|d| d.join("nav.json")))
+    crate::diagnostics::dev_var_os("ALTAIR_DEV_NAV").map(PathBuf::from).or_else(|| crate::accounts::config_folder(account?).map(|d| d.join("nav.json")))
 }
 
 /// None when there's no saved place yet (first run).
@@ -750,16 +750,16 @@ pub fn write_json<T: serde::Serialize>(file: &Path, value: &T) {
 }
 
 pub fn apply_zoom(ctx: &egui::Context, zoom: f32) {
-    // Dev aid: RUSTCORD_DEV_ZOOM=1 shows this window at that zoom whatever the
+    // Dev aid: ALTAIR_DEV_ZOOM=1 shows this window at that zoom whatever the
     // saved one (pixel comparisons with Discord; nothing is written).
-    let zoom = crate::diagnostics::dev_var("RUSTCORD_DEV_ZOOM").ok().and_then(|z| z.parse().ok()).unwrap_or(zoom);
+    let zoom = crate::diagnostics::dev_var("ALTAIR_DEV_ZOOM").ok().and_then(|z| z.parse().ok()).unwrap_or(zoom);
     if (ctx.zoom_factor() - zoom).abs() > 0.001 {
         ctx.set_zoom_factor(zoom);
     }
 }
 
-/// The zoom keys are RustCord's alone (`ui::shortcuts`), which keeps each
-/// zoom in prefs.json. egui's own keyboard zoom also took the ones RustCord
+/// The zoom keys are Altair's alone (`ui::shortcuts`), which keeps each
+/// zoom in prefs.json. egui's own keyboard zoom also took the ones Altair
 /// leaves alone, with Alt held (AltGr, Ctrl + Alt): that zoom showed, also
 /// in Settings, and was gone at the next start.
 pub fn own_zoom_keys(ctx: &egui::Context) {
@@ -816,7 +816,7 @@ fn is_image_name(name: &str) -> bool {
     [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"].iter().any(|e| n.ends_with(e))
 }
 
-impl RustCord {
+impl Altair {
     fn frame(&self) -> u64 {
         self.ctx.cumulative_pass_nr()
     }
@@ -1105,7 +1105,7 @@ impl RustCord {
     /// File picker (the composer's "+" button).
     pub fn pick_files(&mut self, channel: Id) {
         #[cfg(target_os = "linux")]
-        if std::env::var_os("RUSTCORD_PHONE_MODE").is_some() {
+        if std::env::var_os("ALTAIR_PHONE_MODE").is_some() {
             match Self::bellatrix_pick_files() {
                 Ok(paths) => self.add_upload_paths(channel, paths),
                 Err(error) => self.toast(error, true),
@@ -1215,7 +1215,7 @@ impl RustCord {
 
     /// Whether you may pin and unpin in `channel`: always in DMs and group
     /// DMs; in a server with Manage Messages or Discord's newer Pin Messages
-    /// (the channel's overwrites applied when RustCord knows them).
+    /// (the channel's overwrites applied when Altair knows them).
     pub fn can_pin(&self, channel: Id) -> bool {
         const MANAGE_MESSAGES: u64 = 1 << 13;
         const PIN_MESSAGES: u64 = 1 << 51;
@@ -1451,10 +1451,10 @@ impl RustCord {
                     "-NoProfile",
                     "-NonInteractive",
                     "-Command",
-                    "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = [int]$env:RUSTCORD_TTS_RATE; $s.Speak($env:RUSTCORD_TTS)",
+                    "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = [int]$env:ALTAIR_TTS_RATE; $s.Speak($env:ALTAIR_TTS)",
                 ])
-                .env("RUSTCORD_TTS", text)
-                .env("RUSTCORD_TTS_RATE", self.prefs.tts_rate.clamp(-10, 10).to_string())
+                .env("ALTAIR_TTS", text)
+                .env("ALTAIR_TTS_RATE", self.prefs.tts_rate.clamp(-10, 10).to_string())
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn();
             if let Err(e) = spawned {
@@ -1641,7 +1641,7 @@ pub enum GifPage {
 }
 
 /// Discord's expression picker over the composer: GIFs | Stickers | Emoji
-/// in one popup. (The GIF tab's search lives in `RustCord::gif_picker`.)
+/// in one popup. (The GIF tab's search lives in `Altair::gif_picker`.)
 pub struct ExpressionPicker {
     pub channel: Id,
     pub tab: ExpressionTab,
@@ -1665,7 +1665,7 @@ fn recent_stickers_path(dir: Option<&Path>) -> Option<PathBuf> {
     dir.map(|d| d.join("recent-stickers.json"))
 }
 
-/// Stickers sent from RustCord, newest first.
+/// Stickers sent from Altair, newest first.
 pub fn load_recent_stickers(dir: Option<&Path>) -> Vec<Id> {
     recent_stickers_path(dir)
         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -1700,7 +1700,7 @@ pub struct StickerPopout {
     pub show_more: bool,
 }
 
-impl RustCord {
+impl Altair {
     /// Clicked a sticker: open its popout (again on the same one closes it).
     pub fn open_sticker_popout(&mut self, sticker: discord::model::StickerItem, channel: Id, message: Id, anchor: egui::Rect) {
         if self.sticker_popout.as_ref().is_some_and(|p| p.sticker.id == sticker.id && p.message == message) {
@@ -1755,7 +1755,7 @@ mod tests {
     fn prefs_mute_old_file_defaults_false_and_roundtrips() {
         let old: super::LocalPrefs = serde_json::from_str(r#"{"zoom":1.1}"#).unwrap();
         assert!(!old.self_mute && !old.self_deaf);
-        let dir = std::env::temp_dir().join(format!("rustcord-prefs-mute-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("altair-prefs-mute-{}", std::process::id()));
         let prefs = super::LocalPrefs { self_mute: true, self_deaf: true, ..Default::default() };
         super::save_prefs(Some(&dir), &prefs);
         let back = super::load_prefs(Some(&dir));
@@ -1768,14 +1768,14 @@ mod tests {
         let now = json!({ "zoom": 1.1, "hour24": true });
         assert_eq!(merge_changed(None, Some(&now), &now), now);
         assert_eq!(merge_changed(Some(json!({ "zoom": 1.5 })), None, &now), now);
-        // A field the file doesn't have yet (a newer RustCord's) is added.
+        // A field the file doesn't have yet (a newer Altair's) is added.
         assert_eq!(merge_changed(Some(json!({ "zoom": 1.5 })), Some(&now), &now), json!({ "zoom": 1.5, "hour24": true }));
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn bellatrix_picker_returns_selected_paths() {
-        let paths = super::RustCord::bellatrix_pick_paths(br#"["/root/Downloads/photo.jpg","/root/Downloads/clip.mp4"]"#).unwrap();
+        let paths = super::Altair::bellatrix_pick_paths(br#"["/root/Downloads/photo.jpg","/root/Downloads/clip.mp4"]"#).unwrap();
         assert_eq!(
             paths,
             vec![std::path::PathBuf::from("/root/Downloads/photo.jpg"), std::path::PathBuf::from("/root/Downloads/clip.mp4")]
@@ -1785,6 +1785,6 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn bellatrix_picker_rejects_invalid_output() {
-        assert!(super::RustCord::bellatrix_pick_paths(b"not json").is_err());
+        assert!(super::Altair::bellatrix_pick_paths(b"not json").is_err());
     }
 }

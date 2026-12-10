@@ -1,4 +1,4 @@
-//! Vencord plugins that change what RustCord draws. Like MessageSelect,
+//! Vencord plugins that change what Altair draws. Like MessageSelect,
 //! the client does the work (it looks each up by its `*_ID`); the plugin
 //! carries the switch, the settings and the small rules below.
 
@@ -10,7 +10,7 @@ pub const TYPING_INDICATOR_ID: &str = "TypingIndicator";
 pub const CALL_TIMER_ID: &str = "CallTimer";
 
 fn meta(id: &'static str, description: &'static str) -> PluginMeta {
-    PluginMeta { id, name: id, description, authors: &["RustCord", "MidnightKingg"], vencord_equivalent: Some(id), default_enabled: false }
+    PluginMeta { id, name: id, description, authors: &["Altair", "MidnightKingg"], vencord_equivalent: Some(id), default_enabled: false }
 }
 
 /// Vencord's ReadAllNotificationsButton: "Read All" under Home in the server

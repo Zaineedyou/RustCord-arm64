@@ -2,17 +2,17 @@
 //! new connection" grid (Discord's own platform icons, in its order) and one
 //! card per linked account.
 //!
-//! Linking works the way Discord's desktop app does it: RustCord asks Discord
+//! Linking works the way Discord's desktop app does it: Altair asks Discord
 //! for the platform's sign-in address (`GET /connections/{type}/authorize`)
 //! and opens it in your browser. Once you've signed in there, Discord's page
 //! hands the result back to this session over the gateway
-//! (`USER_CONNECTIONS_CALLBACK`), and RustCord finishes the link with
+//! (`USER_CONNECTIONS_CALLBACK`), and Altair finishes the link with
 //! `POST /connections/{type}/callback` — only for sign-ins it started itself.
 //! Bluesky asks for your handle first; a domain is verified with a DNS record
 //! or a file on the site; Riot Games and Battle.net link from their own sites.
 
 use super::settings::switch;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, overlay, Theme};
 use eframe::egui::{self, load::Bytes, pos2, vec2, Align2, Color32, CursorIcon, FontId, Rect, Sense, Stroke, TextEdit, Ui};
 use reqwest::Method;
@@ -167,7 +167,7 @@ fn query_param(url: &str, key: &str) -> Option<String> {
     url::Url::parse(url).ok()?.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned())
 }
 
-impl RustCord {
+impl Altair {
     /// The Connections section of Settings → Connected Apps.
     pub(super) fn connections_section(&mut self, ui: &mut Ui, t: &Theme) {
         let mut dialogs: Dialogs = ui.data(|d| d.get_temp(dialogs_id())).unwrap_or_default();

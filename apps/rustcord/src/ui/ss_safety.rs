@@ -11,7 +11,7 @@ use super::{
     bold_font, btn, channel_combo, combo, empty_state, help, input, link, radio, section, switch_row, tag_guild, title, vid, vstr,
     vu64, Act, Btn, Theme,
 };
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::style::{bold, icon, icon_font, overlay};
 use discord::model::{channel_kind, Id, User};
@@ -26,8 +26,8 @@ use std::collections::HashSet;
 
 // ---- shared with the Community pages ---------------------------------------------------------
 
-/// An [`Act`] that runs `f` with `&mut RustCord` once the frame is drawn.
-pub(super) fn run(f: impl FnOnce(&mut RustCord) + 'static) -> Act {
+/// An [`Act`] that runs `f` with `&mut Altair` once the frame is drawn.
+pub(super) fn run(f: impl FnOnce(&mut Altair) + 'static) -> Act {
     Act::Run(Box::new(f))
 }
 
@@ -49,7 +49,7 @@ fn tag_guild_patch(g: Id) -> String {
 }
 
 /// PATCH the server with `body`. The answer (the whole server) replaces
-/// the cached GET /guilds/{g}; see [`RustCord::poll_guild_patch`].
+/// the cached GET /guilds/{g}; see [`Altair::poll_guild_patch`].
 pub(super) fn patch_guild(acts: &mut Vec<Act>, g: Id, body: Value) {
     acts.push(run(move |app| app.api(&tag_guild_patch(g), Method::PATCH, format!("/guilds/{g}"), Some(body))));
 }
@@ -173,10 +173,10 @@ pub(super) fn dialog(ui: &Ui, t: &Theme, key: &str, width: f32, body: impl FnOnc
     close
 }
 
-impl RustCord {
+impl Altair {
     /// Hand the answer under `tag`, once it's in, to `done` (after the
-    /// frame, with `&mut RustCord`).
-    pub(super) fn on_answer(&self, acts: &mut Vec<Act>, tag: String, done: impl FnOnce(&mut RustCord, Result<Value, String>) + 'static) {
+    /// frame, with `&mut Altair`).
+    pub(super) fn on_answer(&self, acts: &mut Vec<Act>, tag: String, done: impl FnOnce(&mut Altair, Result<Value, String>) + 'static) {
         if self.api_result(&tag).is_some() {
             acts.push(run(move |app| {
                 if let Some(r) = app.api_take(&tag) {
@@ -302,7 +302,7 @@ fn mfa_error_id(g: Id) -> egui::Id {
     egui::Id::new(("ss_mfa_error", g.0))
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_safety(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         title(ui, t, tr("Safety Setup"));
         self.poll_guild_patch(acts, g);
@@ -369,7 +369,7 @@ impl RustCord {
                 // Discord asks the owner to confirm with their 2FA code (60003),
                 // which only its own client can prompt for.
                 let text = if lower.contains("two factor") || lower.contains("two-factor") || lower.contains("mfa") || e.contains("60003") {
-                    trf("Discord wants your two-factor code to change this, which RustCord can't ask for yet. Change it on discord.com. ({e})", &[("e", &e)])
+                    trf("Discord wants your two-factor code to change this, which Altair can't ask for yet. Change it on discord.com. ({e})", &[("e", &e)])
                 } else {
                     trf("Couldn't change the 2FA requirement: {e}", &[("e", &e)])
                 };
@@ -497,7 +497,7 @@ fn audit_reload(acts: &mut Vec<Act>, g: Id, st: &mut AuditUi) {
     acts.push(run(move |app| app.api(&tag_audit_page(g), Method::GET, path, None)));
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_audit_log(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         title(ui, t, tr("Audit Log"));
         let sid = audit_id(g);
@@ -767,7 +767,7 @@ impl RustCord {
                 s.say(trf(" created a {kind} ", &[("kind", &channel_kind_word(ty))])).name(channel(target))
             }
             11 => s.say(tr(" updated the channel ")).name(channel(target)),
-            // Discord: "removed rustcord-voice-test".
+            // Discord: "removed altair-voice-test".
             12 => s.say(tr(" removed ")).name(channel(target)),
             13..=15 => {
                 let who = match vstr(o, "type") {
@@ -1259,7 +1259,7 @@ fn rule_summary(v: &Value) -> String {
     parts.join(" · ")
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_automod(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         title(ui, t, tr("AutoMod"));
         help(
@@ -1297,7 +1297,7 @@ impl RustCord {
 
     /// Saved or deleted rules: update the list and close the editor.
     fn ss_automod_answers(&self, acts: &mut Vec<Act>, g: Id, st: &AutoUi) {
-        let close = move |app: &mut RustCord| app.ctx.data_mut(|d| d.insert_temp(automod_id(g), AutoUi::default()));
+        let close = move |app: &mut Altair| app.ctx.data_mut(|d| d.insert_temp(automod_id(g), AutoUi::default()));
         self.on_answer(acts, tag_automod_save(g), move |app, r| match r {
             Ok(v) => {
                 app.ss_list_upsert(&tag_automod(g), &v);

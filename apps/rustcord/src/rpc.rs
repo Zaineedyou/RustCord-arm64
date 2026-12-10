@@ -1,7 +1,7 @@
 //! Discord Rich Presence over local IPC: what games use to show "Playing …"
 //! with their art, details and elapsed time.
 //!
-//! RustCord serves Discord's `\\.\pipe\discord-ipc-N` pipe the way the desktop
+//! Altair serves Discord's `\\.\pipe\discord-ipc-N` pipe the way the desktop
 //! app (and Vesktop's arRPC) does. A game connects, says hello with its
 //! application ID, gets READY with your user, and sends SET_ACTIVITY; the
 //! activity goes into your presence next to your status and custom status. The
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// Biggest frame RustCord accepts (activities are a few hundred bytes).
+/// Biggest frame Altair accepts (activities are a few hundred bytes).
 const MAX_FRAME: usize = 64 * 1024;
 
 #[derive(Debug, Clone)]
@@ -223,7 +223,7 @@ fn command(cmd: &str, payload: &Value, nonce: Value, socket: u64, client_id: &st
             json!({ "cmd": "SET_ACTIVITY", "data": data, "evt": Value::Null, "nonce": nonce })
         }
         "SUBSCRIBE" | "UNSUBSCRIBE" => json!({ "cmd": cmd, "data": { "evt": payload["evt"] }, "evt": Value::Null, "nonce": nonce }),
-        _ => json!({ "cmd": cmd, "evt": "ERROR", "data": { "code": 1000, "message": "RustCord only supports Rich Presence" }, "nonce": nonce }),
+        _ => json!({ "cmd": cmd, "evt": "ERROR", "data": { "code": 1000, "message": "Altair only supports Rich Presence" }, "nonce": nonce }),
     }
 }
 

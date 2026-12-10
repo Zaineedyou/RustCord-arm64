@@ -3,7 +3,7 @@
 //! controls off), "This interaction failed", and the forms (modals) an app
 //! opens in answer, which are filled in and sent back.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::style::{icon, icon_font, medium, Theme};
 use discord::model::{Component, Id, SelectOption, Upload, UploadData};
@@ -190,7 +190,7 @@ pub fn loading_dots(ui: &Ui, center: egui::Pos2, color: Color32) {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Is this message waiting for its app? `Some(true)` for the control
     /// that was used, `Some(false)` for the message's other controls.
     pub(super) fn interaction_state(&self, msg: Id, custom_id: Option<&str>) -> Option<bool> {
@@ -240,7 +240,7 @@ impl RustCord {
     }
 
     /// The app answered (`ok`) or failed to. True when `nonce` was one of
-    /// RustCord's (a button, select or form; slash commands report on their own).
+    /// Altair's (a button, select or form; slash commands report on their own).
     pub fn interaction_done(&mut self, nonce: &str, ok: bool) -> bool {
         let mut ours = false;
         if self.interaction.as_ref().is_some_and(|p| p.nonce == nonce) {
