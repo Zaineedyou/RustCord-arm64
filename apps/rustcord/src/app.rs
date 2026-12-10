@@ -1,5 +1,5 @@
 //! Application state and the glue between the network backend, the store,
-//! Rencord plugins and the UI.
+//! Altair plugins and the UI.
 
 use crate::backend::{Backend, Command, Event};
 use crate::store::Store;
@@ -10,7 +10,7 @@ use discord::model::{
 };
 use eframe::egui::{self, Pos2};
 use rencord::theme::Translation;
-use rencord::{DeleteAction, Rencord};
+use rencord::{DeleteAction, Altair};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -139,10 +139,10 @@ pub enum RailDrag {
 }
 
 /// When start-up's one-off memory is to be handed back (ms since start). See
-/// `RustCord::trim_once_settled`.
+/// `Altair::trim_once_settled`.
 static SETTLE_AT_MS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
-pub struct RustCord {
+pub struct Altair {
     pub ctx: egui::Context,
     pub backend: Backend,
     pub demo: bool,
@@ -151,7 +151,7 @@ pub struct RustCord {
     pub login: LoginState,
 
     pub store: Store,
-    pub rencord: Rencord,
+    pub rencord: Altair,
 
     pub theme: Theme,
     pub theme_css: String,
@@ -208,7 +208,7 @@ pub struct RustCord {
     /// origin, so a new press recaptures) and whether the swipe already fired.
     /// A `Cell`, like `hover_toolbar`: message rows are drawn through `&self`.
     pub swipe_reply: std::cell::Cell<Option<(Id, egui::Pos2, bool)>>,
-    /// Rencord's MessageSelect: the channel and its checked-off messages.
+    /// Altair's MessageSelect: the channel and its checked-off messages.
     pub picked_msgs: (Id, std::collections::BTreeSet<Id>),
     /// MessageSelect is on and Ctrl + Shift is held: clicks pick messages.
     pub picking: bool,
@@ -273,7 +273,7 @@ pub struct RustCord {
     /// "Looking for accounts you've blocked or ignored?" still showing.
     pub blocked_notice: bool,
     pub expanded_folders: HashSet<u64>,
-    /// RustCord-only preferences (zoom, reduced motion, clock).
+    /// Altair-only preferences (zoom, reduced motion, clock).
     pub prefs: crate::features::LocalPrefs,
     /// Account menu (click your own avatar in the user panel).
     pub account_menu: Option<crate::features::AccountMenu>,
@@ -297,7 +297,7 @@ pub struct RustCord {
     pub login_view: Option<crate::login_view::LoginView>,
     /// A captcha Discord demanded for a message, waiting for the person to solve it.
     pub captcha: Option<CaptchaPrompt>,
-    /// When the login page opened (dev aid `RUSTCORD_DEV_VIEW=login-done`).
+    /// When the login page opened (dev aid `ALTAIR_DEV_VIEW=login-done`).
     pub login_opened_at: Option<Instant>,
     /// Login page after a successful login: hidden, destroyed a bit later.
     pub retired_login_view: Option<(crate::login_view::LoginView, Instant)>,
@@ -311,7 +311,7 @@ pub struct RustCord {
     pub group_leave: Option<crate::ui::group_dm::LeaveGroup>,
     /// People being added to a group DM, until Discord answers.
     pub group_adds: Vec<Id>,
-    /// How many 100-member windows RustCord has subscribed to, per channel.
+    /// How many 100-member windows Altair has subscribed to, per channel.
     pub member_windows: HashMap<Id, usize>,
     /// Pinned messages popout: (channel, anchor, loaded result).
     pub pins: Option<(Id, Pos2, Option<Result<Vec<Message>, String>>)>,
@@ -327,7 +327,7 @@ pub struct RustCord {
     /// People with a friend-list change queued or on its way (see
     /// `backend::relationship_queue`): their buttons wait.
     pub relationship_busy: std::collections::HashSet<Id>,
-    /// Dev aid (`RUSTCORD_DEV_VIEW=wave-big:<user>` / `wave-pill:<user>`):
+    /// Dev aid (`ALTAIR_DEV_VIEW=wave-big:<user>` / `wave-pill:<user>`):
     /// that DM shows the "Wave to …" prompt in that form, and waving only
     /// shows a toast.
     pub dev_wave: Option<(Id, bool)>,
@@ -344,7 +344,7 @@ pub struct RustCord {
     /// Set when a line of markdown wrapped onto a second row (an embed
     /// whose text wraps is as wide as it can be).
     pub markup_wrapped: std::cell::Cell<bool>,
-    /// The bot button / select / form whose answer RustCord is waiting for.
+    /// The bot button / select / form whose answer Altair is waiting for.
     pub interaction: Option<crate::ui::interactions::PendingInteraction>,
     /// The message under which "This interaction failed" shows.
     pub interaction_failed: Option<Id>,
@@ -429,7 +429,7 @@ pub struct RustCord {
     pub quest_video: Option<crate::quest_video::QuestVideo>,
     /// The voice channel you are in (or joining).
     pub voice: Option<crate::voice_call::VoiceSession>,
-    /// DM / group DM calls Discord told RustCord about (CALL_CREATE / CALL_UPDATE), by channel.
+    /// DM / group DM calls Discord told Altair about (CALL_CREATE / CALL_UPDATE), by channel.
     pub calls: std::collections::HashMap<Id, crate::voice_call::DmCall>,
     /// A call you started: ring the others once your side is connected.
     pub ring_when_connected: Option<Id>,
@@ -450,7 +450,7 @@ pub struct RustCord {
     pub soundboard: crate::ui::soundboard::Soundboard,
     /// Games' Rich Presence by connection: (application ID, activity).
     pub rpc_activities: std::collections::BTreeMap<u64, (String, serde_json::Value)>,
-    /// What RustCord last put in your presence, so it's only re-sent when it changes.
+    /// What Altair last put in your presence, so it's only re-sent when it changes.
     pub rpc_sent: Option<Vec<(String, serde_json::Value)>>,
     /// When Spotify was last looked at (for "Listening to Spotify").
     pub spotify_at: Option<Instant>,
@@ -492,8 +492,8 @@ pub struct RustCord {
     window_hidden: bool,
     /// The window's size while it was last shown (see `raw_input_hook`).
     laid_out_at: Option<egui::Rect>,
-    /// RustCord is quitting for real (the tray's Quit, a restart, another
-    /// RustCord asking it to): the window's close isn't turned into a trip
+    /// Altair is quitting for real (the tray's Quit, a restart, another
+    /// Altair asking it to): the window's close isn't turned into a trip
     /// to the tray.
     quitting: bool,
     /// Where the window was last closed (`window.json`), and later where it
@@ -524,7 +524,7 @@ pub struct RustCord {
     pub spam_warnings: crate::ui::spam_warnings::SpamWarnings,
     /// Settings → Experimental → Spotify Controller.
     pub spotify_panel: crate::ui::spotify_player::SpotifyPanel,
-    /// "Leaving RustCord": a link to a non-Discord site, waiting for an answer.
+    /// "Leaving Altair": a link to a non-Discord site, waiting for an answer.
     pub leaving: Option<crate::ui::leaving::Leaving>,
     /// The link "Visit Site" just let through.
     pub allowed_link: Option<String>,
@@ -533,8 +533,8 @@ pub struct RustCord {
     /// Search results panel: (query, None while loading, or the result).
     pub search: Option<(String, Option<Result<(u64, Vec<Message>), String>>)>,
     pub profiles: HashMap<(Id, Option<Id>), Result<discord::model::UserProfile, String>>,
-    /// What the RustCord registry said about people (the RustCord badge):
-    /// (joined, last seen) for RustCord users, its clock then, and when.
+    /// What the Altair registry said about people (the Altair badge):
+    /// (joined, last seen) for Altair users, its clock then, and when.
     pub registry: HashMap<Id, (Option<(u64, u64)>, u64, Instant)>,
     /// Users whose badge was wanted while drawing, and when each was last asked about.
     pub registry_wanted: std::cell::RefCell<Vec<Id>>,
@@ -543,7 +543,7 @@ pub struct RustCord {
     pub registry_for: Option<Id>,
     /// What the registry loop was last started with: (sharing, Invisible).
     pub registry_sent: (bool, bool),
-    /// Listen Along: (whose Spotify, the track RustCord last started).
+    /// Listen Along: (whose Spotify, the track Altair last started).
     pub listen_along: Option<(Id, String)>,
     /// Go Live: your stream, the ones you watch, the screen picker.
     pub go_live: Option<crate::golive::GoLive>,
@@ -594,7 +594,7 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-impl RustCord {
+impl Altair {
     pub fn new(cc: &eframe::CreationContext, demo: bool, backend: Backend, launch: Launch) -> Self {
         crate::diagnostics::trim_after_graphics_setup();
         backend.attach(cc.egui_ctx.clone());
@@ -609,7 +609,7 @@ impl RustCord {
         crate::spellcheck::install(&cc.egui_ctx);
 
         let config_dir = crate::paths::config_dir();
-        let rencord = Rencord::load(config_dir.as_ref().map(|d| d.join("rencord.json")));
+        let rencord = Altair::load(config_dir.as_ref().map(|d| d.join("rencord.json")));
         let frequent = crate::features::load_frequent(config_dir.as_deref());
         let blocked_notice = !config_dir.as_ref().is_some_and(|d| d.join("blocked-notice-dismissed").exists());
         let expanded_folders = crate::features::load_open_folders(config_dir.as_deref());
@@ -638,7 +638,7 @@ impl RustCord {
         // As main.rs made the window.
         let native_frame = cfg!(windows) && prefs.windows_title_bar == Some(true);
         let check_frame = cfg!(windows) && prefs.windows_title_bar.is_none() && !gpu.is_empty() && prefs.frame_checked != gpu;
-        let frame_check = (check_frame || crate::diagnostics::dev_var_os("RUSTCORD_DEV_FRAME_SHIFT").is_some()).then(crate::window_frame::Check::soon);
+        let frame_check = (check_frame || crate::diagnostics::dev_var_os("ALTAIR_DEV_FRAME_SHIFT").is_some()).then(crate::window_frame::Check::soon);
 
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
@@ -816,7 +816,7 @@ impl RustCord {
             add_friend_input: String::new(),
             badges_view: None,
             hover_prefetch: None,
-            perf: Perf { on: std::env::var("RUSTCORD_PERF").is_ok(), ..Default::default() },
+            perf: Perf { on: std::env::var("ALTAIR_PERF").is_ok(), ..Default::default() },
             process_viewer: Default::default(),
             request_log: Default::default(),
             spam_warnings: Default::default(),
@@ -875,10 +875,10 @@ impl RustCord {
         if !demo {
             std::thread::spawn(crate::cache::remove_stale);
         }
-        // Developer aid: with --demo, RUSTCORD_DEV_VIEW=login starts on the
+        // Developer aid: with --demo, ALTAIR_DEV_VIEW=login starts on the
         // login page (the demo account opens once a login completes); =login-done
         // also completes one by itself 10 s after the page opens.
-        let dev = crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").unwrap_or_default();
+        let dev = crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").unwrap_or_default();
         if demo && (dev == "login" || dev == "login-done") {
             app.screen = Screen::Login;
         } else if demo {
@@ -928,9 +928,9 @@ impl RustCord {
     /// keep it: otherwise the next start just asks for a login again (#62).
     fn keep_login(&mut self, id: Id, token: &str) {
         const NOT_KEPT: &str = if cfg!(target_os = "linux") {
-            "RustCord couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
+            "Altair couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
         } else {
-            "RustCord couldn't save your login in the system's credential store, so you'll have to log in again next time."
+            "Altair couldn't save your login in the system's credential store, so you'll have to log in again next time."
         };
         if !self.accounts.add(id, token) && !self.toasts.iter().any(|t| t.text == NOT_KEPT) {
             self.toast(NOT_KEPT, true);
@@ -1038,10 +1038,10 @@ impl RustCord {
         cfg!(any(windows, target_os = "linux")) && window_known && self.tray.is_some() && self.tray_usable
     }
 
-    /// "Minimize RustCord to System Tray", as Discord does it: closing the
+    /// "Minimize Altair to System Tray", as Discord does it: closing the
     /// window any way (the title bar's X, Alt+F4, the taskbar's "Close
     /// window") hides it instead. Only the tray's Quit, a restart or another
-    /// RustCord asking (a second launch, the installer: see
+    /// Altair asking (a second launch, the installer: see
     /// `tray::ask_others_to_quit`) really quits.
     fn close_to_tray(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
@@ -1092,7 +1092,7 @@ impl RustCord {
     }
 
     /// "Use Windows' Title Bar": Windows' own title bar and frame, or
-    /// RustCord's (frameless) one. Applies at once.
+    /// Altair's (frameless) one. Applies at once.
     pub fn set_windows_title_bar(&mut self, ctx: &egui::Context, on: bool) {
         self.prefs.windows_title_bar = Some(on);
         self.save_prefs();
@@ -1180,7 +1180,7 @@ impl RustCord {
                 TrayAction::Reset => {
                     // Like Vesktop's "Reset": log out, forget every setting and
                     // the cache, start fresh. (The log stays for diagnostics.)
-                    // This RustCord closes right after: give Discord a moment to
+                    // This Altair closes right after: give Discord a moment to
                     // end the session first.
                     let deadline = Instant::now() + Duration::from_secs(4);
                     for ended in self.logout_everywhere() {
@@ -1200,17 +1200,17 @@ impl RustCord {
                     if let Some(cache) = crate::paths::cache_dir() {
                         crate::cache::remove_tree(&cache);
                     }
-                    log::info!("tray: reset RustCord (settings and cache cleared)");
+                    log::info!("tray: reset Altair (settings and cache cleared)");
                     self.restart(ctx);
                 }
             }
         }
     }
 
-    /// Start a fresh RustCord and close this one (the new one takes over).
+    /// Start a fresh Altair and close this one (the new one takes over).
     /// An installed copy starts the installed program: after an update, the
-    /// new version. A test window's stays a test window (`RUSTCORD_KEEP_OTHERS`
-    /// is passed on): it leaves the other RustCords and their settings alone.
+    /// new version. A test window's stays a test window (`ALTAIR_KEEP_OTHERS`
+    /// is passed on): it leaves the other Altairs and their settings alone.
     pub fn restart(&mut self, ctx: &egui::Context) {
         if let Some(exe) = self.updater.as_ref().map(|u| u.exe()).or_else(|| std::env::current_exe().ok()) {
             let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1412,7 +1412,7 @@ impl RustCord {
         self.account_gone();
         let text = if fresh {
             log::warn!("login: Discord ended a login that started moments ago");
-            crate::i18n::tr("Discord ended this login moments after it started. Repeated logins can get an account flagged, so don't keep retrying. See issue #153 on RustCord's GitHub.").to_string()
+            crate::i18n::tr("Discord ended this login moments after it started. Repeated logins can get an account flagged, so don't keep retrying. See issue #153 on Altair's GitHub.").to_string()
         } else {
             match name {
                 Some(n) => crate::i18n::trf("Discord ended {name}'s session. Log in again.", &[("name", &n)]),
@@ -1706,7 +1706,7 @@ impl RustCord {
                         self.orbs = orbs;
                     }
                 }
-                // Keep what RustCord had if a refresh fails.
+                // Keep what Altair had if a refresh fails.
                 Err(e) if !matches!(self.quests, Some(Ok(_))) => self.quests = Some(Err(e)),
                 Err(e) => log::warn!("quests: {e}"),
             },
@@ -1816,7 +1816,7 @@ impl RustCord {
                     crate::diagnostics::ms_since_start()
                 );
                 if self.current_channel.is_none() {
-                    if crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref() == Ok("home") {
+                    if crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("home") {
                         self.select_guild(None);
                     } else if !self.restore_saved_nav() {
                         self.select_guild(self.store.guild_order.first().copied());
@@ -1864,7 +1864,7 @@ impl RustCord {
                 self.spotify_at = None;
                 self.sync_rpc_presence();
                 let still_exists = self.current_channel.is_some_and(|c| self.store.channels.contains_key(&c));
-                if crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref() == Ok("home") && self.current_channel.is_none() {
+                if crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("home") && self.current_channel.is_none() {
                     self.select_guild(None);
                 } else if !still_exists && !self.restore_saved_nav() {
                     self.select_guild(self.store.guild_order.first().copied());
@@ -2173,11 +2173,11 @@ impl RustCord {
         true
     }
 
-    /// Write nav.json. Test windows (started with RUSTCORD_KEEP_OTHERS) don't,
-    /// so they can't move your place, unless given their own RUSTCORD_DEV_NAV file.
+    /// Write nav.json. Test windows (started with ALTAIR_KEEP_OTHERS) don't,
+    /// so they can't move your place, unless given their own ALTAIR_DEV_NAV file.
     pub fn save_nav(&self) {
         self.nav_dirty.set(None);
-        let test_window = std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() && crate::diagnostics::dev_var_os("RUSTCORD_DEV_NAV").is_none();
+        let test_window = std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() && crate::diagnostics::dev_var_os("ALTAIR_DEV_NAV").is_none();
         if self.demo || self.screen != Screen::Main || test_window {
             return;
         }
@@ -2360,18 +2360,18 @@ impl RustCord {
         self.nav_current = Some(self.nav_here());
     }
 
-    /// Developer aid for screenshots: RUSTCORD_DEV_VIEW=dm | dm-game |
+    /// Developer aid for screenshots: ALTAIR_DEV_VIEW=dm | dm-game |
     /// dm-system | inbox | gif opens that view once connected.
     /// The server the developer hooks act in, with its channels: your own
-    /// testing server, "RustCord Testing Branch" or the one
-    /// `RUSTCORD_DEV_SERVER` names.
+    /// testing server, "Altair Testing Branch" or the one
+    /// `ALTAIR_DEV_SERVER` names.
     fn testing_server(&self) -> Option<(Id, Vec<Id>)> {
-        let name = crate::diagnostics::dev_var("RUSTCORD_DEV_SERVER").unwrap_or_else(|_| "RustCord Testing Branch".into());
+        let name = crate::diagnostics::dev_var("ALTAIR_DEV_SERVER").unwrap_or_else(|_| "Altair Testing Branch".into());
         self.store.guilds.values().find(|g| g.guild.name == name).map(|g| (g.guild.id, g.channels.clone()))
     }
 
     fn dev_view_after_ready(&mut self) {
-        let dev = crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").unwrap_or_default();
+        let dev = crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").unwrap_or_default();
         // `guild:<part of a server's name>` opens that server (its last channel);
         // `guild:<server>/<part of a channel's name>` opens that channel.
         if let Some(spec) = dev.strip_prefix("guild:") {
@@ -2502,7 +2502,7 @@ impl RustCord {
                 self.select_guild(Some(FAVORITES));
                 return;
             }
-            // "Leaving RustCord" for a sample link.
+            // "Leaving Altair" for a sample link.
             "leaving" => {
                 self.ask_before_leaving("https://example.com/free-nitro?claim=1".into());
                 return;
@@ -2630,13 +2630,13 @@ impl RustCord {
             }
             "voice-test" => {
                 // Muted test call in the testing server (nothing is sent from
-                // the microphone): in its "rustcord-voice-test" channel, else
+                // the microphone): in its "altair-voice-test" channel, else
                 // its first voice channel, else one made for it.
                 if let Some((gid, chans)) = self.testing_server() {
                     let voice = |named: Option<&str>| {
                         chans.iter().copied().find(|c| self.store.channels.get(c).is_some_and(|c| c.kind == 2 && named.is_none_or(|n| c.name.as_deref() == Some(n))))
                     };
-                    let vc = voice(Some("rustcord-voice-test")).or_else(|| voice(None));
+                    let vc = voice(Some("altair-voice-test")).or_else(|| voice(None));
                     match vc {
                         Some(c) => {
                             self.self_mute = true;
@@ -2645,7 +2645,7 @@ impl RustCord {
                             log::info!("voice-test: joining {c} muted");
                         }
                         None => {
-                            self.backend.send(Command::CreateChannel { guild: gid, body: serde_json::json!({ "name": "rustcord-voice-test", "type": 2 }) });
+                            self.backend.send(Command::CreateChannel { guild: gid, body: serde_json::json!({ "name": "altair-voice-test", "type": 2 }) });
                             log::info!("voice-test: created a temporary voice channel; run again to join it");
                         }
                     }
@@ -2711,7 +2711,7 @@ impl RustCord {
                 return;
             }
             "voice-test-cleanup" => {
-                let ids: Vec<Id> = self.store.channels.values().filter(|c| c.name.as_deref() == Some("rustcord-voice-test")).map(|c| c.id).collect();
+                let ids: Vec<Id> = self.store.channels.values().filter(|c| c.name.as_deref() == Some("altair-voice-test")).map(|c| c.id).collect();
                 for id in ids {
                     self.backend.send(Command::DeleteChannel(id));
                     log::info!("voice-test: deleted {id}");
@@ -2827,10 +2827,10 @@ impl RustCord {
         (c.kind == discord::model::channel_kind::DM).then(|| c.recipients.first().cloned()).flatten()
     }
 
-    // ---- RustCord registry (the RustCord badge) ---------------------------------
+    // ---- Altair registry (the Altair badge) ---------------------------------
 
     /// Start the registry loop for the logged-in account (once per account;
-    /// `restart` after the "Show that I use RustCord" setting changed).
+    /// `restart` after the "Show that I use Altair" setting changed).
     pub fn start_registry(&mut self, restart: bool) {
         let Some(me) = self.store.me_id() else { return };
         if !restart && self.registry_for == Some(me) {
@@ -2855,7 +2855,7 @@ impl RustCord {
         }
     }
 
-    /// Whether `user` is a RustCord user: since when, and whether they're on
+    /// Whether `user` is a Altair user: since when, and whether they're on
     /// it right now (they said hello within the last few minutes). The first
     /// time (and when the answer has gone stale) the registry is asked, and
     /// the badge shows once it answers.
@@ -2875,7 +2875,7 @@ impl RustCord {
     /// (each at most once a minute, answered or not).
     pub fn fetch_wanted_registry(&mut self) {
         let mut wanted: Vec<Id> = std::mem::take(&mut *self.registry_wanted.borrow_mut());
-        // With "Show that I use RustCord" off, RustCord doesn't contact the
+        // With "Show that I use Altair" off, Altair doesn't contact the
         // registry at all: no lookups either (they'd tell it whose profiles you open).
         if wanted.is_empty() || self.registry_for.is_none() || !self.prefs.share_rustcord || !(self.demo || crate::registry::url().is_some()) {
             return;
@@ -2899,9 +2899,9 @@ impl RustCord {
     /// of the channel on screen come in on top of them: a media channel
     /// peaked at 105-115 MB), and once those have come in. Most of what
     /// start-up touches is never touched again (the account read in as JSON
-    /// and then turned into RustCord's own records; the graphics set-up's
+    /// and then turned into Altair's own records; the graphics set-up's
     /// goes sooner, see `diagnostics::trim_after_graphics_setup`), yet stays
-    /// counted against RustCord until Windows takes it back; waiting for the
+    /// counted against Altair until Windows takes it back; waiting for the
     /// first regular trim left it at 100-170 MB for the first quarter of a
     /// minute.
     fn trim_once_settled(&self, after_ms: u64) {
@@ -2913,7 +2913,7 @@ impl RustCord {
     }
 
     /// Give RAM that isn't being used back to Windows: once when start-up
-    /// has settled, and again whenever RustCord has grown well past what it
+    /// has settled, and again whenever Altair has grown well past what it
     /// needs in ordinary use and then gone quiet (a closed GIF picker, a
     /// media channel you scrolled through). Windows keeps the pages cached,
     /// so whatever is still in use comes straight back; the rest stays out.
@@ -3073,7 +3073,7 @@ impl RustCord {
         self.store.is_unread(ch).then_some(NewSince { channel: ch, last_read, bar: true })
     }
 
-    /// Messages arriving in the open channel while RustCord isn't focused:
+    /// Messages arriving in the open channel while Altair isn't focused:
     /// remember where you'd read up to, so the new-messages bar and the NEW
     /// line are there when you come back.
     fn track_missed(&mut self, ctx: &egui::Context) {
@@ -3242,7 +3242,7 @@ impl RustCord {
         };
 
         if !self.rencord.before_send(&mut out) {
-            self.toast(crate::i18n::tr("A Rencord plugin blocked this message."), false);
+            self.toast(crate::i18n::tr("A Altair plugin blocked this message."), false);
             return;
         }
         out.uploads = self
@@ -3335,7 +3335,7 @@ impl RustCord {
             return;
         }
         if !self.rencord.before_edit(e.channel, &mut e.text) {
-            self.toast(crate::i18n::tr("A Rencord plugin blocked this edit."), false);
+            self.toast(crate::i18n::tr("A Altair plugin blocked this edit."), false);
             return;
         }
         self.backend.send(Command::Edit { channel: e.channel, id: e.msg, content: e.text });
@@ -3431,7 +3431,7 @@ impl RustCord {
         if css.trim().is_empty() {
             self.theme = Theme::preset(&base);
             self.theme_report = None;
-            // The Nitro colour theme: RustCord's own pick (Settings → Appearance),
+            // The Nitro colour theme: Altair's own pick (Settings → Appearance),
             // else your account's (a Discord preset or your custom gradient).
             let account_preset = self.client_theme.preset.and_then(crate::style::gradient_preset);
             let preset = match self.prefs.theme_color.as_deref() {
@@ -3483,7 +3483,7 @@ impl RustCord {
         let account = crate::features::AccountTheme { colors: s.client_theme_colors, angle: s.client_theme_angle.unwrap_or(0.0), base_mix: s.client_theme_base_mix, preset: s.client_theme_preset };
         self.account_proto = s.raw;
         self.apply_proto_settings();
-        // (Some of what RustCord follows lives in both places: re-read it.)
+        // (Some of what Altair follows lives in both places: re-read it.)
         self.apply_discord_settings();
         log::info!("settings: sticker animations {} (0 always, 1 on interaction, 2 never)", crate::ui::STICKER_ANIM.load(std::sync::atomic::Ordering::Relaxed));
         if self.client_theme != account {
@@ -3493,7 +3493,7 @@ impl RustCord {
         }
     }
 
-    /// Account settings RustCord follows itself.
+    /// Account settings Altair follows itself.
     pub fn apply_proto_settings(&self) {
         let spoilers = match self.account_proto.string(&[6, 4]).as_deref() {
             Some("ALWAYS") => 2,
@@ -3615,7 +3615,7 @@ impl RustCord {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Open / move / close the login page, and pick up its token.
     fn manage_login_view(&mut self, frame: &eframe::Frame) {
         // A finished login page is retired at once (hidden and emptied) and
@@ -3654,10 +3654,10 @@ impl RustCord {
             self.login.notice = Some(note);
         }
         let mut token = v.token();
-        // Dev aid (demo only): RUSTCORD_DEV_VIEW=login-done completes a login
+        // Dev aid (demo only): ALTAIR_DEV_VIEW=login-done completes a login
         // 10 s after the page opened, the same way a real one does.
         if self.demo
-            && crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref() == Ok("login-done")
+            && crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("login-done")
             && self.login_opened_at.is_some_and(|t| t.elapsed() > Duration::from_secs(10))
         {
             token = Some("demo".into());
@@ -3680,7 +3680,7 @@ impl RustCord {
     }
 }
 
-/// Frame timing (RUSTCORD_PERF=1): frames per second and where time goes.
+/// Frame timing (ALTAIR_PERF=1): frames per second and where time goes.
 #[derive(Default)]
 pub struct Perf {
     pub on: bool,
@@ -3771,7 +3771,7 @@ pub struct CaptchaPrompt {
     pub error: Option<String>,
 }
 
-impl RustCord {
+impl Altair {
     /// Mark a pending message as failed (its row turns red with "retry").
     fn send_failed(&mut self, channel: Id, nonce: &str) {
         if let Some(cm) = self.store.messages.get_mut(&channel) {
@@ -3856,7 +3856,7 @@ impl RustCord {
                 view.hide();
             }
             log::info!("captcha: solved ({} characters); sending the message again", key.len());
-            if matches!(crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref(), Ok("captcha" | "captcha-turnstile")) {
+            if matches!(crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref(), Ok("captcha" | "captcha-turnstile")) {
                 self.toast(crate::i18n::tr("Captcha solved (test)."), false);
                 return;
             }
@@ -3891,14 +3891,14 @@ impl RustCord {
     }
 }
 
-/// Dev aid (`RUSTCORD_DEV_INPUT=1`): replays `click x y`, `move x y`,
+/// Dev aid (`ALTAIR_DEV_INPUT=1`): replays `click x y`, `move x y`,
 /// `drag x1 y1 x2 y2`, `scroll x y dy`, `key Enter`, `text …`, `paste`, `drop <file>` and `send <text>` lines written to
-/// %TEMP%\rustcord-dev-input.txt, one action per frame, so tests can drive
+/// %TEMP%\altair-dev-input.txt, one action per frame, so tests can drive
 /// the UI without moving the real mouse.
-impl RustCord {
-    /// "Is RustCord the window in use", from Windows itself rather than
+impl Altair {
+    /// "Is Altair the window in use", from Windows itself rather than
     /// winit's flag. That flag is only flipped by focus messages, and can be
-    /// left saying "not focused" while you type into RustCord (an embedded
+    /// left saying "not focused" while you type into Altair (an embedded
     /// player's WebView2 taking the keyboard and handing it back is one way).
     /// Everything that waits for focus then stopped: egui draws the text
     /// caret only while focused (no white line in the message box), the open
@@ -3918,7 +3918,7 @@ impl RustCord {
             }
             raw.focused = foreground;
         }
-        // A click on RustCord's own UI takes the keyboard back from a child
+        // A click on Altair's own UI takes the keyboard back from a child
         // window (a player's WebView2 keeps it after you click into it).
         if foreground && raw.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. })) {
             crate::tray::take_keyboard_focus(self.hwnd);
@@ -3944,10 +3944,10 @@ fn dev_input(raw: &mut egui::RawInput) {
     use std::sync::Mutex;
     static QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
     static PRESSED: Mutex<Option<egui::Pos2>> = Mutex::new(None);
-    if crate::diagnostics::dev_var_os("RUSTCORD_DEV_INPUT").is_none() {
+    if crate::diagnostics::dev_var_os("ALTAIR_DEV_INPUT").is_none() {
         return;
     }
-    let path = std::env::temp_dir().join("rustcord-dev-input.txt");
+    let path = std::env::temp_dir().join("altair-dev-input.txt");
     let Ok(mut q) = QUEUE.lock() else { return };
     if q.is_empty() {
         if let Ok(text) = std::fs::read_to_string(&path) {
@@ -4078,7 +4078,7 @@ pub struct EmbedRequest {
     pub at: Instant,
 }
 
-impl RustCord {
+impl Altair {
     /// Keep the playing video and the provider player in step with the UI:
     /// new frames into the texture, the webview over its embed (hidden when
     /// the embed is scrolled away or covered), both closed when you leave
@@ -4184,7 +4184,7 @@ impl RustCord {
     }
 }
 
-impl eframe::App for RustCord {
+impl eframe::App for Altair {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Minimized or in the tray, the window is a 160 x 28 sliver: lay out
         // at the size it had instead, so nothing gets squeezed (or dropped
@@ -4199,7 +4199,7 @@ impl eframe::App for RustCord {
         self.sync_window_focus(raw);
         // A test window driven by dev input sits in the background; it takes
         // typing as if it were in front (egui drops the text caret otherwise).
-        if crate::diagnostics::dev_var_os("RUSTCORD_DEV_INPUT").is_some() {
+        if crate::diagnostics::dev_var_os("ALTAIR_DEV_INPUT").is_some() {
             raw.focused = true;
         }
         dev_input(raw);
@@ -4244,7 +4244,7 @@ impl eframe::App for RustCord {
         {
             let web_page_open = self.login_view.is_some() || self.retired_login_view.is_some() || self.captcha.as_ref().is_some_and(|c| c.view.is_some()) || self.embed_view.is_some();
             crate::linux::pump(ctx, web_page_open);
-            // RustCord was launched again: that one replaces this one.
+            // Altair was launched again: that one replaces this one.
             if crate::linux::quit_asked() {
                 self.quit(ctx);
             }
@@ -4264,10 +4264,10 @@ impl eframe::App for RustCord {
             }
         }
         self.perf.add("events", frame_start);
-        // Dev aid: RUSTCORD_DEV_ANIMATE=1 plays animations while unfocused
+        // Dev aid: ALTAIR_DEV_ANIMATE=1 plays animations while unfocused
         // (perf measurements with another window in front).
         static ALWAYS_ANIMATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let always = *ALWAYS_ANIMATE.get_or_init(|| crate::diagnostics::dev_var_os("RUSTCORD_DEV_ANIMATE").is_some());
+        let always = *ALWAYS_ANIMATE.get_or_init(|| crate::diagnostics::dev_var_os("ALTAIR_DEV_ANIMATE").is_some());
         crate::ui::set_animating(always || ctx.input(|i| i.focused));
         // Your place goes to disk 2 s after it last changed (and on exit).
         if self.nav_dirty.get().is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
@@ -4296,7 +4296,7 @@ impl eframe::App for RustCord {
             Screen::Main => self.main_ui(ctx),
         }
         self.check_window_frame(ctx);
-        // Games the profile cards drew but RustCord doesn't know yet.
+        // Games the profile cards drew but Altair doesn't know yet.
         let wanted: Vec<Id> = self.apps_wanted.borrow_mut().drain().filter(|id| self.apps_requested.insert(*id)).collect();
         if !wanted.is_empty() {
             self.backend.send(Command::FetchApps(wanted));
@@ -4371,6 +4371,7 @@ impl eframe::App for RustCord {
         self.trim_memory(ctx);
         ctx.input(|i| crate::presence::note(&i.events));
         crate::presence::set_stay_online(!self.rencord.idle_allowed());
+        crate::presence::set_custom_rpc(self.rencord.custom_activity());
         {
             let (input, foreground) = ctx.input(|i| (!i.events.is_empty(), i.focused && i.viewport().minimized != Some(true)));
             let in_call = self.voice.is_some() || self.go_live.is_some() || !self.watching.is_empty();
@@ -4408,12 +4409,12 @@ impl eframe::App for RustCord {
             }
         });
         // A web link to somewhere that isn't Discord (or a site you trust)
-        // waits for "Leaving RustCord" first; the one just confirmed goes.
+        // waits for "Leaving Altair" first; the one just confirmed goes.
         let pending = ctx.output_mut(|o| o.open_url.take());
         if let Some(u) = pending {
             if self.allowed_link.take().is_some_and(|a| a == u.url) || self.link_trusted(&u.url) {
-                // On Linux RustCord starts the browser itself, so that it gets
-                // the desktop's environment rather than the X11 one RustCord's
+                // On Linux Altair starts the browser itself, so that it gets
+                // the desktop's environment rather than the X11 one Altair's
                 // window runs with (see `linux::prefer_x11`).
                 #[cfg(target_os = "linux")]
                 let opened = crate::linux::open_url(&u.url);
