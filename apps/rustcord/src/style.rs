@@ -704,15 +704,16 @@ pub fn paint_theme_background(ctx: &egui::Context) {
     use egui::load::SizeHint;
     let Some(url) = theme_background() else { return };
     let Ok(tex) = ctx.try_load_texture(&url, egui::TextureOptions::LINEAR, SizeHint::default()) else { return };
+    let Some(texture_id) = tex.texture_id() else { return };
     let screen = ctx.screen_rect();
-    let size = tex.size();
-    let rect = if size.x > 0.0 && size.y > 0.0 {
-        let scale = (screen.width() / size.x).max(screen.height() / size.y);
-        egui::Rect::from_center_size(screen.center(), size * scale)
-    } else {
-        screen
+    let rect = match tex.size() {
+        Some(size) if size.x > 0.0 && size.y > 0.0 => {
+            let scale = (screen.width() / size.x).max(screen.height() / size.y);
+            egui::Rect::from_center_size(screen.center(), size * scale)
+        }
+        _ => screen,
     };
-    ctx.layer_painter(egui::LayerId::background()).image(tex.texture_id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)), egui::Color32::WHITE);
+    ctx.layer_painter(egui::LayerId::background()).image(texture_id, rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)), egui::Color32::WHITE);
 }
 
 fn theme_font() -> std::sync::MutexGuard<'static, Option<ThemeFont>> {
