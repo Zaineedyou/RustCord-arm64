@@ -5,7 +5,7 @@
 //!
 //! Discord's anti-spam classifies user sessions by their client fingerprint. A
 //! custom user agent with no super-properties reads as an automated tool and can
-//! get the account restricted, so RustCord presents the same browser-shaped
+//! get the account restricted, so Altair presents the same browser-shaped
 //! identity as Discord's web client, consistently on every transport. Nothing
 //! here carries account data, and of the PC only what a browser tells every
 //! site: its language and time zone (see below).
@@ -16,7 +16,7 @@
 //! (the analytics `client_heartbeat_session_id`, and `client_app_state`:
 //! whether the window is focused) are deliberately not imitated, and the
 //! connection itself (TLS as the system makes it, not as Chrome does) is
-//! RustCord's own, so Discord can tell RustCord from its own client if it
+//! Altair's own, so Discord can tell Altair from its own client if it
 //! looks. Keep it that way: the values below are read from the live web
 //! client, never invented.
 //!
@@ -25,7 +25,7 @@
 //! client hints ([`client_hints`], which only restate the user agent's
 //! browser and version), the fetch metadata of a page calling its own API,
 //! and HTTP/2, which browsers use wherever the server offers it. Fresh logins
-//! were ended about a second after RustCord's first API request (#153).
+//! were ended about a second after Altair's first API request (#153).
 //!
 //! A stale identity stands out too: Discord ships a new web build every day
 //! or two, and a client still claiming last month's build is a custom one.
@@ -55,7 +55,7 @@ const SAFARI_VERSION: &str = "18.5";
 /// looked up (the stable web client's on 2026-12-07).
 pub const CLIENT_BUILD_NUMBER: u64 = 688_682;
 /// What IDENTIFY says this client can read (`capabilities`), as the web
-/// client sends it (2026-11-27). What each bit asks for, and what RustCord
+/// client sends it (2026-11-27). What each bit asks for, and what Altair
 /// does with it, is listed in [`crate::gateway`].
 pub const CAPABILITIES: u64 = 1_767_421;
 /// `X-Debug-Options`: the web client's developer options that are on, and
@@ -190,8 +190,8 @@ fn chrome_major() -> u32 {
     CHROME_MAJOR.max(LIVE_CHROME.load(Ordering::Relaxed))
 }
 
-/// The kind of device RustCord presents as, when one is chosen (the
-/// DeviceSpoof plugin, or `RUSTCORD_DEVICE_SPOOF`): it changes the OS,
+/// The kind of device Altair presents as, when one is chosen (the
+/// DeviceSpoof plugin, or `ALTAIR_DEVICE_SPOOF`): it changes the OS,
 /// platform token and hints in [`properties`], so the status icon others
 /// see follows. `Auto` is this machine, as before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,7 +220,7 @@ fn device_kind() -> DeviceKind {
             _ => DeviceKind::Auto,
         };
     }
-    let from_env = match std::env::var("RUSTCORD_DEVICE_SPOOF").ok().as_deref().map(str::to_ascii_lowercase).as_deref() {
+    let from_env = match std::env::var("ALTAIR_DEVICE_SPOOF").ok().as_deref().map(str::to_ascii_lowercase).as_deref() {
         Some("android") => DeviceKind::Android,
         Some("ios") => DeviceKind::Ios,
         Some("windows") => DeviceKind::Windows,
@@ -284,11 +284,14 @@ fn os_version() -> &'static str {
 }
 
 pub fn browser() -> &'static str {
+    // This field is what Discord classifies a session by (web globe for
+    // Chrome/Safari, desktop monitor for Discord Client, phone for the
+    // mobile apps), so a spoofed kind has to name its client here, not
+    // just change the OS.
     match device_kind() {
-        // The native mobile apps send no browser.
-        DeviceKind::Android | DeviceKind::Ios => "",
-        DeviceKind::Macos => "Safari",
-        DeviceKind::Windows | DeviceKind::Linux => "Chrome",
+        DeviceKind::Android => "Discord Android",
+        DeviceKind::Ios => "Discord iOS",
+        DeviceKind::Windows | DeviceKind::Macos | DeviceKind::Linux => "Discord Client",
         DeviceKind::Auto => {
             if cfg!(target_os = "macos") {
                 "Safari"
@@ -299,16 +302,37 @@ pub fn browser() -> &'static str {
     }
 }
 
+/// The Electron version the desktop client sends as `browser_version`.
+const ELECTRON_VERSION: &str = "35.1.5";
+/// The desktop client's own version, in its user agent.
+const DISCORD_CLIENT_VERSION: &str = "1.0.328";
+
 pub fn browser_version() -> String {
-    if cfg!(target_os = "macos") {
-        SAFARI_VERSION.to_owned()
-    } else {
-        format!("{}.0.0.0", chrome_major())
+    match device_kind() {
+        DeviceKind::Windows | DeviceKind::Macos | DeviceKind::Linux => ELECTRON_VERSION.to_owned(),
+        _ => {
+            if cfg!(target_os = "macos") {
+                SAFARI_VERSION.to_owned()
+            } else {
+                format!("{}.0.0.0", chrome_major())
+            }
+        }
     }
 }
 
 /// `User-Agent` shared by REST and the login webview.
 pub fn user_agent() -> String {
+    // A spoofed desktop kind presents as the Electron desktop client.
+    match device_kind() {
+        DeviceKind::Windows | DeviceKind::Macos | DeviceKind::Linux => {
+            return format!(
+                "Mozilla/5.0 ({}) AppleWebKit/537.36 (KHTML, like Gecko) discord/{DISCORD_CLIENT_VERSION} Chrome/{}.0.0.0 Electron/{ELECTRON_VERSION} Safari/537.36",
+                platform_token(),
+                chrome_major()
+            );
+        }
+        _ => {}
+    }
     if cfg!(target_os = "macos") || device_kind() == DeviceKind::Macos {
         format!(
             "Mozilla/5.0 ({}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{SAFARI_VERSION} Safari/605.1.15",
@@ -325,7 +349,7 @@ pub fn user_agent() -> String {
 
 /// The client hints Chrome attaches to every request (`Sec-CH-UA`,
 /// `-Mobile`, `-Platform`), for the version [`user_agent`] names. None on
-/// macOS, where RustCord says it is Safari, which sends none.
+/// macOS, where Altair says it is Safari, which sends none.
 pub fn client_hints() -> Option<[(&'static str, String); 3]> {
     match device_kind() {
         // Safari (and the native iOS app) send no client hints.
@@ -482,7 +506,7 @@ mod tests {
         // The header is the same object, base64.
         let decoded: serde_json::Value = serde_json::from_slice(&STANDARD.decode(super_properties()).unwrap()).unwrap();
         assert_eq!(decoded, p);
-        // Integrity fields are the web client's to send, not RustCord's to make up.
+        // Integrity fields are the web client's to send, not Altair's to make up.
         for forged in ["has_client_mods", "launch_signature", "client_launch_id"] {
             assert!(p.get(forged).is_none(), "{forged}");
         }

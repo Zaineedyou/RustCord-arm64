@@ -1,7 +1,7 @@
-//! DeviceSpoof: present RustCord to Discord as another kind of device, so
+//! DeviceSpoof: present Altair to Discord as another kind of device, so
 //! the device icon on your status (desktop, phone, …) follows the choice.
 //! The identity is sent with the gateway connection, so a change applies
-//! from the next connection — restart RustCord to apply it right away.
+//! from the next connection — restart Altair to apply it right away.
 
 use crate::{Cx, Plugin, PluginMeta, SettingDef};
 use discord::fingerprint::DeviceKind;
@@ -27,8 +27,8 @@ impl Plugin for DeviceSpoof {
         PluginMeta {
             id: "DeviceSpoof",
             name: "DeviceSpoof",
-            description: "Shows you on another kind of device (Android phone, iPhone, Windows, Mac or Linux). Applies from the next connection; restart RustCord to apply it now.",
-            authors: &["RustCord"],
+            description: "Shows you on another kind of device (Android phone, iPhone, Windows, Mac or Linux). Applies from the next connection; restart Altair to apply it now.",
+            authors: &["Altair"],
             vencord_equivalent: None,
             default_enabled: false,
         }
@@ -63,7 +63,7 @@ impl Plugin for DeviceSpoof {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PluginSettings, Rencord, SettingValue};
+    use crate::{PluginSettings, Altair, SettingValue};
 
     #[test]
     fn metadata_matches_spec() {
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn registered_through_the_manager() {
-        let mut r = Rencord::load(None);
+        let mut r = Altair::load(None);
         assert!(
             r.entries().iter().any(|e| e.meta.id == "DeviceSpoof"),
             "DeviceSpoof registered"
