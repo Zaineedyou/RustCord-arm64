@@ -43,7 +43,7 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::RwLock;
 
 /// Chrome version advertised on Windows and Linux when the PC's own isn't
@@ -190,36 +190,112 @@ fn chrome_major() -> u32 {
     CHROME_MAJOR.max(LIVE_CHROME.load(Ordering::Relaxed))
 }
 
+/// The kind of device RustCord presents as, when one is chosen (the
+/// DeviceSpoof plugin, or `RUSTCORD_DEVICE_SPOOF`): it changes the OS,
+/// platform token and hints in [`properties`], so the status icon others
+/// see follows. `Auto` is this machine, as before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DeviceKind {
+    #[default]
+    Auto = 0,
+    Android = 1,
+    Ios = 2,
+    Windows = 3,
+    Macos = 4,
+    Linux = 5,
+}
+
+static DEVICE_SPOOF: AtomicU8 = AtomicU8::new(u8::MAX);
+
+fn device_kind() -> DeviceKind {
+    let stored = DEVICE_SPOOF.load(Ordering::Relaxed);
+    if stored != u8::MAX {
+        return match stored {
+            1 => DeviceKind::Android,
+            2 => DeviceKind::Ios,
+            3 => DeviceKind::Windows,
+            4 => DeviceKind::Macos,
+            5 => DeviceKind::Linux,
+            _ => DeviceKind::Auto,
+        };
+    }
+    let from_env = match std::env::var("RUSTCORD_DEVICE_SPOOF").ok().as_deref().map(str::to_ascii_lowercase).as_deref() {
+        Some("android") => DeviceKind::Android,
+        Some("ios") => DeviceKind::Ios,
+        Some("windows") => DeviceKind::Windows,
+        Some("macos") => DeviceKind::Macos,
+        Some("linux") => DeviceKind::Linux,
+        _ => DeviceKind::Auto,
+    };
+    DEVICE_SPOOF.store(from_env as u8, Ordering::Relaxed);
+    from_env
+}
+
+/// Present as another kind of device from the next connection on.
+pub fn set_device_spoof(kind: DeviceKind) {
+    DEVICE_SPOOF.store(kind as u8, Ordering::Relaxed);
+}
+
 pub fn os_name() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "Mac OS X",
-        "windows" => "Windows",
-        _ => "Linux",
+    match device_kind() {
+        DeviceKind::Android => "Android",
+        DeviceKind::Ios => "iOS",
+        DeviceKind::Windows => "Windows",
+        DeviceKind::Macos => "Mac OS X",
+        DeviceKind::Linux => "Linux",
+        DeviceKind::Auto => match std::env::consts::OS {
+            "macos" => "Mac OS X",
+            "windows" => "Windows",
+            _ => "Linux",
+        },
     }
 }
 
 fn platform_token() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "Macintosh; Intel Mac OS X 10_15_7",
-        "windows" => "Windows NT 10.0; Win64; x64",
-        _ => "X11; Linux x86_64",
+    match device_kind() {
+        DeviceKind::Android => "Linux; Android 14; Pixel 8",
+        DeviceKind::Ios => "iPhone; CPU iPhone OS 17_0 like Mac OS X",
+        DeviceKind::Windows => "Windows NT 10.0; Win64; x64",
+        DeviceKind::Macos => "Macintosh; Intel Mac OS X 10_15_7",
+        DeviceKind::Linux => "X11; Linux x86_64",
+        DeviceKind::Auto => match std::env::consts::OS {
+            "macos" => "Mac OS X",
+            "windows" => "Windows",
+            _ => "Linux",
+        },
     }
 }
 
 /// The OS version as the web client reads it out of the user agent.
 fn os_version() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "10.15.7",
-        "windows" => "10",
-        _ => "",
+    match device_kind() {
+        DeviceKind::Android => "14",
+        DeviceKind::Ios => "17.0",
+        DeviceKind::Windows => "10",
+        DeviceKind::Macos => "10.15.7",
+        DeviceKind::Linux => "",
+        DeviceKind::Auto => match std::env::consts::OS {
+            "macos" => "10.15.7",
+            "windows" => "10",
+            _ => "",
+        },
     }
 }
 
 pub fn browser() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Safari"
-    } else {
-        "Chrome"
+    match device_kind() {
+        // The native mobile apps send no browser.
+        DeviceKind::Android | DeviceKind::Ios => "",
+        DeviceKind::Macos => "Safari",
+        DeviceKind::Windows | DeviceKind::Linux => "Chrome",
+        DeviceKind::Auto => {
+            if cfg!(target_os = "macos") {
+                "Safari"
+            } else {
+                "Chrome"
+            }
+        }
     }
 }
 
@@ -233,7 +309,7 @@ pub fn browser_version() -> String {
 
 /// `User-Agent` shared by REST and the login webview.
 pub fn user_agent() -> String {
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") || device_kind() == DeviceKind::Macos {
         format!(
             "Mozilla/5.0 ({}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{SAFARI_VERSION} Safari/605.1.15",
             platform_token()
@@ -251,6 +327,32 @@ pub fn user_agent() -> String {
 /// `-Mobile`, `-Platform`), for the version [`user_agent`] names. None on
 /// macOS, where RustCord says it is Safari, which sends none.
 pub fn client_hints() -> Option<[(&'static str, String); 3]> {
+    match device_kind() {
+        // Safari (and the native iOS app) send no client hints.
+        DeviceKind::Ios | DeviceKind::Macos => return None,
+        DeviceKind::Android => {
+            return Some([
+                ("sec-ch-ua", chrome_brands(chrome_major())),
+                ("sec-ch-ua-mobile", "?1".into()),
+                ("sec-ch-ua-platform", "\"Android\"".into()),
+            ]);
+        }
+        DeviceKind::Windows => {
+            return Some([
+                ("sec-ch-ua", chrome_brands(chrome_major())),
+                ("sec-ch-ua-mobile", "?0".into()),
+                ("sec-ch-ua-platform", "\"Windows\"".into()),
+            ]);
+        }
+        DeviceKind::Linux => {
+            return Some([
+                ("sec-ch-ua", chrome_brands(chrome_major())),
+                ("sec-ch-ua-mobile", "?0".into()),
+                ("sec-ch-ua-platform", "\"Linux\"".into()),
+            ]);
+        }
+        DeviceKind::Auto => {}
+    }
     if cfg!(target_os = "macos") {
         return None;
     }
@@ -285,7 +387,11 @@ pub fn properties() -> serde_json::Value {
         "os": os_name(),
         "browser": browser(),
         "device": "",
-        "device_model_name": "",
+        "device_model_name": match device_kind() {
+            DeviceKind::Android => "Pixel 8",
+            DeviceKind::Ios => "iPhone",
+            _ => "",
+        },
         "system_locale": system_locale(),
         "browser_user_agent": user_agent(),
         "browser_version": browser_version(),
