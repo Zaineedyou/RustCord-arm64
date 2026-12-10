@@ -99,6 +99,12 @@ pub trait Plugin: Send {
         true
     }
 
+    /// Whether RustCord may go idle/AFK from inactivity. Return `false` to
+    /// stay online no matter how long nobody touches the client.
+    fn idle_allowed(&mut self, _cx: &Cx) -> bool {
+        true
+    }
+
     /// A reply to `author`'s message in `channel` is being started. Return
     /// `false` to start it with the reply bar's "@" (ping the author) off;
     /// the bar's toggle still has the last word.
@@ -328,6 +334,11 @@ impl Rencord {
 
     pub fn typing(&mut self, channel: Id) -> bool {
         self.each(|p, cx| p.typing(cx, channel))
+    }
+
+    /// Whether any enabled plugin forbids going idle/AFK.
+    pub fn idle_allowed(&mut self) -> bool {
+        self.each(|p, cx| p.idle_allowed(cx))
     }
 
     /// Whether a new reply to `author` starts with its ping on.
