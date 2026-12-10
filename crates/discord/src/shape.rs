@@ -1,7 +1,7 @@
 //! Developer aid: the *shape* of what the gateway sends (field names, types,
 //! how many of each), never the content. For working out a format Discord
 //! changed without putting account data on disk. Off unless the app turns it
-//! on (its `RUSTCORD_DUMP_SHAPES` developer hook).
+//! on (its `ALTAIR_DUMP_SHAPES` developer hook).
 //!
 //! One file per event name, written the first time that event is seen, and
 //! `events.json` with how often each has come.

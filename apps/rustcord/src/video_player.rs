@@ -2,7 +2,7 @@
 //! carry a real video file (`embed.video.proxy_url`). Windows' Media
 //! Foundation reads the video straight from its address (streaming it, with
 //! range requests for seeking), so playback starts without waiting for a
-//! download and the file is never held in RustCord's memory. The picture is
+//! download and the file is never held in Altair's memory. The picture is
 //! decoded at real speed on one thread, the sound on another as the audio
 //! output asks for it, and kept in step with the picture by its timestamps;
 //! play / pause, seeking, mute and a window-filling mode are driven from the
@@ -231,7 +231,7 @@ impl VideoPlayer {
         let shared = Arc::new(Mutex::new(Shared { loading: true, ..Default::default() }));
         let ctl = Arc::new(Ctl::default());
         let (sh, c, ctx2, u) = (shared.clone(), ctl.clone(), ctx.clone(), url.clone());
-        let _ = std::thread::Builder::new().name("rustcord-video".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("altair-video".into()).spawn(move || {
             if let Err(e) = run(&u, &sh, &c, &ctx2) {
                 if let Ok(mut s) = sh.lock() {
                     s.error = Some(e);
@@ -263,7 +263,7 @@ impl VideoPlayer {
         if let Some(img) = frame {
             match &mut self.texture {
                 Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-                None => self.texture = Some(ctx.load_texture("rustcord-video", img, egui::TextureOptions::LINEAR)),
+                None => self.texture = Some(ctx.load_texture("altair-video", img, egui::TextureOptions::LINEAR)),
             }
         }
         if let Some((channels, rate, rx)) = sound {
@@ -459,7 +459,7 @@ fn run(url: &str, shared: &Arc<Mutex<Shared>>, ctl: &Arc<Ctl>, ctx: &egui::Conte
 /// drains; a full queue (paused, or simply ahead) makes it wait.
 #[cfg(windows)]
 fn spawn_audio(source: String, shared: Arc<Mutex<Shared>>, ctl: Arc<Ctl>) {
-    let _ = std::thread::Builder::new().name("rustcord-video-audio".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("altair-video-audio".into()).spawn(move || {
         let (tx, rx) = sync_channel::<Block>(AUDIO_QUEUE);
         let mut rx = Some(rx);
         let gen = std::cell::Cell::new(ctl.audio_gen.load(Ordering::Relaxed));

@@ -1,7 +1,7 @@
--- One row per RustCord user. `k` is a SHA-256 of the Discord user ID (never
+-- One row per Altair user. `k` is a SHA-256 of the Discord user ID (never
 -- the ID itself); `joined` and `seen` are Unix seconds; `hidden` is the
--- "Show that I use RustCord" setting turned off; `owner` is a SHA-256 of the
--- secret of the RustCord that claimed the row (NULL: not claimed yet).
+-- "Show that I use Altair" setting turned off; `owner` is a SHA-256 of the
+-- secret of the Altair that claimed the row (NULL: not claimed yet).
 CREATE TABLE IF NOT EXISTS users (
   k      TEXT PRIMARY KEY,
   joined INTEGER NOT NULL,

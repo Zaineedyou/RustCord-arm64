@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // files `crates/discord-voice/src/audio.rs` and `crates/platform/src/audio.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: the system default devices (followed when they change) or the devices
+// Altair changes: the system default devices (followed when they change) or the devices
 // chosen in settings (`settings.rs`), microphone/speaker volume and RNNoise "Voice
 // Isolation" from those settings, echo cancellation fed with what the speakers played
 // (`echo.rs`), a loopback mic test, no preview, a fixed energy gate for sending, and

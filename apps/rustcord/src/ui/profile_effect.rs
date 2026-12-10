@@ -4,7 +4,7 @@
 //! place on the effect's clock. Follows Discord web's player (module 971217,
 //! read 2026-12-01).
 
-use super::RustCord;
+use super::Altair;
 use discord::model::Id;
 use eframe::egui::{self, vec2, Color32, Rect, Ui};
 use serde_json::Value;
@@ -54,7 +54,7 @@ fn phase(time: f64, start: f64, duration: f64, looped: bool, loop_delay: f64) ->
     }
 }
 
-impl RustCord {
+impl Altair {
     /// The profile effect `user` wears (in `guild`), asking Discord what it
     /// is made of the first time.
     pub(super) fn want_profile_effect(&mut self, user: Id, guild: Option<Id>) -> Option<Id> {

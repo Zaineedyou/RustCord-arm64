@@ -1,12 +1,12 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // files `crates/discord-voice/src/screen.rs` and `crates/client-core/src/screen.rs`
 // (`Settings`).
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: screen capture on Windows and Linux (macOS capture removed; other
+// Altair changes: screen capture on Windows and Linux (macOS capture removed; other
 // platforms report that sharing is unsupported; Linux capture is in `screen/*_linux.rs`,
-// adapted from a later Serein); cameras on Windows and, experimentally, macOS; RustCord's
+// adapted from a later Serein); cameras on Windows and, experimentally, macOS; Altair's
 // quality presets and Discord-like bitrates; a
 // downscaled (1280 wide), demand-driven preview instead of a full-size one; raw frame
 // buffers recycled between capture and encoder; 5 s keyframe interval; statistics.
@@ -85,7 +85,7 @@ pub(crate) const MAX_SHARE_HEIGHT: u32 = 2160;
 pub(crate) enum SourceId {
     Display(u64),
     Window(u64),
-    /// RustCord: a webcam (see `screen/camera_windows.rs` and `screen/camera_macos.rs`).
+    /// Altair: a webcam (see `screen/camera_windows.rs` and `screen/camera_macos.rs`).
     Camera(u64),
     /// Linux: the desktop's screen-sharing portal asks which screen or window once the
     /// share starts, so the picture is sized after that pick ([`Settings::fitted_to`]).

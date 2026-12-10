@@ -1,14 +1,14 @@
-# RustCord registry
+# Altair registry
 
-The small service behind the RustCord badge. It keeps one row per RustCord user:
+The small service behind the Altair badge. It keeps one row per Altair user:
 
 | column   | what it is                                                          |
 | -------- | ------------------------------------------------------------------- |
 | `k`      | SHA-256 of `rustcord-user:<Discord user ID>` (never the ID itself)  |
 | `joined` | when that user first showed up (the service's clock, Unix seconds)  |
-| `seen`   | their last hello (RustCord says hello every 5 minutes while open)   |
-| `hidden` | "Show that I use RustCord" turned off                               |
-| `owner`  | SHA-256 of the secret of the RustCord that claimed the row          |
+| `seen`   | their last hello (Altair says hello every 5 minutes while open)   |
+| `hidden` | "Show that I use Altair" turned off                               |
+| `owner`  | SHA-256 of the secret of the Altair that claimed the row          |
 
 Nothing else is stored: no names, tokens, IP addresses or messages. The secret is a random value
 RustCord makes on the user's PC (one per account, worked out from one per install, so two accounts
@@ -23,7 +23,7 @@ can only ask about users whose IDs it already has (the profiles it is drawing, 5
 node server/dev.mjs
 ```
 
-Then start RustCord with `RUSTCORD_REGISTRY_URL=http://127.0.0.1:8787`. Tests: `node --test server/test.mjs`.
+Then start Altair with `ALTAIR_REGISTRY_URL=http://127.0.0.1:8787`. Tests: `node --test server/test.mjs`.
 
 ## Put it online (Cloudflare Workers, free plan)
 
@@ -36,7 +36,7 @@ You need a Cloudflare account (free, no card). From this folder:
 3. `npx wrangler d1 execute rustcord-registry --remote --file=schema.sql`
 4. `npx wrangler deploy` (prints the address, like `https://rustcord-registry.<you>.workers.dev`)
 
-Build RustCord with that address in the `RUSTCORD_REGISTRY_URL` environment variable, or put it
+Build Altair with that address in the `ALTAIR_REGISTRY_URL` environment variable, or put it
 on the first line of a file `registry-url.local` in the repository root (also in `.gitignore`),
 which `build-installer.cmd` reads. A build without either has no registry.
 
@@ -49,21 +49,21 @@ project create rustcord-registry --production-branch main --force` and `npx wran
 ## What it does not do
 
 - **It can't prove who is who.** A hello is not tied to a Discord login (that would mean sending
-  Discord tokens to this service, which RustCord never does). What it does instead: a row belongs
-  to the first RustCord that sends a secret with it, and from then on only that secret can say
+  Discord tokens to this service, which Altair never does). What it does instead: a row belongs
+  to the first Altair that sends a secret with it, and from then on only that secret can say
   hello for it or hide it. So nobody can take down or revive someone else's badge, and a hidden row
   is never shown, or shown to exist, to anyone else (their hello just makes a new row). What's left:
   someone who writes their own client can still claim a key that has no row yet, and so give a badge
-  to a person who doesn't use RustCord. A join date can't be changed once it exists.
-- **A lost secret waits 30 days.** A RustCord reinstalled with its settings deleted, or a second PC
+  to a person who doesn't use Altair. A join date can't be changed once it exists.
+- **A lost secret waits 30 days.** A Altair reinstalled with its settings deleted, or a second PC
   on the same account, has another secret: its hellos get 403 while the first one still says hello.
   Once nobody has said hello for a row in 30 days, the next secret claims it, with its join date.
-- **Rows from before owners** (RustCord 0.4.47 and older send no secret) belong to the first secret
+- **Rows from before owners** (Altair 0.4.47 and older send no secret) belong to the first secret
   that says hello or bye for them. A row such a version hid starts over with a new date when shown
   again, because the service can't tell its owner from anyone else.
 - **It can be asked about anyone.** Whoever has a list of Discord user IDs can ask which of them
-  use RustCord and when they were last seen. That is what the badge shows anyway, and why
-  "Show that I use RustCord" is off until you turn it on.
+  use Altair and when they were last seen. That is what the badge shows anyway, and why
+  "Show that I use Altair" is off until you turn it on.
 - **No rate limiting of its own.** Add a Cloudflare rate-limiting rule on `/v1/*` if it's abused.
 - **Free-plan size.** D1's free plan allows 100,000 row writes a day; a user open all day writes
   288, so roughly 350 all-day users before it needs the paid plan or a longer hello interval

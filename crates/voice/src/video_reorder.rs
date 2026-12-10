@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/video_reorder.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: the window holds a whole 1440p/4K keyframe (2048 packets, 2.5 MiB)
+// Altair changes: the window holds a whole 1440p/4K keyframe (2048 packets, 2.5 MiB)
 // while a hole in it is being repaired, instead of resetting (and requesting yet another
 // large keyframe) once 512 packets or 512 KiB queue behind it; repair statistics are
 // test-only.

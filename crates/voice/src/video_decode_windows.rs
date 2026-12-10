@@ -1,4 +1,4 @@
-// RustCord's own (MIT OR Apache-2.0, like the rest of this crate). The transform handling
+// Altair's own (MIT OR Apache-2.0, like the rest of this crate). The transform handling
 // follows Serein's `crates/platform/src/video/live_windows.rs` and `media_foundation.rs`
 // (`dxgi_manager`) at a0e72cc, MIT OR Apache-2.0. See crates/voice/NOTICE.md.
 //! Media Foundation H.264 decoding for watched Go Live streams.
@@ -106,7 +106,7 @@ pub(crate) struct Decoder {
     transform: IMFTransform,
     staging: Option<Staging>,
     gpu: Option<Gpu>,
-    /// RustCord's reusable output sample when the transform does not allocate its own.
+    /// Altair's reusable output sample when the transform does not allocate its own.
     own: Option<(IMFSample, u32)>,
     format: Option<Format>,
     provides_samples: bool,
@@ -191,7 +191,7 @@ impl Decoder {
         self.hardware_output
     }
 
-    /// Whether GPU pictures are read through RustCord's staging texture (not Media Foundation's
+    /// Whether GPU pictures are read through Altair's staging texture (not Media Foundation's
     /// slower fallback read-back).
     #[cfg(test)]
     pub fn staged(&self) -> bool {
@@ -301,7 +301,7 @@ impl Decoder {
         }
     }
 
-    /// RustCord's output sample, reused while the transform asks for the same buffer size.
+    /// Altair's output sample, reused while the transform asks for the same buffer size.
     fn output_sample(&mut self) -> Result<IMFSample, &'static str> {
         // SAFETY: Stream info and allocations on the owning thread; sizes are bounded.
         unsafe {
@@ -344,8 +344,8 @@ impl Decoder {
                 Some(self.output_sample()?)
             };
             // SAFETY: The output struct is fully initialized. A sample the transform
-            // provides is owned by RustCord after the call and released at the end of this
-            // iteration; RustCord's own sample is only borrowed by the call.
+            // provides is owned by Altair after the call and released at the end of this
+            // iteration; Altair's own sample is only borrowed by the call.
             let sample = unsafe {
                 let mut output = MFT_OUTPUT_DATA_BUFFER {
                     dwStreamID: 0,

@@ -1,9 +1,9 @@
-// RustCord voice: a Discord voice client adapted from Serein
+// Altair voice: a Discord voice client adapted from Serein
 // (https://github.com/ViceVerse-cz/Serein, commit a0e72cc, `crates/discord-voice` and the
 // call glue in `apps/desktop/src/voice.rs`, `screen.rs`, `watch.rs`).
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
-//! Discord voice and Go Live for RustCord.
+//! Discord voice and Go Live for Altair.
 //!
 //! The main gateway (opcode 4, `VOICE_STATE_UPDATE`, `VOICE_SERVER_UPDATE`, and for Go Live
 //! opcodes 18/19/20 with `STREAM_CREATE`/`STREAM_SERVER_UPDATE`/`STREAM_DELETE`) stays with the
@@ -1050,8 +1050,8 @@ impl VoiceHandle {
     /// Go Live: capture `source`, encode H.264 (Media Foundation hardware encoder on Windows,
     /// NVENC or VA-API through GStreamer on Linux, OpenH264 as the fallback) and send it on a
     /// second voice connection that shares this call's DAVE identity. `with_audio` also sends
-    /// what this computer plays, except RustCord itself (process loopback: Windows build
-    /// 20348+ leaves out RustCord's process tree, Windows 10 from version 2004 captures every
+    /// what this computer plays, except Altair itself (process loopback: Windows build
+    /// 20348+ leaves out Altair's process tree, Windows 10 from version 2004 captures every
     /// other application and mixes them; on older Windows the share continues without audio;
     /// Linux captures every other application through PulseAudio or PipeWire and mixes them).
     /// A Linux portal source captures what [`ScreenSource::pick`] approved, or opens the

@@ -3,7 +3,7 @@
 //! state in egui's temp memory.
 
 use super::{Act, Btn, Theme};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::style::{bold, icon, icon_font, overlay};
 use discord::model::{GuildEmoji, Id, User};
@@ -31,10 +31,10 @@ impl<Op> Default for Calls<Op> {
 
 impl<Op: Clone + 'static> Calls<Op> {
     /// Start a call: `send` makes it, answering under the tag it's given.
-    pub(super) fn start(&mut self, acts: &mut Vec<Act>, op: Op, send: impl FnOnce(&mut RustCord, &str) + 'static) {
+    pub(super) fn start(&mut self, acts: &mut Vec<Act>, op: Op, send: impl FnOnce(&mut Altair, &str) + 'static) {
         let tag = format!("ss:page-call:{}", super::next_seq());
         self.0.push((tag.clone(), op));
-        acts.push(Act::Run(Box::new(move |app: &mut RustCord| send(app, &tag))));
+        acts.push(Act::Run(Box::new(move |app: &mut Altair| send(app, &tag))));
     }
 
     /// Is a call like this in flight?
@@ -43,14 +43,14 @@ impl<Op: Clone + 'static> Calls<Op> {
     }
 
     /// Hand the calls Discord has answered to `done` (run after the frame,
-    /// with `&mut RustCord`).
-    pub(super) fn poll(&mut self, app: &RustCord, acts: &mut Vec<Act>, done: fn(&mut RustCord, Op, Result<Value, String>)) {
+    /// with `&mut Altair`).
+    pub(super) fn poll(&mut self, app: &Altair, acts: &mut Vec<Act>, done: fn(&mut Altair, Op, Result<Value, String>)) {
         self.0.retain(|(tag, op)| {
             if app.api_result(tag).is_none() {
                 return true;
             }
             let (tag, op) = (tag.clone(), op.clone());
-            acts.push(Act::Run(Box::new(move |app: &mut RustCord| {
+            acts.push(Act::Run(Box::new(move |app: &mut Altair| {
                 if let Some(r) = app.api_take(&tag) {
                     done(app, op, r);
                 }
@@ -66,7 +66,7 @@ pub(super) fn page_state<T: Clone + Default + Send + Sync + 'static>(ui: &Ui, id
 }
 
 /// Change a page's state from an `Act::Run` (after the frame was drawn).
-pub(super) fn with_state<T: Clone + Default + Send + Sync + 'static>(app: &RustCord, id: egui::Id, f: impl FnOnce(&mut T)) {
+pub(super) fn with_state<T: Clone + Default + Send + Sync + 'static>(app: &Altair, id: egui::Id, f: impl FnOnce(&mut T)) {
     app.ctx.data_mut(|d| f(d.get_temp_mut_or_default::<T>(id)));
 }
 
@@ -468,7 +468,7 @@ impl StickerForm {
     }
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_stickers(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         super::title(ui, t, "Stickers");
         let Some(gs) = self.store.guilds.get(&g) else { return };
@@ -585,7 +585,7 @@ impl RustCord {
                         }
                     });
                     if file_row(ui, t, "File*", file.as_ref(), "PNG, APNG or GIF, 320x320 px, up to 512 KB.") {
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| pick_sticker(app, g))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| pick_sticker(app, g))));
                     }
                     sticker_fields(ui, t, form);
                 });
@@ -664,7 +664,7 @@ fn upload_file(ui: &Ui, page: egui::Id) -> Option<Upload> {
     ui.data(|d| d.get_temp::<Option<Upload>>(page.with("file"))).flatten()
 }
 
-fn set_upload_file(app: &RustCord, page: egui::Id, file: Option<Upload>) {
+fn set_upload_file(app: &Altair, page: egui::Id, file: Option<Upload>) {
     let old = app.ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<Option<Upload>>(page.with("file")), file));
     if let Some(old) = old {
         app.ctx.forget_image(&old.uri);
@@ -695,7 +695,7 @@ fn sticker_fields(ui: &mut Ui, t: &Theme, form: &mut StickerForm) {
 }
 
 /// "Browse": pick the sticker file (after the frame: the file dialog blocks).
-fn pick_sticker(app: &mut RustCord, g: Id) {
+fn pick_sticker(app: &mut Altair, g: Id) {
     let Some(path) = rfd::FileDialog::new().set_title(tr("Upload Sticker")).add_filter(tr("Stickers"), &["png", "apng", "gif"]).pick_file() else {
         return;
     };
@@ -715,7 +715,7 @@ fn pick_sticker(app: &mut RustCord, g: Id) {
     }
 }
 
-fn sticker_done(app: &mut RustCord, call: StickerCall, r: Result<Value, String>) {
+fn sticker_done(app: &mut Altair, call: StickerCall, r: Result<Value, String>) {
     let v = match r {
         Ok(v) => v,
         Err(e) => {
@@ -833,14 +833,14 @@ impl SoundForm {
 }
 
 /// The loaded sound list (`{"items": [...]}`), to change in place.
-fn sound_items(app: &mut RustCord, g: Id) -> Option<&mut Vec<Value>> {
+fn sound_items(app: &mut Altair, g: Id) -> Option<&mut Vec<Value>> {
     match app.api_results.get_mut(&tag_sounds(g)) {
         Some(Ok(v)) => v.get_mut("items").and_then(Value::as_array_mut),
         _ => None,
     }
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_soundboard(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         super::title(ui, t, "Soundboard");
         super::help(
@@ -914,7 +914,7 @@ impl RustCord {
                 .on_hover_text(tr("Preview"))
                 .clicked()
             {
-                acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.play_sound(id, volume))));
+                acts.push(Act::Run(Box::new(move |app: &mut Altair| app.play_sound(id, volume))));
             }
             let mut x = row.left() + 46.0;
             let emoji = match super::vid(v, "emoji_id") {
@@ -963,12 +963,12 @@ impl RustCord {
                 let ok = file.is_some() && form.valid(server) && !busy;
                 let out = dialog(ui, t, "Upload Sound", if busy { "Uploading…" } else { "Upload" }, Btn::Primary, ok, |ui| {
                     if file_row(ui, t, "File*", file.as_ref(), "MP3 or OGG, up to 512 KB and 5.2 seconds long.") {
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| pick_sound(app, g))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| pick_sound(app, g))));
                     }
                     if let Some(f) = &file {
                         if super::link(ui, "Preview", t.text_link).clicked() {
                             let (bytes, gain) = (f.bytes.clone(), form.volume / 100.0);
-                            acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.audio.play_effect(bytes, gain))));
+                            acts.push(Act::Run(Box::new(move |app: &mut Altair| app.audio.play_effect(bytes, gain))));
                         }
                         ui.add_space(12.0);
                     }
@@ -993,7 +993,7 @@ impl RustCord {
                 let out = dialog(ui, t, "Edit Sound", if busy { "Saving…" } else { "Save" }, Btn::Primary, form.valid(server) && !busy, |ui| {
                     if super::link(ui, "Preview", t.text_link).clicked() {
                         let gain = form.volume / 100.0;
-                        acts.push(Act::Run(Box::new(move |app: &mut RustCord| app.play_sound(id, gain))));
+                        acts.push(Act::Run(Box::new(move |app: &mut Altair| app.play_sound(id, gain))));
                     }
                     ui.add_space(12.0);
                     sound_fields(ui, t, form, server);
@@ -1040,7 +1040,7 @@ fn sound_fields(ui: &mut Ui, t: &Theme, form: &mut SoundForm, server: &[GuildEmo
 }
 
 /// "Browse": pick the sound file (after the frame: the file dialog blocks).
-fn pick_sound(app: &mut RustCord, g: Id) {
+fn pick_sound(app: &mut Altair, g: Id) {
     let Some(path) = rfd::FileDialog::new().set_title(tr("Upload Sound")).add_filter(tr("Sounds"), &["mp3", "ogg"]).pick_file() else {
         return;
     };
@@ -1064,7 +1064,7 @@ fn pick_sound(app: &mut RustCord, g: Id) {
     set_upload_file(app, sounds_id(g), Some(f));
 }
 
-fn sound_done(app: &mut RustCord, call: SoundCall, r: Result<Value, String>) {
+fn sound_done(app: &mut Altair, call: SoundCall, r: Result<Value, String>) {
     let v = match r {
         Ok(v) => v,
         Err(e) => {

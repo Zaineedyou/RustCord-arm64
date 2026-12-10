@@ -1,10 +1,10 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/jitter.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //! Fixed 40ms startup with a bounded reorder window for 2.5-120 ms Opus packets.
 //!
-//! RustCord: the window holds 32 packets (640 ms of 20 ms speech) instead of eight. When
+//! Altair: the window holds 32 packets (640 ms of 20 ms speech) instead of eight. When
 //! the media thread wakes late, everything that arrived meanwhile is pushed at once; an
 //! eight-packet window treated the ninth as a jump and threw the speech before it away.
 //! A window that stays deeper than `DEEP` of audio is shortened by one packet every half

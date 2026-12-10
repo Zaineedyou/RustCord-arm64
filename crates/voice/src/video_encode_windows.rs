@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/video_encode_windows.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: screen sharing only (the camera's Baseline profile and I420 entry
+// Altair changes: screen sharing only (the camera's Baseline profile and I420 entry
 // point removed); `Config` moved here from `video_encode.rs`; the keyframe interval comes
 // from the caller; a half-second rate-control buffer bounds keyframe size; a picture over
 // the transport limit is reported as `OVERSIZED` (dropped) instead of a failed encoder.
@@ -304,8 +304,8 @@ impl Encoder {
     }
 
     fn take_output(&self) -> Result<(Vec<u8>, bool), &'static str> {
-        // SAFETY: The output struct is fully initialized. RustCord takes ownership of either the
-        // transform-provided sample or RustCord's cloned sample before releasing its native fields.
+        // SAFETY: The output struct is fully initialized. Altair takes ownership of either the
+        // transform-provided sample or Altair's cloned sample before releasing its native fields.
         unsafe {
             let own = if self.provides_samples {
                 None

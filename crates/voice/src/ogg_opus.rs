@@ -8,7 +8,7 @@
 use opus2::{Channels, Decoder};
 use std::time::Duration;
 
-/// The rate RustCord decodes Opus at.
+/// The rate Altair decodes Opus at.
 pub const OPUS_RATE: u32 = 48_000;
 
 /// Most samples per channel one Opus packet holds (120 ms).

@@ -2,7 +2,7 @@
 //! everyone who used the selected one on the right. Opened by clicking a
 //! reaction's tooltip, or "View Reactions" in a message's menu.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font};
 use discord::model::{Id, ReactionEmoji, User};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke};
@@ -27,7 +27,7 @@ fn emoji_image(e: &ReactionEmoji) -> Option<String> {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Open the dialog on `emoji` (or the first reaction).
     pub fn open_reactions(&mut self, channel: Id, msg: Id, emoji: Option<&ReactionEmoji>) {
         let selected = self

@@ -1,9 +1,9 @@
-//! Watching a video quest inside RustCord. The quest's MP4 is downloaded,
+//! Watching a video quest inside Altair. The quest's MP4 is downloaded,
 //! decoded frame by frame with Windows' Media Foundation at real speed and
 //! shown in a player window. While it plays, the watched time is reported to
 //! Discord the way its own client does (`POST /quests/{id}/video-progress`
 //! with `{"timestamp": seconds}`), so the quest completes when you've watched
-//! enough. (No sound yet: RustCord's player is picture-only.)
+//! enough. (No sound yet: Altair's player is picture-only.)
 
 use discord::model::Id;
 use eframe::egui::{self, ColorImage};
@@ -34,7 +34,7 @@ pub struct QuestVideo {
     pub reported: f64,
     pub completed: bool,
     pub size: (u32, u32),
-    /// Send watch time to Discord (off only for RustCord's own testing).
+    /// Send watch time to Discord (off only for Altair's own testing).
     pub report: bool,
     /// Not a quest: any clip shown in this pop-up (Discord's "How Boosting
     /// Works" on the Server Boosts page). No quest wording, nothing reported.
@@ -61,7 +61,7 @@ impl QuestVideo {
         let shared = Arc::new(Mutex::new(Shared { loading: true, position: start_at, ..Default::default() }));
         let stop = Arc::new(AtomicBool::new(false));
         let (sh, st, ctx2) = (shared.clone(), stop.clone(), ctx.clone());
-        let _ = std::thread::Builder::new().name("rustcord-quest-video".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("altair-quest-video".into()).spawn(move || {
             let fail = |e: String| {
                 if let Ok(mut s) = sh.lock() {
                     s.error = Some(e);

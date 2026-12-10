@@ -1,10 +1,10 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/presentation.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: the call mixes stream PCM into its own speaker frame and reports an
-// estimated playout time (RustCord's device queue carries plain PCM), so `PlaybackFrame`
+// Altair changes: the call mixes stream PCM into its own speaker frame and reports an
+// estimated playout time (Altair's device queue carries plain PCM), so `PlaybackFrame`
 // lost its call-mixing helpers.
 //! Session-only media timing. The audio callback publishes device playback timing
 //! with atomics; video rendering reads it without touching codecs or audio devices.

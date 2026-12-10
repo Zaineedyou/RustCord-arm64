@@ -635,18 +635,18 @@ pub struct Glyph {
     /// Index into [`LayoutJob::sections`]. Decides color etc.
     pub section_index: u32,
 
-    /// RustCord: the Unicode bidirectional level. Odd levels run right to
+    /// Altair: the Unicode bidirectional level. Odd levels run right to
     /// left: the character then starts at its glyph's right edge.
     pub bidi_level: u8,
 
-    /// RustCord: part of a right-to-left shaped cluster that isn't placed on
+    /// Altair: part of a right-to-left shaped cluster that isn't placed on
     /// the pixel grid yet (that happens once its row is in visual order):
     /// `pos.x` is still the exact pen position and `uv_rect` isn't shifted to it.
     pub(crate) unsnapped: bool,
 }
 
 impl Glyph {
-    /// RustCord: laid out right to left (see [`Self::bidi_level`]).
+    /// Altair: laid out right to left (see [`Self::bidi_level`]).
     #[inline]
     pub fn is_rtl(&self) -> bool {
         self.bidi_level % 2 == 1
@@ -718,7 +718,7 @@ impl Row {
         self.char_count_excluding_newline()
     }
 
-    /// RustCord: [`Self::char_at`] for a row with right-to-left text, where
+    /// Altair: [`Self::char_at`] for a row with right-to-left text, where
     /// the characters aren't in order across: the glyph nearest `desired_x`,
     /// then the side of it the cursor goes (the start of a right-to-left
     /// character is on its right).
@@ -745,7 +745,7 @@ impl Row {
     }
 
     pub fn x_offset(&self, column: usize) -> f32 {
-        // RustCord: a right-to-left character starts at its right edge, and a
+        // Altair: a right-to-left character starts at its right edge, and a
         // row ending in one ends at that character's left edge.
         match self.glyphs.get(column) {
             Some(glyph) if glyph.is_rtl() => glyph.max_x(),

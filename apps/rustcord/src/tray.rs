@@ -1,8 +1,8 @@
 //! The notification-area (tray) icon, like Discord's: click it to bring
-//! RustCord up; right-click for its menu (dark, laid out like Discord's: the
-//! name, Open RustCord, the call's Mute / Deafen / voice settings while in
-//! one, Check For Updates..., then RustCord's own About, Reset RustCord and
-//! Restart, and Quit RustCord). On Windows the icon also shows how you are,
+//! Altair up; right-click for its menu (dark, laid out like Discord's: the
+//! name, Open Altair, the call's Mute / Deafen / voice settings while in
+//! one, Check For Updates..., then Altair's own About, Reset Altair and
+//! Restart, and Quit Altair). On Windows the icon also shows how you are,
 //! as Discord's does. Also: closing the window to it on Windows, and
 //! Windows 11's rounded corners for the frameless window.
 //!
@@ -27,11 +27,11 @@ pub enum TrayAction {
     ToggleDeafen,
     #[cfg(windows)]
     VoiceSettings,
-    /// Confirmed: log out, clear RustCord's settings and cache, restart.
+    /// Confirmed: log out, clear Altair's settings and cache, restart.
     Reset,
     Restart,
     Quit,
-    /// A RustCord notification was clicked.
+    /// A Altair notification was clicked.
     Notification,
     /// Linux: the desktop started showing status notifier items again.
     #[cfg(target_os = "linux")]
@@ -89,7 +89,7 @@ pub fn taskbar_restarted() -> bool {
     false
 }
 
-/// macOS: the badge on RustCord's Dock icon, as Discord's app shows it: the
+/// macOS: the badge on Altair's Dock icon, as Discord's app shows it: the
 /// mention count, or a dot for unread messages.
 #[cfg(target_os = "macos")]
 pub fn set_badge(_: isize, badge: Badge) {
@@ -107,7 +107,7 @@ pub fn set_badge(_: isize, badge: Badge) {
 
 /// macOS: an Edit menu (Undo, Redo, Cut, Copy, Paste, Select All) in the
 /// menu bar. Web views (the login page, captchas) only get Cmd+C / Cmd+V
-/// through one (#21). RustCord's own text fields read those keys
+/// through one (#21). Altair's own text fields read those keys
 /// themselves: the items are off while nothing in the window answers them,
 /// so the keys reach the window as before.
 #[cfg(target_os = "macos")]
@@ -185,12 +185,12 @@ mod linux {
             "rustcord".into()
         }
         fn title(&self) -> String {
-            "RustCord".into()
+            "Altair".into()
         }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             icon()
         }
-        /// Left click, like Windows' tray icon: bring RustCord up.
+        /// Left click, like Windows' tray icon: bring Altair up.
         fn activate(&mut self, _x: i32, _y: i32) {
             self.send(TrayAction::Open);
         }
@@ -222,7 +222,7 @@ mod linux {
         }
     }
 
-    /// RustCord's icon at the sizes panels ask for. A host scales whatever it
+    /// Altair's icon at the sizes panels ask for. A host scales whatever it
     /// gets, but a few exact sizes stay crisp.
     fn icon() -> Vec<ksni::Icon> {
         static ICON: OnceLock<Vec<ksni::Icon>> = OnceLock::new();
@@ -369,15 +369,15 @@ mod win {
     static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
     /// Explorer restarted since [`taskbar_restarted`] last asked (the badge went with it).
     static TASKBAR_RESTARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    /// What another RustCord program (a second launch, the installer) sends
-    /// this window to have RustCord quit as the tray menu's Quit does, with
+    /// What another Altair program (a second launch, the installer) sends
+    /// this window to have Altair quit as the tray menu's Quit does, with
     /// its settings saved; the answer 1 means it is quitting (versions before
     /// 0.4.41 answer 0). taskkill's polite close can't do that: it only
-    /// sends the window to the tray ("Minimize RustCord to System Tray"),
+    /// sends the window to the tray ("Minimize Altair to System Tray"),
     /// and once it's there it doesn't reach it at all. (The setup sends it
     /// too: apps/setup/src/lib.rs.)
-    const QUIT_MESSAGE: &str = "RustCordQuit";
-    const CLASS: &str = "RustCordTrayWindow";
+    const QUIT_MESSAGE: &str = "AltairQuit";
+    const CLASS: &str = "AltairTrayWindow";
     static QUIT: AtomicIsize = AtomicIsize::new(0);
     /// The window's extended style from before it went to the tray.
     static EX_STYLE: AtomicIsize = AtomicIsize::new(0);
@@ -400,11 +400,11 @@ mod win {
         let (tx, rx) = std::sync::mpsc::channel();
         TX.set(Mutex::new(tx)).ok()?;
         let _ = CTX.set(ctx);
-        std::thread::Builder::new().name("rustcord-tray".into()).spawn(|| unsafe { run() }).ok()?;
+        std::thread::Builder::new().name("altair-tray".into()).spawn(|| unsafe { run() }).ok()?;
         Some(rx)
     }
 
-    /// Other RustCords' tray windows on this desktop, with their process ids.
+    /// Other Altairs' tray windows on this desktop, with their process ids.
     fn other_tray_windows() -> Vec<(HWND, u32)> {
         let class = wide(CLASS);
         let mut found = Vec::new();
@@ -422,7 +422,7 @@ mod win {
         }
     }
 
-    /// Ask every other RustCord to quit, with its settings saved. How many
+    /// Ask every other Altair to quit, with its settings saved. How many
     /// are quitting (versions before 0.4.41 don't know the message).
     pub fn ask_others_to_quit() -> usize {
         let name = wide(QUIT_MESSAGE);
@@ -436,7 +436,7 @@ mod win {
         quitting
     }
 
-    /// Whether another RustCord is still running (its tray window goes away
+    /// Whether another Altair is still running (its tray window goes away
     /// as it quits).
     pub fn others_running() -> bool {
         !other_tray_windows().is_empty()
@@ -453,7 +453,7 @@ mod win {
         }
     }
 
-    /// A Windows notification from the tray icon (silent: RustCord plays its
+    /// A Windows notification from the tray icon (silent: Altair plays its
     /// own sound). Clicking it sends [`TrayAction::Notification`].
     pub fn notify(title: &str, text: &str) {
         let h = TRAY_HWND.load(Ordering::Acquire);
@@ -845,7 +845,7 @@ mod win {
     /// then is dropped. In the tray the window is still "visible" (minimized
     /// off the screen, see [`to_tray`]) but a tool window, which has no button.
     pub fn has_taskbar_button(hwnd: isize) -> bool {
-        // SAFETY: plain queries on RustCord's own window.
+        // SAFETY: plain queries on Altair's own window.
         hwnd != 0 && unsafe { IsWindowVisible(hwnd as HWND) != 0 && GetWindowLongW(hwnd as HWND, GWL_EXSTYLE) & WS_EX_TOOLWINDOW as i32 == 0 }
     }
 
@@ -854,7 +854,7 @@ mod win {
         TASKBAR_RESTARTED.swap(false, Ordering::AcqRel)
     }
 
-    /// Flash RustCord's taskbar button, as Discord's window does for a
+    /// Flash Altair's taskbar button, as Discord's window does for a
     /// notification (Chromium's `FlashFrame`): four flashes, then the button
     /// stays highlighted until the window is brought up, when Windows clears it.
     pub fn flash_taskbar(hwnd: isize) {
@@ -862,11 +862,11 @@ mod win {
             return;
         }
         let info = FLASHWINFO { cbSize: std::mem::size_of::<FLASHWINFO>() as u32, hwnd: hwnd as HWND, dwFlags: FLASHW_TRAY, uCount: 4, dwTimeout: 0 };
-        // SAFETY: a filled-in FLASHWINFO naming RustCord's own window.
+        // SAFETY: a filled-in FLASHWINFO naming Altair's own window.
         unsafe { FlashWindowEx(&info) };
     }
 
-    /// Put the badge on RustCord's taskbar button (call from the UI thread).
+    /// Put the badge on Altair's taskbar button (call from the UI thread).
     pub fn set_badge(hwnd: isize, badge: super::Badge) {
         use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
         use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList};
@@ -906,7 +906,7 @@ mod win {
     }
 
     /// Give `hwnd` the keyboard back if a child window (an embedded player's
-    /// WebView2) has it. Only while RustCord is the foreground window.
+    /// WebView2) has it. Only while Altair is the foreground window.
     pub fn take_keyboard_focus(hwnd: isize) {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
         unsafe {
@@ -917,9 +917,9 @@ mod win {
         }
     }
 
-    /// "Minimize RustCord to System Tray": the window leaves the taskbar and
+    /// "Minimize Altair to System Tray": the window leaves the taskbar and
     /// Alt+Tab (it becomes a tool window) and is minimized. It isn't hidden:
-    /// Windows sends a hidden window no paint messages, and RustCord's frames
+    /// Windows sends a hidden window no paint messages, and Altair's frames
     /// run on those, so it would stop handling anything (its connection, the
     /// tray's own menu) until it came back. The taskbar only looks at the
     /// style when a window is shown, hence hiding it for that moment.
@@ -1042,7 +1042,7 @@ mod win {
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = tray_icon(icon);
-        let tip = wide("RustCord");
+        let tip = wide("Altair");
         for (i, c) in tip.iter().take(nid.szTip.len() - 1).enumerate() {
             nid.szTip[i] = *c;
         }
@@ -1063,9 +1063,9 @@ mod win {
             AppendMenuW(menu, flags, id, w.as_ptr());
         };
         let separator = || AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        add(MF_STRING | MF_GRAYED, 0, "RustCord");
+        add(MF_STRING | MF_GRAYED, 0, "Altair");
         separator();
-        add(MF_STRING, ID_OPEN, tr("Open RustCord"));
+        add(MF_STRING, ID_OPEN, tr("Open Altair"));
         if let Some(call) = call {
             separator();
             let ticked = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
@@ -1104,7 +1104,7 @@ mod win {
                 match (lparam & 0xffff) as u32 {
                     WM_LBUTTONUP => send(TrayAction::Open),
                     WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(hwnd),
-                    // NIN_BALLOONUSERCLICK: RustCord's notification was clicked.
+                    // NIN_BALLOONUSERCLICK: Altair's notification was clicked.
                     0x0405 => send(TrayAction::Notification),
                     _ => {}
                 }
@@ -1119,8 +1119,8 @@ mod win {
                     ID_DEAFEN => send(TrayAction::ToggleDeafen),
                     ID_VOICE_SETTINGS => send(TrayAction::VoiceSettings),
                     ID_RESET => {
-                        let text = wide(crate::i18n::tr("Reset RustCord?\n\nThis logs you out, clears RustCord's cache and resets all of its settings. RustCord restarts afterwards."));
-                        let title = wide(crate::i18n::tr("Reset RustCord"));
+                        let text = wide(crate::i18n::tr("Reset Altair?\n\nThis logs you out, clears Altair's cache and resets all of its settings. Altair restarts afterwards."));
+                        let title = wide(crate::i18n::tr("Reset Altair"));
                         if MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES {
                             send(TrayAction::Reset);
                         }
@@ -1188,7 +1188,7 @@ mod win {
         let class = wide(CLASS);
         let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
-        let title = wide("RustCord tray");
+        let title = wide("Altair tray");
         let hwnd = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_OVERLAPPED, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), hinst, std::ptr::null());
         if hwnd.is_null() {
             log::warn!("tray: couldn't create the tray window");

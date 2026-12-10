@@ -1,5 +1,5 @@
 //! Port of Vencord's AlwaysTrust: links to other sites open without the
-//! "Leaving RustCord" prompt. Off unless switched on, since that prompt is
+//! "Leaving Altair" prompt. Off unless switched on, since that prompt is
 //! what shows where a link really goes.
 
 use crate::{Plugin, PluginMeta};
@@ -11,8 +11,8 @@ impl Plugin for AlwaysTrust {
         PluginMeta {
             id: "AlwaysTrust",
             name: "AlwaysTrust",
-            description: "Opens links to other sites without the \"Leaving RustCord\" prompt. That prompt shows where a link really goes, so only switch this on if you don't need that.",
-            authors: &["RustCord", "p4han"],
+            description: "Opens links to other sites without the \"Leaving Altair\" prompt. That prompt shows where a link really goes, so only switch this on if you don't need that.",
+            authors: &["Altair", "p4han"],
             vencord_equivalent: Some("AlwaysTrust"),
             default_enabled: false,
         }
@@ -29,7 +29,7 @@ mod tests {
         let meta = AlwaysTrust.meta();
         assert_eq!(meta.id, "AlwaysTrust");
         assert!(!meta.default_enabled);
-        let r = crate::Rencord::load(None);
+        let r = crate::Altair::load(None);
         assert!(r.enabled("AlwaysTrust").is_none(), "a fresh config leaves it off");
     }
 }

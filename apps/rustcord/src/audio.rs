@@ -157,7 +157,7 @@ pub struct AudioPlayer {
     pub current: Option<Playing>,
     /// Downloaded files by URL.
     pub cache: HashMap<String, Arc<[u8]>>,
-    /// URL RustCord is downloading in order to play it.
+    /// URL Altair is downloading in order to play it.
     pub waiting_for: Option<String>,
     /// Where to begin a track whose waveform was clicked before it was playing.
     pub start_at: Option<(String, f32)>,
@@ -171,7 +171,7 @@ pub struct AudioPlayer {
 
 /// The sounds Discord's client plays, when it plays them. They are Discord's own files,
 /// fetched from Discord (`discord.com/assets`) once and cached; they are not part of
-/// RustCord, and nothing else stands in for them: until a file has arrived, that cue is
+/// Altair, and nothing else stands in for them: until a file has arrived, that cue is
 /// silent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cue {
@@ -221,7 +221,7 @@ impl Cue {
         Cue::Ringing,
     ];
 
-    /// Every sound RustCord plays: the voice cues above and the message sound.
+    /// Every sound Altair plays: the voice cues above and the message sound.
     pub const FILES: [Cue; 16] = {
         let mut files = [Cue::Message; 16];
         let mut i = 0;

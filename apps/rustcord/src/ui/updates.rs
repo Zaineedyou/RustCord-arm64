@@ -2,7 +2,7 @@
 //! button in the title bar ("Update Ready!") restarts into it, after Discord's
 //! "Briefly leave voice?" when you're in a call.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, medium, overlay, rgba};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Rect, Sense, Stroke};
 
@@ -12,19 +12,19 @@ pub const GREEN: Color32 = Color32::from_rgb(0x3d, 0x9e, 0x60);
 const CRITICAL: Color32 = Color32::from_rgb(0xd2, 0x2d, 0x39);
 const CRITICAL_HOVER: Color32 = Color32::from_rgb(0xa9, 0x23, 0x2e);
 
-/// Discord's strings (its desktop app's, in its web client), with RustCord
+/// Discord's strings (its desktop app's, in its web client), with Altair
 /// for Discord.
 pub const READY: &str = "Update Ready!";
 pub const DOWNLOADING: &str = "Downloading Update";
 const LEAVE_TITLE: &str = "Briefly leave voice?";
-const LEAVE_BODY: &str = "Updating RustCord while in a voice channel will cause you to leave briefly. You\u{2019}re probably going to update anyway but, you know, just warning you.";
+const LEAVE_BODY: &str = "Updating Altair while in a voice channel will cause you to leave briefly. You\u{2019}re probably going to update anyway but, you know, just warning you.";
 const LEAVE_CONFIRM: &str = "Update anyway!";
 
 fn strong(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
 }
 
-impl RustCord {
+impl Altair {
     /// The title bar button or Settings' "Restart": restart into the update,
     /// asking first during a call.
     pub fn install_update(&mut self, ctx: &egui::Context) {
@@ -84,7 +84,7 @@ impl RustCord {
         } else {
             ctx.memory_mut(|m| m.request_focus(ok_id));
         }
-        if confirm && crate::diagnostics::dev_var("RUSTCORD_DEV_VIEW").as_deref() == Ok("update-confirm") {
+        if confirm && crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("update-confirm") {
             self.toast(crate::i18n::tr("Update anyway (test): nothing restarted."), false);
         } else if confirm {
             log::info!("updater: leaving the call to restart into the new version");

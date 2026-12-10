@@ -741,7 +741,7 @@ impl Http {
     pub fn new(token: Option<String>) -> Self {
         let client = discord_client();
         let plain = reqwest::Client::builder()
-            .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Altair/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(60))
             .redirect(https_only_redirects())
             .build()

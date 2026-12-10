@@ -1,4 +1,4 @@
-//! Spam warnings: notices when what RustCord sends looks like a spam bot or
+//! Spam warnings: notices when what Altair sends looks like a spam bot or
 //! an automated account to Discord's anti-abuse (bursts of messages, the
 //! same text over and over, mass mentions, invite links spread across chats,
 //! mass friend-list changes, many new DMs or server joins, heavy API use,
@@ -133,15 +133,15 @@ fn text_hash(s: &str) -> u64 {
 /// The warning for `kind` having happened `n` times.
 pub fn warning(kind: Kind, n: usize) -> Warning {
     let (title, text) = match kind {
-        Kind::ApiBurst => ("RustCord is talking to Discord a lot", format!("{n} requests in 10 seconds. If you're clicking through many channels, profiles or servers quickly, slow down a little: unusually heavy use is something Discord's anti-abuse notices.")),
-        Kind::RateLimited => ("Discord asked RustCord to slow down", format!("Discord answered \"too many requests\" {n} times in the last minute. RustCord waits as asked, but take a break from whatever you're doing quickly.")),
+        Kind::ApiBurst => ("Altair is talking to Discord a lot", format!("{n} requests in 10 seconds. If you're clicking through many channels, profiles or servers quickly, slow down a little: unusually heavy use is something Discord's anti-abuse notices.")),
+        Kind::RateLimited => ("Discord asked Altair to slow down", format!("Discord answered \"too many requests\" {n} times in the last minute. Altair waits as asked, but take a break from whatever you're doing quickly.")),
         Kind::Messages => ("You're sending messages very fast", format!("{n} messages in 10 seconds. Discord's spam filter watches for accounts that post this quickly, and can lock or suspend them. Give it a moment.")),
         Kind::Mentions => ("Mentioning lots of people", format!("{n} messages in 10 minutes pinged {MASS_MENTIONS} or more people, or everyone. Mass mentions are one of the patterns Discord's spam filter and AutoMod act on.")),
         Kind::InviteLinks => ("Posting invite links around", format!("You've posted server invites in {n} different chats in 10 minutes. Spreading invite links across chats and DMs is the classic spam-bot pattern, and Discord suspends accounts for it.")),
         Kind::SameMessage => ("Same message, over and over", format!("You've sent the same text {n} times in a minute. Repeating a message, especially across chats, is what spam bots do, and Discord's filter looks for it.")),
         Kind::Reactions => ("Lots of reactions at once", format!("{n} reactions in 30 seconds. Reacting this fast is a common bot pattern.")),
         Kind::Deletes => ("Deleting messages quickly", format!("{n} messages deleted in a minute. Bulk deleting at this pace looks automated to Discord.")),
-        Kind::FriendList => ("Many friend requests", format!("{n} friend-list changes (requests sent, accepted or removed) in 10 minutes. Discord has locked accounts for this; RustCord already spaces them out, but slow down.")),
+        Kind::FriendList => ("Many friend requests", format!("{n} friend-list changes (requests sent, accepted or removed) in 10 minutes. Discord has locked accounts for this; Altair already spaces them out, but slow down.")),
         Kind::NewDms => ("Messaging lots of people", format!("You've opened {n} DMs in 10 minutes. Messaging many people one after another is one of the main things Discord's anti-spam watches for.")),
         Kind::Joins => ("Joining many servers", format!("{n} servers joined in 10 minutes. Joining servers in quick succession is a common sign of a bot account.")),
         Kind::Creates => ("Creating many servers", format!("{n} servers created in an hour. Making servers in bulk is something Discord's anti-abuse flags.")),

@@ -1,26 +1,26 @@
 // Adapted from Serein (crates/platform/src/login-handoff.js), MIT OR Apache-2.0.
-// Runs only in RustCord's own, freshly created (incognito) login webview.
+// Runs only in Altair's own, freshly created (incognito) login webview.
 // Discord performs the entire login / 2FA / captcha / passkey / QR flow itself.
-// What it asks of Discord's API, RustCord asks for it, on RustCord's own
+// What it asks of Discord's API, Altair asks for it, on Altair's own
 // connection (see "Discord's API" below), so the login Discord hands out is
-// RustCord's from the start. The token goes to RustCord over the webview's
+// Altair's from the start. The token goes to Altair over the webview's
 // private IPC channel, never to the page: the page never connects as a client.
 (() => {
   if (window !== window.top || location.origin !== "https://discord.com") return;
-  const capability = "__RUSTCORD_LOGIN_CAPABILITY__";
+  const capability = "__ALTAIR_LOGIN_CAPABILITY__";
   let delivered = false;
   // Set when Discord answers the login with a suspended account's token: that
   // one only opens Discord's appeal pages, so it is never handed over.
   let suspended = false;
 
-  // Every login page starts signed out. The pages one RustCord run opens share
+  // Every login page starts signed out. The pages one Altair run opens share
   // the engine's private storage, so a page would otherwise sign in by itself
   // with the login an earlier page left there, even one Discord has ended.
   // (A new page has empty sessionStorage; the page's own reloads keep it.)
   try {
-    if (sessionStorage.getItem("rustcord-login") === null) {
+    if (sessionStorage.getItem("altair-login") === null) {
       localStorage.clear();
-      sessionStorage.setItem("rustcord-login", "1");
+      sessionStorage.setItem("altair-login", "1");
     }
   } catch {}
   const apiPath = value => {
@@ -34,7 +34,7 @@
   const isAuth = value => /^\/api\/v\d+\/(auth\/|users\/@me\/remote-auth\/login)/.test(apiPath(value) || "");
 
   // Discord's page reports what you do on it: its "science" events, metrics
-  // and error reports. RustCord sends none of that anywhere else, and not from
+  // and error reports. Altair sends none of that anywhere else, and not from
   // this page either. Those requests end the way they do behind a content
   // blocker (a failed request, which the page is built to shrug off); nothing
   // leaves the PC. Signing in itself is untouched.
@@ -52,15 +52,15 @@
     } catch {}
   }, 0);
 
-  // Status lines for RustCord: `diag` goes to its log, `note` is also shown
+  // Status lines for Altair: `diag` goes to its log, `note` is also shown
   // above the page. Never credential data.
   const post = kind => message => { try { window.ipc.postMessage(kind + capability + String(message).slice(0, 300)); } catch {} };
   const diag = post("diag:");
   const note = post("note:");
 
   // For logins Discord ends at once (#75, #37), the log says how the login
-  // reached RustCord, and which login each step used. A login is only ever
-  // named by a tag: the first 8 hex digits of its SHA-256, as RustCord's own
+  // reached Altair, and which login each step used. A login is only ever
+  // named by a tag: the first 8 hex digits of its SHA-256, as Altair's own
   // log names it. Never the token itself.
   const started = performance.now();
   const since = () => Math.round(performance.now() - started) + " ms";
@@ -96,7 +96,7 @@
     if (traced++ < 25) diag("held back the page's request after sign-in: " + String(method || "GET").toUpperCase() + " " + shape(url) + " (" + since() + ")");
   };
   // The browser's languages and time zone, which Discord's page sends with
-  // the login (system_locale, Accept-Language, X-Discord-Timezone): RustCord's
+  // the login (system_locale, Accept-Language, X-Discord-Timezone): Altair's
   // own requests send the same, or Discord sees the login change hands
   // (#153). Language tags, a zone name and the account's language only.
   const env = extra => {
@@ -139,23 +139,23 @@
   };
 
   // Discord's API. Discord watches which client uses a login. One this
-  // page's browser engine signed in with and RustCord used a second later is
+  // page's browser engine signed in with and Altair used a second later is
   // a login changing hands: another connection, other cookies, and another
   // browser in its properties (the page names its engine by its client hints
   // and vendor: "Edge" in WebView2, "Safari" in WebKitGTK). Discord ended
   // such logins moments after they started (#153). So the page's requests to
-  // Discord's API go to RustCord, which makes them on its own connection to
+  // Discord's API go to Altair, which makes them on its own connection to
   // discord.com, as itself, and gives the page Discord's answer as it came.
   // None goes out from the page itself. The login is born in the client that
   // uses it, as in a browser tab. An answer that carries the login stops at
-  // RustCord, which reads it there: the page never holds it, so it never
-  // starts Discord's app with it. RustCord makes only what the page asks for.
-  const answerName = "__RUSTCORD_ANSWER__";
-  const maxRequest = __RUSTCORD_MAX_REQUEST__;
+  // Altair, which reads it there: the page never holds it, so it never
+  // starts Discord's app with it. Altair makes only what the page asks for.
+  const answerName = "__ALTAIR_ANSWER__";
+  const maxRequest = __ALTAIR_MAX_REQUEST__;
   // (A tag per page load: an answer meant for an earlier load of the page
   // never settles a request of this one.)
   const pageLoad = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("");
-  // (Said first: RustCord then drops what an earlier load asked for.)
+  // (Said first: Altair then drops what an earlier load asked for.)
   try { window.ipc.postMessage("page:" + capability + pageLoad); } catch {}
   const waiting = new Map();
   let lastId = 0;
@@ -168,9 +168,9 @@
     });
   } catch {}
   // Resolves to Discord's answer ({status, statusText, headers, body,
-  // base64}), {held} (it signed in: the login is RustCord's) or {error}, and
-  // never rejects. One RustCord doesn't answer in time fails, as a request
-  // to a silent server does. `call.cancel()` gives up on it: RustCord drops
+  // base64}), {held} (it signed in: the login is Altair's) or {error}, and
+  // never rejects. One Altair doesn't answer in time fails, as a request
+  // to a silent server does. `call.cancel()` gives up on it: Altair drops
   // its answer then, a sign-in's too (the page has moved on from it).
   const relay = (method, url, headers, body, call) => new Promise(resolve => {
     const id = pageLoad + "-" + (++lastId);
@@ -193,8 +193,8 @@
   });
   const bytesOf = a => a.base64 ? Uint8Array.from(atob(a.body), c => c.charCodeAt(0)) : new TextEncoder().encode(a.body);
   const textOf = a => a.base64 ? new TextDecoder().decode(bytesOf(a)) : a.body;
-  // Whether the page goes without an answer: it signed in (RustCord has the
-  // login), or the login is RustCord's already. What a sign-in answer that
+  // Whether the page goes without an answer: it signed in (Altair has the
+  // login), or the login is Altair's already. What a sign-in answer that
   // reaches the page says (a 2FA code wanted, a captcha) goes to the log.
   const withheld = (url, a) => {
     if (a.held) {

@@ -2,7 +2,7 @@
 //! message into a Discord timestamp for today, or tomorrow if that time has
 //! already passed.
 //!
-//! Vencord also adds a chat-bar button with a date picker; RustCord has no
+//! Vencord also adds a chat-bar button with a date picker; Altair has no
 //! chat-bar button API yet, so only the text shortcut is ported.
 
 use crate::{Cx, Plugin, PluginMeta, SettingDef};
@@ -88,7 +88,7 @@ impl Plugin for SendTimestamps {
             id: "SendTimestamps",
             name: "SendTimestamps",
             description: "Turns a time like 18:30 in your message into a live Discord timestamp.",
-            authors: &["RustCord", "krppd"],
+            authors: &["Altair", "krppd"],
             vencord_equivalent: Some("SendTimestamps"),
             default_enabled: false,
         }
@@ -114,7 +114,7 @@ impl Plugin for SendTimestamps {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PluginSettings, Rencord, SettingValue};
+    use crate::{PluginSettings, Altair, SettingValue};
 
     fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Local> {
         Local.with_ymd_and_hms(y, mo, d, h, mi, 0).unwrap()
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn works_through_rencord_manager() {
-        let mut r = Rencord::load(None);
+        let mut r = Altair::load(None);
         let idx = r
             .entries()
             .iter()

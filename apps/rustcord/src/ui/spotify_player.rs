@@ -2,9 +2,9 @@
 //! user panel that controls your Spotify (the app on your PC, or whichever
 //! device is playing) through Spotify Connect: play / pause, next, previous,
 //! shuffle, repeat, the seek bar, volume, and your playlists. The music itself plays
-//! in Spotify; RustCord only sends the commands (see `discord::spotify`).
+//! in Spotify; Altair only sends the commands (see `discord::spotify`).
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::{Command, SpotifyRequest};
 use crate::style::{icon_font, Theme};
 use discord::spotify::{Command as Sp, Device, Player, Playlist};
@@ -77,7 +77,7 @@ impl SpotifyPanel {
     }
 }
 
-impl RustCord {
+impl Altair {
     fn spotify_on(&self) -> bool {
         self.prefs.experiments.spotify_player
     }

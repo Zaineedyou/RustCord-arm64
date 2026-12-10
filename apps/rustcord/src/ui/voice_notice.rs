@@ -1,12 +1,12 @@
-//! Discord's "You were in a voice channel last time you left Discord." notice, naming RustCord
+//! Discord's "You were in a voice channel last time you left Discord." notice, naming Altair
 //! (its VOICE_CONNECTED_LAST_SESSION nagbar).
 //!
 //! The call you're in is written to `<config>/last-call.json` and removed when
-//! you leave it. A file still there when RustCord starts means the last run
+//! you leave it. A file still there when Altair starts means the last run
 //! closed mid-call (a crash, a kill, or closing the window), so the notice
 //! offers to reconnect instead of rejoining on its own, as Discord does.
 
-use crate::app::{RustCord, Screen};
+use crate::app::{Altair, Screen};
 use crate::style::icon;
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, CursorIcon, Frame, Rect, Sense, Stroke, TopBottomPanel};
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// Discord's notice: 36 px tall under a 1 px border.
 pub const HEIGHT: f32 = 37.0;
-const MESSAGE: &str = "You were in a voice channel last time you left RustCord.";
+const MESSAGE: &str = "You were in a voice channel last time you left Altair.";
 
 /// A call, and whose account it was on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -51,7 +51,7 @@ fn save(config: Option<&Path>, call: Option<LastCall>) {
     }
 }
 
-impl RustCord {
+impl Altair {
     /// Keep `last-call.json` in step with the call you're in. Once a call
     /// starts, the last session's notice has done its job.
     pub fn last_call_tick(&mut self) {
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn the_call_is_kept_until_it_ends() {
-        let dir = std::env::temp_dir().join(format!("rustcord-last-call-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("altair-last-call-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let call = LastCall { user: 1, channel: 123456789012345678 };
         save(Some(&dir), Some(call));

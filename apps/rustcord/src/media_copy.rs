@@ -32,7 +32,7 @@ pub fn poll(ctx: &egui::Context) -> Vec<(String, bool)> {
                 Ok(egui::load::BytesPoll::Ready { bytes, .. }) => {
                     *pending = None;
                     let (bytes, ctx) = (bytes.to_vec(), ctx.clone());
-                    let _ = std::thread::Builder::new().name("rustcord-media-copy".into()).spawn(move || {
+                    let _ = std::thread::Builder::new().name("altair-media-copy".into()).spawn(move || {
                         let done = match kind {
                             Kind::Copy => Some(match copy(&bytes) {
                                 Ok(()) => (crate::i18n::tr("Image copied.").to_string(), false),

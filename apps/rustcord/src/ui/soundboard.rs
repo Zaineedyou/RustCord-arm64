@@ -1,11 +1,11 @@
 //! Discord's soundboard: the picker (call bar / Voice Connected panel), sending
 //! a sound to the call, and playing the sounds people send
 //! (VOICE_CHANNEL_EFFECT_SEND). Sounds aren't part of the voice stream: every
-//! client downloads and plays them itself, so without this RustCord users heard
+//! client downloads and plays them itself, so without this Altair users heard
 //! nothing when someone used the soundboard.
 
 use super::SizedOffScreen;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{icon, icon_font, overlay, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Order, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui};
@@ -64,7 +64,7 @@ pub struct Soundboard {
     volume_open: bool,
 }
 
-impl RustCord {
+impl Altair {
     pub fn soundboard_open(&self) -> bool {
         self.soundboard.open.is_some()
     }

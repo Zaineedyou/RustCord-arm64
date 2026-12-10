@@ -4,7 +4,7 @@
 //! "Edit invite link" for Discord's expiry, use-limit and guest options.
 //! Sizes and colours are taken from Discord's own modal.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::backend::Command;
 use crate::style::{icon, icon_font, medium, rgba, Theme, BOLD};
 use discord::model::{channel_kind, Id, User};
@@ -87,7 +87,7 @@ fn field(painter: &egui::Painter, r: Rect, focused: bool, t: &Theme) {
     painter.rect(r, 8.0, Color32::from_black_alpha(31), Stroke::new(1.0_f32, if focused { t.text_link } else { rgba(145, 145, 150, 51) }));
 }
 
-impl RustCord {
+impl Altair {
     /// Open the invite modal for `channel` and ask Discord for a link.
     pub fn open_invite(&mut self, channel: Id) {
         let m = InviteModal {

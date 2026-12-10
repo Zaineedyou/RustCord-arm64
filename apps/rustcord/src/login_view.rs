@@ -333,9 +333,9 @@ impl LoginView {
         let (diag_prefix, note_prefix, env_prefix, api_prefix) = (format!("diag:{capability}"), format!("note:{capability}"), format!("env:{capability}"), format!("api:{capability}"));
         let (page_prefix, cancel_prefix) = (format!("page:{capability}"), format!("cancel:{capability}"));
         let script = include_str!("login-handoff.js")
-            .replace("__RUSTCORD_LOGIN_CAPABILITY__", &capability)
-            .replace("__RUSTCORD_ANSWER__", &answer_fn)
-            .replace("__RUSTCORD_MAX_REQUEST__", &MAX_PAGE_REQUEST.to_string());
+            .replace("__ALTAIR_LOGIN_CAPABILITY__", &capability)
+            .replace("__ALTAIR_ANSWER__", &answer_fn)
+            .replace("__ALTAIR_MAX_REQUEST__", &MAX_PAGE_REQUEST.to_string());
         let calls = Arc::new(Mutex::new(Calls::default()));
         let replies = Answers { send: send_answer, tokens: send.clone(), calls: calls.clone(), in_flight: Default::default(), ctx: ctx.clone() };
         let nav_link = send_link.clone();
@@ -469,7 +469,7 @@ impl LoginView {
     }
 
     /// Hide the page and empty it, so Discord's app doesn't go on loading
-    /// behind RustCord. Dropping the view afterwards ends its WebView2
+    /// behind Altair. Dropping the view afterwards ends its WebView2
     /// processes. What it still asks of Discord is dropped.
     pub fn retire(&self) {
         #[cfg(target_os = "linux")]
@@ -579,12 +579,12 @@ impl LoginView {
         };
 
         let executable = std::env::current_exe()
-            .map_err(|error| format!("Couldn't locate RustCord for its login window: {error}"))?;
+            .map_err(|error| format!("Couldn't locate Altair for its login window: {error}"))?;
         let width = rect.width().round().clamp(640.0, 1920.0) as u32;
         let height = rect.height().round().clamp(480.0, 1200.0) as u32;
         let mut command = Command::new(executable);
         command
-            .arg("--rustcord-login-helper")
+            .arg("--altair-login-helper")
             .arg(width.to_string())
             .arg(height.to_string())
             .arg(ctx.style().visuals.window_fill.r().to_string())
@@ -614,7 +614,7 @@ impl LoginView {
         let (send, events) = mpsc::sync_channel(32);
         let wake = ctx.clone();
         if let Err(error) = std::thread::Builder::new()
-            .name("rustcord-login-events".into())
+            .name("altair-login-events".into())
             .spawn(move || {
                 let reader = BufReader::new(stdout);
                 for line in reader.lines() {
@@ -733,7 +733,7 @@ fn run_linux_helper_inner() -> Result<(), String> {
     let mut args = std::env::args().skip(2);
     let mut read_arg = || {
         args.next()
-            .ok_or_else(|| "RustCord's login window received incomplete startup settings.".to_string())
+            .ok_or_else(|| "Altair's login window received incomplete startup settings.".to_string())
     };
     let width = read_arg()?.parse::<i32>().map_err(|_| "Invalid login window width.".to_string())?.clamp(640, 1920);
     let height = read_arg()?.parse::<i32>().map_err(|_| "Invalid login window height.".to_string())?.clamp(480, 1200);
@@ -754,7 +754,7 @@ fn run_linux_helper_inner() -> Result<(), String> {
         format!("env:{capability}"),
     );
     let script =
-        include_str!("login-handoff.js").replace("__RUSTCORD_LOGIN_CAPABILITY__", &capability);
+        include_str!("login-handoff.js").replace("__ALTAIR_LOGIN_CAPABILITY__", &capability);
     let nav_send = send.clone();
     let popup_send = send.clone();
     let ipc_send = send;
@@ -809,7 +809,7 @@ fn run_linux_helper_inner() -> Result<(), String> {
         });
 
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
-    window.set_title("Discord sign-in - RustCord");
+    window.set_title("Discord sign-in - Altair");
     window.set_default_size(width, height);
     window.set_position(gtk::WindowPosition::Center);
     let container = gtk::Box::new(gtk::Orientation::Vertical, 0);

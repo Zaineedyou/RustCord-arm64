@@ -45,7 +45,7 @@ rustdoc-args = ["--generate-link-to-definition"]
 [dependencies.ab_glyph]
 version = "0.2.11"
 
-# RustCord: hinted glyph outlines (the font's own TrueType instructions, as
+# Altair: hinted glyph outlines (the font's own TrueType instructions, as
 # DirectWrite applies them in Chrome), rasterised by ab_glyph's rasterizer.
 [dependencies.skrifa]
 version = "0.50"
@@ -53,16 +53,16 @@ version = "0.50"
 [dependencies.ab_glyph_rasterizer]
 version = "0.1.8"
 
-# RustCord: GPOS pair kerning (ab_glyph only reads the legacy kern table).
+# Altair: GPOS pair kerning (ab_glyph only reads the legacy kern table).
 [dependencies.ttf-parser]
 version = "0.25"
 
-# RustCord: shaping (HarfBuzz's rules, in Rust) for scripts whose letters
+# Altair: shaping (HarfBuzz's rules, in Rust) for scripts whose letters
 # join and change shape with their neighbours, such as Arabic.
 [dependencies.rustybuzz]
 version = "0.20"
 
-# RustCord: the Unicode bidirectional algorithm, for right-to-left text.
+# Altair: the Unicode bidirectional algorithm, for right-to-left text.
 [dependencies.unicode-bidi]
 version = "0.3"
 

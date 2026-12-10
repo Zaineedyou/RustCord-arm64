@@ -1,4 +1,4 @@
-//! RustCord: glyphs shaped by the font's own hinting.
+//! Altair: glyphs shaped by the font's own hinting.
 //!
 //! Chrome on Windows draws text through DirectWrite, which runs a font's
 //! TrueType instructions in the vertical direction ("natural symmetric"

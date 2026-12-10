@@ -2,7 +2,7 @@
 //! Discord's featured collections, search, an app's page, and adding it to
 //! the server through Discord's own authorize call.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::style::{bold, icon, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Frame, Key, Layout, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke, Ui};
@@ -29,7 +29,7 @@ const COLLECTIONS: &str = "ad:collections";
 const SEARCH: &str = "ad:search";
 const AUTHORIZE: &str = "ad:authorize";
 
-impl RustCord {
+impl Altair {
     /// Open the App Directory (`guild`: the server it was opened from).
     pub fn open_app_directory(&mut self, guild: Option<Id>) {
         self.api_get_once(COLLECTIONS, "/application-directory-static/collections?surface=1&active_state=1&platform=4&locale=en-GB");

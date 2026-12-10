@@ -8,7 +8,7 @@
 //! matching :sm" list, which puts the emoji itself in the box.
 
 use super::paint_avatar;
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::features::MentionQuery;
 use crate::store::ListItem;
 use discord::model::{channel_kind, Id, User};
@@ -132,8 +132,8 @@ fn replace_names(text: &str, sigil: char, names: &[(String, String)]) -> String 
     out
 }
 
-impl RustCord {
-    /// Everyone RustCord knows who can be mentioned in a channel, most recent
+impl Altair {
+    /// Everyone Altair knows who can be mentioned in a channel, most recent
     /// speakers first: (user, server nickname).
     pub(super) fn mention_pool(&self, ch: Id) -> Vec<(User, Option<String>)> {
         let Some(channel) = self.store.channels.get(&ch) else { return Vec::new() };
@@ -420,7 +420,7 @@ impl RustCord {
         }
         self.compose.mention_dismissed = None;
         let guild = self.store.channels.get(&ch).and_then(|c| c.guild_id);
-        // Members RustCord hasn't met yet: ask Discord for ones matching the text
+        // Members Altair hasn't met yet: ask Discord for ones matching the text
         // (they arrive as a member chunk and show up on a later frame).
         if let Some(g) = guild.filter(|_| m.sigil == '@' && !m.query.is_empty()) {
             let key = (g, m.query.clone());

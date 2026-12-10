@@ -1,7 +1,7 @@
 //! The server-name dropdown (Discord's guild menu), channel editing and the
 //! small dialogs they open.
 
-use crate::app::RustCord;
+use crate::app::Altair;
 use super::guild_menu::GuildAct;
 use crate::backend::Command;
 use crate::i18n::{tr, trf};
@@ -36,7 +36,7 @@ const SLOWMODE: &[(u32, &str)] = &[
     (21600, "6h"),
 ];
 
-impl RustCord {
+impl Altair {
     /// Server header click: open / close the dropdown.
     pub fn toggle_server_menu(&mut self, guild: Id) {
         self.server_menu = match self.server_menu {

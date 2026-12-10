@@ -1,6 +1,6 @@
 [package]
 name = "rencord"
-description = "Rencord: RustCord's native client-mod system (plugins + theme translation)"
+description = "Altair: Altair's native client-mod system (plugins + theme translation)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

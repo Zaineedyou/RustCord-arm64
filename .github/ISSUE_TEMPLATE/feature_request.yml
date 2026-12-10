@@ -1,5 +1,5 @@
 name: Feature request
-description: Something Discord has that RustCord is missing, or a new idea.
+description: Something Discord has that Altair is missing, or a new idea.
 labels: [enhancement]
 body:
   - type: markdown
@@ -12,9 +12,9 @@ body:
     attributes:
       label: What kind of request is it?
       options:
-        - A Discord feature RustCord doesn't have yet
+        - A Discord feature Altair doesn't have yet
         - A new idea that Discord doesn't have
-        - A Rencord plugin
+        - A Altair plugin
         - Linux or other platform support
     validations:
       required: true

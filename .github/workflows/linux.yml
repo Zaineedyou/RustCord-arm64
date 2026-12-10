@@ -1,4 +1,4 @@
-# Builds RustCord for Linux ARM64 on GitHub's native ARM64 runner.
+# Builds Altair for Linux ARM64 on GitHub's native ARM64 runner.
 name: Linux ARM64 build
 
 on:
@@ -31,7 +31,7 @@ jobs:
 
       - name: Build
         env:
-          RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL }}
+          ALTAIR_REGISTRY_URL: ${{ secrets.ALTAIR_REGISTRY_URL }}
         run: cargo build --locked --release -p rustcord
 
       - name: Package
@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: rustcord-linux-arm64
+          name: altair-linux-arm64
           path: |
             dist/*.tar.gz
             dist/*.tar.gz.sha256
@@ -55,5 +55,5 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           tag="v${version}-arm64"
-          gh release create "$tag" dist/*.tar.gz dist/*.tar.gz.sha256 --title "RustCord ${version} (Linux ARM64)" --notes "ARM64 build from VRonGitHub/RustCord" || \
+          gh release create "$tag" dist/*.tar.gz dist/*.tar.gz.sha256 --title "Altair ${version} (Linux ARM64)" --notes "ARM64 build from VRonGitHub/RustCord" || \
           gh release upload "$tag" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber

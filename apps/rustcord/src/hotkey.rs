@@ -1,4 +1,4 @@
-//! Keys read system-wide (also while RustCord isn't the focused window):
+//! Keys read system-wide (also while Altair isn't the focused window):
 //! Push-to-Talk's shortcut, and the Toggle Mute / Toggle Deafen keybinds.
 //! Windows only; elsewhere nothing is ever pressed.
 //!

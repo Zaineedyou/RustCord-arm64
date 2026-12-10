@@ -55,7 +55,7 @@ fn weight_rank(want: u16, have: u16) -> (u8, u16) {
     }
 }
 
-/// Which of RustCord's own fonts a generic family or Discord's own font
+/// Which of Altair's own fonts a generic family or Discord's own font
 /// stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
@@ -65,7 +65,7 @@ pub enum Use {
     Code,
 }
 
-/// Names that mean RustCord's own font.
+/// Names that mean Altair's own font.
 fn is_default(name: &str, role: Use) -> bool {
     let own = ["gg sans", "gg sans normal", "rrsans", "whitney"];
     let generic: &[&str] = match role {
@@ -89,12 +89,12 @@ fn generic(name: &str) -> Option<&'static [&'static str]> {
 }
 
 /// The answer to a theme's font list: the first family on this PC, or
-/// RustCord's own font (`None`) when the list reaches a name that means it
+/// Altair's own font (`None`) when the list reaches a name that means it
 /// or names nothing installed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
     Family(Family),
-    /// The list asks for RustCord's own font.
+    /// The list asks for Altair's own font.
     Default,
     /// None of the names is installed.
     Missing,
@@ -147,7 +147,7 @@ struct Installed {
     families: Vec<String>,
 }
 
-/// Where fonts are installed: for everyone, for this user, and RustCord's
+/// Where fonts are installed: for everyone, for this user, and Altair's
 /// own `fonts` folder.
 fn font_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();

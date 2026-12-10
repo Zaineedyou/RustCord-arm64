@@ -1,4 +1,4 @@
-// RustCord addition (not from Serein); MIT OR Apache-2.0 like the rest of the crate.
+// Altair addition (not from Serein); MIT OR Apache-2.0 like the rest of the crate.
 //! "Echo Cancellation": what the speakers play is taken back out of the microphone, so the
 //! others in the call don't hear themselves. This is WebRTC's AEC3, the canceller behind
 //! Discord's own setting, through sonora, a pure-Rust port of WebRTC's audio processing.

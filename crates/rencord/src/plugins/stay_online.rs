@@ -1,4 +1,4 @@
-//! StayOnline: never go idle or AFK. RustCord follows Discord web's
+//! StayOnline: never go idle or AFK. Altair follows Discord web's
 //! presence timings (idle after 10 minutes without input, AFK after the
 //! account's Push Notification Inactive Timeout); with this on, the away
 //! check is skipped and the status stays whatever it was set to.
@@ -12,8 +12,8 @@ impl Plugin for StayOnline {
         PluginMeta {
             id: "StayOnline",
             name: "StayOnline",
-            description: "Never go idle or AFK: your status stays online however long RustCord is untouched.",
-            authors: &["RustCord"],
+            description: "Never go idle or AFK: your status stays online however long Altair is untouched.",
+            authors: &["Altair"],
             vencord_equivalent: None,
             default_enabled: false,
         }
@@ -27,7 +27,7 @@ impl Plugin for StayOnline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PluginSettings, Rencord};
+    use crate::{PluginSettings, Altair};
 
     #[test]
     fn metadata_matches_spec() {
@@ -43,7 +43,7 @@ mod tests {
         let cx = Cx { me: None, settings: &settings };
         assert!(!StayOnline.idle_allowed(&cx));
 
-        let mut r = Rencord::load(None);
+        let mut r = Altair::load(None);
         let idx = r
             .entries()
             .iter()

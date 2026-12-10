@@ -1,5 +1,5 @@
 //! The window opens where it was last closed: on the same monitor, at the
-//! same position and size, maximized or not (`window.json` in RustCord's
+//! same position and size, maximized or not (`window.json` in Altair's
 //! config folder). Windows only for now; elsewhere it opens at its default
 //! size.
 
@@ -16,14 +16,14 @@ pub struct Placement {
     pub maximized: bool,
 }
 
-/// Where it is kept. Test windows (`RUSTCORD_KEEP_OTHERS`) and the demo keep
+/// Where it is kept. Test windows (`ALTAIR_KEEP_OTHERS`) and the demo keep
 /// none, so they never move yours, unless given their own
-/// `RUSTCORD_DEV_WINDOW` file.
+/// `ALTAIR_DEV_WINDOW` file.
 pub fn file(demo: bool) -> Option<PathBuf> {
-    if let Some(f) = crate::diagnostics::dev_var_os("RUSTCORD_DEV_WINDOW") {
+    if let Some(f) = crate::diagnostics::dev_var_os("ALTAIR_DEV_WINDOW") {
         return Some(f.into());
     }
-    if demo || std::env::var_os("RUSTCORD_KEEP_OTHERS").is_some() {
+    if demo || std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() {
         return None;
     }
     crate::paths::config_dir().map(|d| d.join("window.json"))
@@ -78,7 +78,7 @@ mod win {
         (GetMonitorInfoW(monitor, &mut info) != 0).then_some(info.rcWork)
     }
 
-    /// Where the window is now (or would be, restored), as RustCord keeps it.
+    /// Where the window is now (or would be, restored), as Altair keeps it.
     pub fn read(hwnd: isize) -> Option<Placement> {
         if hwnd == 0 {
             return None;

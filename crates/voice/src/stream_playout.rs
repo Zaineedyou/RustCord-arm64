@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/stream_playout.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: diagnostics statistics removed.
+// Altair changes: diagnostics statistics removed.
 //! Bridge stream/call ticks without cutting PCM during ordinary scheduling bursts.
 use crate::PlaybackFrame;
 use std::{collections::VecDeque, sync::mpsc::Receiver};

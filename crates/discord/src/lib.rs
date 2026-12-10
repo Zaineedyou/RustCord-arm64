@@ -1,4 +1,4 @@
-//! The Discord protocol layer of RustCord: typed models, a rate-limit aware REST
+//! The Discord protocol layer of Altair: typed models, a rate-limit aware REST
 //! client and a resumable gateway connection.
 
 pub mod commerce;

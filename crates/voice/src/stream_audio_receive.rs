@@ -1,9 +1,9 @@
 // Adapted from Serein (https://github.com/ViceVerse-cz/Serein) at commit a0e72cc,
 // file `crates/discord-voice/src/stream_audio_receive.rs`.
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: none apart from the header (its statistics are read by the tests only).
+// Altair changes: none apart from the header (its statistics are read by the tests only).
 //! Timestamp-preserving audio for a watched stream, separate from normal call mixing.
 //! Bounded compressed reordering and one Opus packet of PCM per announced source.
 use crate::{Frame, stream_sync::Sync, video_receive::MAX_SOURCES};

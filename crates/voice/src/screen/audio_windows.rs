@@ -2,10 +2,10 @@
 // file `crates/discord-voice/src/screen/audio_windows.rs`. The capture for Windows before
 // build 20348 (one loopback per application, mixed) is Serein's from its PR #901
 // (commit 1143a8e, as of 90e3584).
-// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; RustCord's
+// Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //
-// RustCord changes: diagnostics removed; a failed capture ends only the shared audio, and
+// Altair changes: diagnostics removed; a failed capture ends only the shared audio, and
 // its cause goes to the log.
 use crate::screen::{AudioChunk, MAX_AUDIO_SAMPLES};
 use std::sync::{
@@ -14,7 +14,7 @@ use std::sync::{
 };
 use tokio::sync::mpsc::Sender;
 
-/// System audio for one screen share: everything this computer plays except RustCord's
+/// System audio for one screen share: everything this computer plays except Altair's
 /// own process tree, so the call is never echoed into the stream. Dropping it stops and
 /// joins the worker.
 #[cfg(target_os = "windows")]
@@ -75,12 +75,12 @@ impl Drop for Audio {
     }
 }
 
-// Two ways keep RustCord's own playback out of the shared audio:
+// Two ways keep Altair's own playback out of the shared audio:
 //
 // * Windows build 20348+ (Windows 11, Server 2022) activates one process loopback that
-//   excludes RustCord's process tree.
+//   excludes Altair's process tree.
 // * Older builds (Windows 10) cannot exclude a tree, so a supervisor lists the applications
-//   that currently own audio sessions, skips RustCord's tree and anything RustCord descends
+//   that currently own audio sessions, skips Altair's tree and anything Altair descends
 //   from, and runs one include-mode loopback per remaining application, activating them in
 //   parallel and recycling a lane that goes quiet while its application plays. A mixer sums
 //   their lanes into the same 48 kHz stereo stream. The whole output is never captured.
@@ -133,7 +133,7 @@ mod native {
 
     /// First Windows build whose process loopback can exclude a process tree.
     const EXCLUDE_MIN_BUILD: u32 = 20348;
-    /// How long the one loopback that excludes RustCord may take to activate.
+    /// How long the one loopback that excludes Altair may take to activate.
     const EXCLUDE_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(3);
     /// The mixer emits 10 ms of 48 kHz stereo per tick, like a WASAPI shared-mode period.
     const MIX_TICK: Duration = Duration::from_millis(10);
@@ -357,12 +357,12 @@ mod native {
     }
 
     /// Picks the processes to capture. Include mode takes a process and all its children, so:
-    /// RustCord and its children are never captured; a process that RustCord descends from is
-    /// skipped because its tree would carry RustCord's playback; and a process inside another
+    /// Altair and its children are never captured; a process that Altair descends from is
+    /// skipped because its tree would carry Altair's playback; and a process inside another
     /// selected tree is left to that tree's capture, which avoids mixing it twice.
     ///
-    /// Stale parent links can form a loop. A loop above RustCord excludes all of its members,
-    /// because none can be shown to be unrelated to RustCord. Anywhere else, two processes that
+    /// Stale parent links can form a loop. A loop above Altair excludes all of its members,
+    /// because none can be shown to be unrelated to Altair. Anywhere else, two processes that
     /// each appear inside the other are a loop and not a nesting, so both stay captured instead
     /// of silently dropping each other.
     fn select_roots(sessions: &[u32], ours: u32, parents: &HashMap<u32, u32>) -> Vec<u32> {
@@ -387,7 +387,7 @@ mod native {
         roots
     }
 
-    /// Records every process that descends from RustCord, directly or through one already
+    /// Records every process that descends from Altair, directly or through one already
     /// recorded. A recorded process stays excluded after its parent exits and Windows leaves its
     /// parent link stale, which would otherwise make it look unrelated. Entries are dropped once
     /// the process itself is gone, so a reused id is not excluded for long.
@@ -520,7 +520,7 @@ mod native {
         result
     }
 
-    /// One loopback of everything except RustCord's process tree (Windows build 20348+).
+    /// One loopback of everything except Altair's process tree (Windows build 20348+).
     fn exclude_tree(input: &Samples, started: SyncSender<()>) -> Result<()> {
         let mut started = Some(started);
         while !input.stopped() {
@@ -667,7 +667,7 @@ mod native {
         let mut delivered = false;
         // Since when no lane thread could be created.
         let mut unstartable: Option<Instant> = None;
-        // Processes that descend from RustCord, kept across polls so orphans stay excluded.
+        // Processes that descend from Altair, kept across polls so orphans stay excluded.
         let mut descendants: HashSet<u32> = HashSet::new();
         let result = (|| -> Result<()> {
             while !halt.load(Ordering::Acquire) && !input.stopped() {
@@ -905,16 +905,16 @@ mod native {
         unsafe { CoUninitialize() };
     }
 
-    /// The applications to capture now, each with whether it is playing audio. RustCord, what
+    /// The applications to capture now, each with whether it is playing audio. Altair, what
     /// it started and what started it are left out, so its own playback is never captured. Not
     /// learning the sessions or the process tree is an error: capturing without the tree
-    /// could pick up RustCord's own audio.
+    /// could pick up Altair's own audio.
     fn applications(ours: u32, descendants: &mut HashSet<u32>) -> Result<HashMap<u32, bool>> {
         let mut sessions = render_sessions()?;
         let parents = process_parents()?;
         let mut engines: HashMap<u32, bool> = HashMap::new();
         sessions.retain(|&(pid, _)| !*engines.entry(pid).or_insert_with(|| is_audio_engine(pid)));
-        // What RustCord started stays excluded after its parent exits and orphans it.
+        // What Altair started stays excluded after its parent exits and orphans it.
         track_descendants(ours, &parents, descendants);
         sessions.retain(|&(pid, _)| !descendants.contains(&pid));
         let pids: Vec<u32> = sessions.iter().map(|&(pid, _)| pid).collect();
@@ -985,7 +985,7 @@ mod native {
     }
 
     /// A snapshot of every process's parent id. A snapshot that cannot be taken or read in full
-    /// is an error, because a missing link could let RustCord's own audio through.
+    /// is an error, because a missing link could let Altair's own audio through.
     fn process_parents() -> Result<HashMap<u32, u32>> {
         let mut parents = HashMap::new();
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)? };
@@ -1213,12 +1213,12 @@ mod native {
             );
         }
 
-        /// RustCord, what it started and what started it are never selected for capture.
+        /// Altair, what it started and what started it are never selected for capture.
         #[test]
         fn application_capture_never_includes_rustcord_or_its_ancestors() {
-            // 1 launcher -> 10 RustCord -> 11 helper; 2 browser -> 3 browser helper; 4 game.
+            // 1 launcher -> 10 Altair -> 11 helper; 2 browser -> 3 browser helper; 4 game.
             let tree = parents(&[(10, 1), (11, 10), (3, 2), (2, 0), (4, 0), (1, 0)]);
-            // RustCord, its child, and the launcher RustCord descends from are all skipped.
+            // Altair, its child, and the launcher Altair descends from are all skipped.
             assert_eq!(select_roots(&[10, 11, 1, 4, 0], 10, &tree), vec![4]);
             // A helper inside an already selected browser tree is not captured twice.
             assert_eq!(select_roots(&[3, 2, 4], 10, &tree), vec![2, 4]);
@@ -1227,21 +1227,21 @@ mod native {
         }
 
         /// Stale parent ids can loop after id reuse. Unrelated applications in a loop must stay
-        /// captured, and a loop above RustCord must never let one of its members through.
+        /// captured, and a loop above Altair must never let one of its members through.
         #[test]
         fn stale_parent_cycles_neither_hang_nor_hide_applications() {
             let tree = parents(&[(5, 6), (6, 5)]);
             assert_eq!(select_roots(&[5, 6], 10, &tree), vec![5, 6]);
-            // RustCord 10 descends from 1, which sits in a loop with 2: both are ancestors.
+            // Altair 10 descends from 1, which sits in a loop with 2: both are ancestors.
             let tree = parents(&[(10, 1), (1, 2), (2, 1), (4, 0)]);
             assert_eq!(select_roots(&[1, 2, 4], 10, &tree), vec![4]);
         }
 
-        /// A descendant of RustCord stays excluded after its parent exits and orphans it.
+        /// A descendant of Altair stays excluded after its parent exits and orphans it.
         #[test]
         fn orphaned_descendants_stay_excluded() {
             let mut known = HashSet::new();
-            // 10 is RustCord; 11 its helper; 12 started by the helper; 4 is unrelated.
+            // 10 is Altair; 11 its helper; 12 started by the helper; 4 is unrelated.
             track_descendants(
                 10,
                 &parents(&[(10, 1), (11, 10), (12, 11), (4, 0)]),

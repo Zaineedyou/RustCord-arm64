@@ -1,7 +1,7 @@
 //! Right-hand panels: member list (live), search results; pinned popout.
 
 use super::{format_timestamp, paint_avatar, paint_status_dot};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::features::{OlderThreads, OLDER_THREADS_TAG};
 use crate::store::{ListItem, Store};
 use crate::style::{bold, icon, icon_font};
@@ -17,7 +17,7 @@ fn rgb(c: u32) -> Color32 {
     Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-impl RustCord {
+impl Altair {
     pub fn member_list_ui(&mut self, ui: &mut Ui) {
         let t = self.theme.clone();
         let Some(ch) = self.current_channel.map(|c| self.store.member_list_channel(c)) else { return };
@@ -194,7 +194,7 @@ impl RustCord {
                     }
                 }
             }
-            // Near the end of what RustCord has: ask Discord for the next 100.
+            // Near the end of what Altair has: ask Discord for the next 100.
             let loaded = list.items.len();
             loaded_items = loaded;
             let total = (list.member_count as usize).max(loaded);
@@ -203,7 +203,7 @@ impl RustCord {
             }
             ui.add_space(super::USER_PANEL_SPACE / 2.0);
         });
-        // Only once the windows RustCord asked for are full: in a private channel
+        // Only once the windows Altair asked for are full: in a private channel
         // Discord's member_count is the whole server's, so "fewer than the
         // total" stayed true and this asked for a window more every frame —
         // and Discord ends the session (4002) when a subscription has more
@@ -770,7 +770,7 @@ impl RustCord {
                         let mid = head.top() + 16.0 + 17.0;
                         p.text(pos2(head.left() + 26.0, mid), Align2::CENTER_CENTER, icon::INBOX, icon_font(20.0), t.header_primary);
                         p.text(pos2(head.left() + 44.0, mid), Align2::LEFT_CENTER, "Inbox", FontId::new(20.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
-                        // The tab strip: Mentions is the one RustCord has.
+                        // The tab strip: Mentions is the one Altair has.
                         let tab_font = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
                         let tab = Rect::from_min_size(pos2(head.left() + 16.0, head.bottom() - 20.0), vec2(105.6, 20.0));
                         p.text(pos2(tab.center().x, tab.top() + 7.0), Align2::CENTER_CENTER, crate::i18n::tr("Mentions"), tab_font, brand);
@@ -1131,7 +1131,7 @@ fn pins_empty(ui: &mut Ui, t: &crate::style::Theme, in_dm: bool) {
     ui.painter().set(strip, egui::Shape::rect_filled(rect, egui::Rounding { sw: 8.0, se: 8.0, ..Default::default() }, crate::style::overlay(0.12)));
 }
 
-impl RustCord {
+impl Altair {
     /// Open `channel` at `msg` (Discord's "Jump"): now if the channel's
     /// messages are here, else once they've loaded.
     pub(super) fn jump_to(&mut self, channel: Id, msg: Id) {

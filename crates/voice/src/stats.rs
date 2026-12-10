@@ -1,4 +1,4 @@
-// RustCord's own (MIT OR Apache-2.0, like the rest of this crate). See crates/voice/NOTICE.md.
+// Altair's own (MIT OR Apache-2.0, like the rest of this crate). See crates/voice/NOTICE.md.
 //! Go Live statistics: lock-free totals written by the media threads, turned into ~1 s
 //! rates only when the application asks (so a stopped stream decays to zero by itself).
 use std::{

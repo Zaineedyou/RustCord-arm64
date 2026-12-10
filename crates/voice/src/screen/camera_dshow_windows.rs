@@ -1,4 +1,4 @@
-// RustCord: cameras only DirectShow offers, beside the Media Foundation ones.
+// Altair: cameras only DirectShow offers, beside the Media Foundation ones.
 //! Virtual cameras such as OBS's register as DirectShow capture filters, which Media
 //! Foundation neither lists nor opens. These are read through a small filter graph
 //! (camera, Windows' Sample Grabber, Null Renderer) and converted to top-down BGRA here.

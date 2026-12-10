@@ -3,7 +3,7 @@
 
 use super::expression_pages::{dialog, field, length_ok, new_visit, page_state, release_dialog, with_state, Calls};
 use super::{Act, Btn, ChanOpt, Theme};
-use crate::app::RustCord;
+use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::store::Store;
 use crate::style::{bold, icon, icon_font, overlay};
@@ -150,7 +150,7 @@ fn card(ui: &mut Ui, t: &Theme, glyph: &str, name: &str, sub: &str, button: Opti
     clicked
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_integrations(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         let id = integrations_id(g);
         let mut s: IntegrationsUi = page_state(ui, id);
@@ -354,7 +354,7 @@ impl RustCord {
                                 ui.painter().text(r.center(), Align2::CENTER_CENTER, tr("CHANGE\nAVATAR"), super::bold_font(10.0), Color32::WHITE);
                             }
                             if resp.clicked() {
-                                acts.push(Act::Run(Box::new(move |app: &mut RustCord| pick_avatar(app, g, id))));
+                                acts.push(Act::Run(Box::new(move |app: &mut Altair| pick_avatar(app, g, id))));
                             }
                             ui.add_space(6.0);
                             ui.label(RichText::new(tr("Minimum Size: 128x128")).size(12.0).color(t.text_muted));
@@ -514,7 +514,7 @@ impl RustCord {
 }
 
 /// The webhook avatar picker (after the frame: the file dialog blocks).
-fn pick_avatar(app: &mut RustCord, g: Id, webhook: Id) {
+fn pick_avatar(app: &mut Altair, g: Id, webhook: Id) {
     let Some(path) = rfd::FileDialog::new().set_title(tr("Choose an avatar")).add_filter(tr("Images"), &super::IMAGE_EXTS).pick_file() else {
         return;
     };
@@ -534,7 +534,7 @@ fn pick_avatar(app: &mut RustCord, g: Id, webhook: Id) {
     }
 }
 
-fn integration_done(app: &mut RustCord, call: Call, r: Result<Value, String>) {
+fn integration_done(app: &mut Altair, call: Call, r: Result<Value, String>) {
     let mut v = match r {
         Ok(v) => v,
         Err(e) => {
@@ -640,7 +640,7 @@ enum TemplateCall {
     Delete(Id),
 }
 
-impl RustCord {
+impl Altair {
     pub(super) fn ss_template(&self, ui: &mut Ui, t: &Theme, acts: &mut Vec<Act>, g: Id) {
         super::title(ui, t, "Server Template");
         let id = template_id(g);
@@ -815,7 +815,7 @@ fn template_fields(ui: &mut Ui, t: &Theme, form: &mut TemplateForm) {
     field(ui, t, "Template Description", egui::Id::new("ss_template_description"), &mut form.description, "", 3, 120);
 }
 
-fn template_done(app: &mut RustCord, call: TemplateCall, r: Result<Value, String>) {
+fn template_done(app: &mut Altair, call: TemplateCall, r: Result<Value, String>) {
     let (g, what) = match call {
         TemplateCall::Create(g) => (g, "Couldn't generate the template"),
         TemplateCall::Save(g) => (g, "Couldn't save the template"),

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// The resources of one program: RustCord's icon, the manifest, and the
+/// The resources of one program: Altair's icon, the manifest, and the
 /// details Windows shows for the file (Properties, Task Manager).
 fn resources(out: &Path, manifest_dir: &Path, bin: &str, description: &str) {
     // (Forward slashes: a backslash is an escape in a .rc string.)
@@ -21,10 +21,10 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "CompanyName", "RustCord"
+      VALUE "CompanyName", "Altair"
       VALUE "FileDescription", "{description}"
       VALUE "FileVersion", "{version}"
-      VALUE "ProductName", "RustCord"
+      VALUE "ProductName", "Altair"
       VALUE "ProductVersion", "{version}"
     END
   END
@@ -52,8 +52,8 @@ fn main() {
     let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default());
-        resources(&out, &manifest_dir, "rustcord-setup", "RustCord Setup");
-        resources(&out, &manifest_dir, "rustcord-uninstall", "RustCord Uninstaller");
+        resources(&out, &manifest_dir, "rustcord-setup", "Altair Setup");
+        resources(&out, &manifest_dir, "rustcord-uninstall", "Altair Uninstaller");
         // Windows looks for a program's DLLs in the program's own folder first. An
         // installer runs from Downloads, where anything may have been saved next
         // to it under a system DLL's name: have the DLLs this program links to

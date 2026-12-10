@@ -1,7 +1,7 @@
 //! Third-party players inside embeds: YouTube, Twitch, Vimeo, SoundCloud,
 //! TikTok, Spotify, Apple Music… Discord shows these as the provider's own
 //! `<iframe>` once you press play; there is no other way to play them, so
-//! RustCord does the same in a small child webview (WebView2 on Windows) that
+//! Altair does the same in a small child webview (WebView2 on Windows) that
 //! sits exactly over the embed's media box. Everything around it stays native.
 //!
 //! The webview only ever shows a tiny wrapper page holding the iframe (same

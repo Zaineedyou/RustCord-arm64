@@ -1,6 +1,6 @@
 [package]
 name = "discord"
-description = "Minimal Discord REST and gateway client used by RustCord"
+description = "Minimal Discord REST and gateway client used by Altair"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
