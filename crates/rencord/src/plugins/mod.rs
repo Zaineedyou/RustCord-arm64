@@ -5,6 +5,7 @@ mod always_trust;
 mod anonymise_file_names;
 mod better_nsfw_tag;
 mod clear_urls;
+mod device_spoof;
 mod game_activity_toggle;
 mod member_count;
 mod message_logger;
@@ -16,6 +17,7 @@ mod reverse_image_search;
 mod send_timestamps;
 mod silent_message_toggle;
 mod silent_typing;
+mod stay_online;
 mod text_replace;
 mod translate;
 pub mod ui_plugins;
@@ -25,6 +27,7 @@ pub use always_trust::AlwaysTrust;
 pub use anonymise_file_names::AnonymiseFileNames;
 pub use better_nsfw_tag::BetterNsfwTag;
 pub use clear_urls::ClearUrls;
+pub use device_spoof::DeviceSpoof;
 pub use game_activity_toggle::GameActivityToggle;
 pub use member_count::MemberCount;
 pub use message_logger::MessageLogger;
@@ -36,6 +39,7 @@ pub use reverse_image_search::ReverseImageSearch;
 pub use send_timestamps::SendTimestamps;
 pub use silent_message_toggle::SilentMessageToggle;
 pub use silent_typing::SilentTyping;
+pub use stay_online::StayOnline;
 pub use text_replace::TextReplace;
 pub use translate::Translate;
 pub use ui_plugins::{CallTimer, ReadAllNotificationsButton, ShowMeYourName, TypingIndicator};
@@ -49,6 +53,8 @@ pub fn builtin() -> Vec<Box<dyn Plugin>> {
         Box::new(ClearUrls),
         Box::new(MessageSelect),
         Box::new(SilentTyping),
+        Box::new(StayOnline),
+        Box::new(DeviceSpoof),
         Box::new(NoReplyMention),
         Box::new(TextReplace),
         Box::new(SendTimestamps),

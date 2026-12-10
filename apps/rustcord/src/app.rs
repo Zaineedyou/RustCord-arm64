@@ -4370,6 +4370,7 @@ impl eframe::App for RustCord {
         }
         self.trim_memory(ctx);
         ctx.input(|i| crate::presence::note(&i.events));
+        crate::presence::set_stay_online(!self.rencord.idle_allowed());
         {
             let (input, foreground) = ctx.input(|i| (!i.events.is_empty(), i.focused && i.viewport().minimized != Some(true)));
             let in_call = self.voice.is_some() || self.go_live.is_some() || !self.watching.is_empty();

@@ -172,7 +172,12 @@ impl SelfPresence {
     /// The away check. Web changes idle, then afk, each on its own, and
     /// sends each: back from both, that is two presences a moment apart.
     fn check(&mut self, now: u64) {
-        let (idle_since, afk) = away(now, active_at(now), self.afk_timeout);
+        // StayOnline (a Rencord plugin) holds the status where it is.
+        let (idle_since, afk) = if STAY_ONLINE.load(Relaxed) {
+            (None, false)
+        } else {
+            away(now, active_at(now), self.afk_timeout)
+        };
         AWAY.store(idle_since.is_some() || afk, Relaxed);
         if idle_since != self.idle_since {
             self.idle_since = idle_since;
@@ -284,6 +289,18 @@ static ACTIVE: AtomicU64 = AtomicU64::new(0);
 static TYPED: AtomicU64 = AtomicU64::new(0);
 /// Idle or afk: input then needs a check at once.
 static AWAY: AtomicBool = AtomicBool::new(false);
+
+/// StayOnline's switch, set from the frame loop: while on, the away check
+/// reports nobody away.
+static STAY_ONLINE: AtomicBool = AtomicBool::new(false);
+
+/// Whether a plugin (StayOnline) forbids going idle/AFK. A change wakes the
+/// check at once, so turning it on clears an idle status right away.
+pub fn set_stay_online(on: bool) {
+    if STAY_ONLINE.swap(on, Relaxed) != on {
+        back().notify_one();
+    }
+}
 
 fn back() -> &'static Notify {
     static N: OnceLock<Notify> = OnceLock::new();
