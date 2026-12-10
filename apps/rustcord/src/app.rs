@@ -3429,6 +3429,7 @@ impl Altair {
         let base = if self.rencord.theme.base.is_empty() { "dark".to_string() } else { self.rencord.theme.base.clone() };
         let css = format!("{}\n{}", self.theme_css, self.rencord.theme.quick_css);
         if css.trim().is_empty() {
+            crate::style::set_theme_background(None);
             self.theme = Theme::preset(&base);
             self.theme_report = None;
             // The Nitro colour theme: Altair's own pick (Settings → Appearance),
@@ -3449,7 +3450,16 @@ impl Altair {
             }
         } else {
             let report = rencord::theme::translate(&css);
-            self.theme = Theme::from_palette(&base, &report.palette);
+            let mut theme = Theme::from_palette(&base, &report.palette);
+            crate::style::set_theme_background(report.background.clone());
+            if report.background.is_some() {
+                // Let the wallpaper through: the great panels go translucent.
+                theme.bg_primary = theme.bg_primary.gamma_multiply(0.72);
+                theme.bg_secondary = theme.bg_secondary.gamma_multiply(0.88);
+                theme.bg_secondary_alt = theme.bg_secondary_alt.gamma_multiply(0.88);
+                theme.bg_tertiary = theme.bg_tertiary.gamma_multiply(0.88);
+            }
+            self.theme = theme;
             self.theme_report = Some(report);
         }
         if self.prefs.saturation < 0.995 {
@@ -4217,6 +4227,7 @@ impl eframe::App for Altair {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let frame_start = Instant::now();
         crate::emoji::pump_text_emoji(ctx);
+        crate::style::paint_theme_background(ctx);
         if !self.corners_rounded {
             self.corners_rounded = true;
             use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};

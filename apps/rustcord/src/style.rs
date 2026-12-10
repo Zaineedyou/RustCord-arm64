@@ -686,6 +686,35 @@ struct ThemeFont {
 
 static THEME_FONT: std::sync::Mutex<Option<ThemeFont>> = std::sync::Mutex::new(None);
 
+/// The wallpaper a theme named (`background-image`), drawn behind the panels.
+static THEME_BACKGROUND: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn set_theme_background(url: Option<String>) {
+    *THEME_BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()) = url;
+}
+
+pub fn theme_background() -> Option<String> {
+    THEME_BACKGROUND.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Paints the theme's wallpaper over the whole window, behind everything
+/// (the panels above it are made translucent while one is set, in
+/// `apply_theme`). Cover-fit; until the image loads, nothing shows.
+pub fn paint_theme_background(ctx: &egui::Context) {
+    use egui::load::SizeHint;
+    let Some(url) = theme_background() else { return };
+    let Ok(tex) = ctx.try_load_texture(&url, egui::TextureOptions::LINEAR, SizeHint::default()) else { return };
+    let screen = ctx.screen_rect();
+    let size = tex.size();
+    let rect = if size.x > 0.0 && size.y > 0.0 {
+        let scale = (screen.width() / size.x).max(screen.height() / size.y);
+        egui::Rect::from_center_size(screen.center(), size * scale)
+    } else {
+        screen
+    };
+    ctx.layer_painter(egui::LayerId::background()).image(tex.texture_id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)), egui::Color32::WHITE);
+}
+
 fn theme_font() -> std::sync::MutexGuard<'static, Option<ThemeFont>> {
     THEME_FONT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
