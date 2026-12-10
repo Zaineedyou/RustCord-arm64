@@ -2905,9 +2905,9 @@ impl RustCord {
             actions.push(UiAction::PinMessage { msg: m.id });
             ui.ctx().request_repaint();
         }
-        // Swipe right on a message to reply to it, like Discord's phone app.
+        // Swipe left on a message (right to left) to reply to it.
         // Captured on the row the finger went down on; it fires once per
-        // press, only rightward and more sideways than up or down, so
+        // press, only leftward and more sideways than up or down, so
         // vertical touch scrolling keeps working.
         if touch && !self.picking {
             let press = ui.input(|i| {
@@ -2921,12 +2921,12 @@ impl RustCord {
                     }
                     if let Some((_, _, fired)) = self.swipe_reply.get().filter(|(id, o, _)| *id == m.id && *o == origin) {
                         let d = now - origin;
-                        if d.x > 10.0 && d.x > d.y.abs() * 2.0 {
-                            let alpha = (d.x / 72.0).clamp(0.0, 1.0);
-                            let c = pos2(rect.left() + 26.0 + d.x.min(72.0) * 0.5, rect.center().y);
+                        if d.x < -10.0 && -d.x > d.y.abs() * 2.0 {
+                            let alpha = (-d.x / 72.0).clamp(0.0, 1.0);
+                            let c = pos2(rect.right() - 26.0 + d.x.max(-72.0) * 0.5, rect.center().y);
                             ui.painter().circle_filled(c, 16.0, t.accent.gamma_multiply(0.25 + 0.75 * alpha));
                             ui.painter().text(c, Align2::CENTER_CENTER, icon::REPLY, icon_font(18.0), Color32::WHITE.gamma_multiply(alpha));
-                            if d.x > 72.0 && !fired {
+                            if d.x < -72.0 && !fired {
                                 self.swipe_reply.set(Some((m.id, origin, true)));
                                 actions.push(UiAction::Reply { channel: m.channel_id, msg: m.id });
                                 ui.ctx().request_repaint();
