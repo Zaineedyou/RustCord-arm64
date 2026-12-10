@@ -109,7 +109,7 @@ mod tests {
         let config = root.join("config");
         std::fs::create_dir_all(config.join("accounts").join("1")).unwrap();
         std::fs::create_dir_all(config.join("api-dump")).unwrap();
-        for (file, text) in [("prefs.json", "{}"), ("accounts.json", "[]"), ("accounts/1/nav.json", "{}"), ("rustcord.log", "log"), ("api-dump/0.json", "{}")] {
+        for (file, text) in [("prefs.json", "{}"), ("accounts.json", "[]"), ("accounts/1/nav.json", "{}"), ("altair.log", "log"), ("api-dump/0.json", "{}")] {
             std::fs::write(config.join(file), text).unwrap();
         }
 
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(dir, root.join("config-test"));
         let copied = |file: &str| dir.join(file).exists();
         assert!(copied("prefs.json") && copied("accounts.json") && copied("accounts/1/nav.json"));
-        assert!(!copied("rustcord.log") && !copied("api-dump"));
+        assert!(!copied("altair.log") && !copied("api-dump"));
 
         std::fs::write(dir.join("prefs.json"), r#"{"zoom":1.5}"#).unwrap();
         assert_eq!(super::test_window_config(&config), dir);

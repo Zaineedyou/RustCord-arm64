@@ -1190,7 +1190,7 @@ impl Altair {
                         if let Ok(entries) = std::fs::read_dir(d) {
                             for e in entries.flatten() {
                                 let p = e.path();
-                                if p.file_name().and_then(|n| n.to_str()) == Some("rustcord.log") {
+                                if p.file_name().and_then(|n| n.to_str()) == Some("altair.log") {
                                     continue;
                                 }
                                 crate::cache::remove_tree(&p);

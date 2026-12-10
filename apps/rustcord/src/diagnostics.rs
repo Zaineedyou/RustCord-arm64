@@ -75,7 +75,7 @@ pub fn set_debug(on: bool) {
     }
 }
 
-/// Set up logging (stderr + `<config>/rustcord.log`, fresh each run), the panic
+/// Set up logging (stderr + `<config>/altair.log`, fresh each run), the panic
 /// hook and the Windows crash handler.
 pub fn init() {
     STARTED.get_or_init(std::time::Instant::now);
@@ -84,14 +84,14 @@ pub fn init() {
     // own config folder (see `paths`). If the usual file cannot be replaced (left behind by
     // another account or a sandbox), a second name is used.
     let names: &[&str] =
-        if std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() { &["altair-test.log"] } else { &["rustcord.log", "altair-2.log"] };
+        if std::env::var_os("ALTAIR_KEEP_OTHERS").is_some() { &["altair-test.log"] } else { &["altair.log", "altair-2.log"] };
     let file = dir.and_then(|d| {
         let _ = std::fs::create_dir_all(&d);
         names.iter().find_map(|name| {
             let path = d.join(name);
             // The last run's log is kept once (`altair-previous.log`): a call that
             // misbehaved yesterday can still be read after a restart.
-            if *name == "rustcord.log" && std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
+            if *name == "altair.log" && std::fs::metadata(&path).is_ok_and(|m| m.len() > 0) {
                 let _ = std::fs::rename(&path, d.join("altair-previous.log"));
             }
             let f = File::create(&path).ok()?;
