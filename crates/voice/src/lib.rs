@@ -1065,6 +1065,7 @@ impl VoiceHandle {
         source: ScreenSource,
         quality: StreamQuality,
         with_audio: bool,
+        gpu: bool,
         rt: tokio::runtime::Handle,
         wake: impl Fn() + Send + Sync + 'static,
         on_event: impl Fn(StreamEvent) + Send + Sync + 'static,
@@ -1091,7 +1092,8 @@ impl VoiceHandle {
                 // Source lookup and capture start enumerate windows: keep them off the runtime.
                 let (worker, video) = tokio::task::spawn_blocking(move || {
                     let size = screen::source_size(id)?;
-                    let settings = screen::Settings::new(id, size, quality, with_audio)?;
+                    let mut settings = screen::Settings::new(id, size, quality, with_audio)?;
+                    settings.gpu = gpu;
                     screen::Worker::start(settings, source.picked, preview, preview_wanted)
                 })
                 .await
@@ -1503,6 +1505,7 @@ mod tests {
                 source,
                 StreamQuality::default(),
                 false,
+                true,
                 runtime.handle().clone(),
                 || {},
                 move |event| callback(event),

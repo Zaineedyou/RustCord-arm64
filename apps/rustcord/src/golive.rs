@@ -79,6 +79,8 @@ pub struct GoLive {
     pub source: voice::ScreenSource,
     pub quality: voice::StreamQuality,
     pub audio: bool,
+    /// Full screen on Linux: host GPU encode (true) or Altair's CPU encode.
+    pub gpu: bool,
     setup: Setup,
     pub gen: u64,
     pub connected: bool,
@@ -181,6 +183,7 @@ pub struct Picking {
     channel: Id,
     quality: voice::StreamQuality,
     audio: bool,
+    gpu: bool,
     /// Chosen for the stream that's running (it changes to the pick) rather than a new one.
     live: bool,
     cancel: Arc<std::sync::atomic::AtomicBool>,
@@ -256,6 +259,8 @@ pub struct SharePicker {
     /// Linux: the applications whose sound the stream shares (`None`: all of them), as
     /// `voice::set_stream_audio_apps` was last told.
     audio_apps: Option<Vec<String>>,
+    /// Linux full screen: host GPU encode (true) or Altair's CPU encode.
+    gpu: bool,
     opened: u64,
 }
 
@@ -425,6 +430,7 @@ impl RustCord {
             options: None,
             playing: Playing::Unlisted,
             audio_apps: voice::stream_audio_choice(),
+            gpu: true,
             opened: self.ctx.cumulative_pass_nr(),
         });
     }
@@ -432,14 +438,14 @@ impl RustCord {
     /// Go Live with `source`, or switch the stream that's running to it. Where the desktop
     /// picks the screen or window itself, its picker comes first, as in Discord: the stream
     /// starts or changes once something is chosen.
-    fn share_source(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool) {
+    fn share_source(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool, gpu: bool) {
         let live = self.go_live.is_some();
         let Some(channel) = self.voice.as_ref().filter(|v| v.connected).map(|v| v.channel) else {
             self.toast(crate::i18n::tr("Join a voice channel to stream."), true);
             return;
         };
         if !source.needs_pick() {
-            self.share_picked(source, quality, audio, live);
+            self.share_picked(source, quality, audio, gpu, live);
             return;
         }
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -455,16 +461,16 @@ impl RustCord {
             return;
         }
         log::info!("go live: waiting for the desktop's picker");
-        self.golive_ui.picking = Some(Picking { channel, quality, audio, live, cancel, rx });
+        self.golive_ui.picking = Some(Picking { channel, quality, audio, gpu, live, cancel, rx });
     }
 
     /// Start the stream (`live` false) or change the running one to a source that needs no
     /// picker, or was picked already.
-    fn share_picked(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool, live: bool) {
+    fn share_picked(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool, gpu: bool, live: bool) {
         if live {
             self.change_go_live(source, quality, audio);
         } else {
-            self.create_stream(source, quality, audio);
+            self.create_stream(source, quality, audio, gpu);
         }
     }
 
@@ -481,7 +487,7 @@ impl RustCord {
         let Some(p) = self.golive_ui.picking.take() else { return };
         match answer {
             Ok(Some(source)) if self.voice.as_ref().is_some_and(|v| v.connected && v.channel == p.channel) && self.go_live.is_some() == p.live => {
-                self.share_picked(source, p.quality, p.audio, p.live);
+                self.share_picked(source, p.quality, p.audio, p.gpu, p.live);
             }
             Ok(_) => log::info!("go live: nothing was picked"),
             Err(e) => self.toast(crate::i18n::trf("Screen sharing isn't available: {e}", &[("e", &e)]), true),
@@ -489,7 +495,7 @@ impl RustCord {
     }
 
     /// Op 18: ask Discord for a stream in the call you're in.
-    fn create_stream(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool) {
+    fn create_stream(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool, gpu: bool) {
         let Some(me) = self.store.me_id() else { return };
         let Some((guild, channel)) = self.voice.as_ref().filter(|v| v.connected).map(|v| (v.guild, v.channel)) else {
             self.toast(crate::i18n::tr("Join a voice channel to stream."), true);
@@ -504,6 +510,7 @@ impl RustCord {
             source,
             quality,
             audio,
+            gpu,
             setup: Setup::default(),
             gen: next_gen(),
             connected: false,
@@ -765,7 +772,7 @@ impl RustCord {
                     h.stop();
                 }
                 log::info!("go live: connecting (stream {})", g.gen);
-                self.backend.send(Command::GoLiveConnect { gen: g.gen, cfg: c, source: g.source.clone(), quality: g.quality, audio: g.audio });
+                self.backend.send(Command::GoLiveConnect { gen: g.gen, cfg: c, source: g.source.clone(), quality: g.quality, audio: g.audio, gpu: g.gpu });
             }
         }
         for w in self.watching.iter_mut().filter(|w| !w.setup.started) {
@@ -1661,6 +1668,12 @@ impl RustCord {
                         if resp.clicked() {
                             mute = !mute;
                         }
+                        // Linux full screen (host bridge): GPU forwards the host
+                        // encoder's packets, CPU encodes raw frames in Altair.
+                        let resp = menu_check(ui, &t, crate::i18n::tr("GPU encoder (host)"), pk.gpu);
+                        if resp.clicked() {
+                            pk.gpu = !pk.gpu;
+                        }
                         if PICKS_APPS && !mute {
                             let resp = menu_submenu_row(ui, &t, crate::i18n::tr("Stream Audio"), sub.is_some_and(|(s, _)| s == OptionsSub::Apps));
                             if resp.hovered() || resp.clicked() {
@@ -1741,7 +1754,7 @@ impl RustCord {
         } else if let Some(source) = go {
             self.share_picker = None;
             let quality = preset_quality(preset, premium, tier, custom);
-            self.share_source(source, quality, !mute);
+            self.share_source(source, quality, !mute, pk.gpu);
         } else if close {
             self.share_picker = None;
         }
