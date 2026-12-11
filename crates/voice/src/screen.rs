@@ -491,6 +491,181 @@ impl Drop for EncodedScreenCapture {
 /// host encoder's packets as they arrive, writing bitrate/keyframe control
 /// back to `screen-ctrl.txt` for the host to pick up.
 #[cfg(target_os = "linux")]
+/// One still of a source, at most `max_width` wide, as RGBA.
+pub(crate) fn thumbnail(id: SourceId, max_width: usize) -> Option<(usize, usize, Vec<u8>)> {
+    #[cfg(target_os = "windows")]
+    {
+        // A fresh thread gives WinRT its own apartment whatever the caller's thread uses.
+        let frame = std::thread::Builder::new()
+            .name("rustcord-thumbnail".into())
+            .spawn(move || capture::thumbnail(id))
+            .ok()?
+            .join()
+            .ok()??;
+        let (width, height) = preview_size(frame.width as usize, frame.height as usize, max_width);
+        let mut rgba = vec![0; width * height * 4];
+        downscale_bgra(&frame, width, height, &mut rgba).ok()?;
+        Some((width, height, rgba))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if id != SourceId::Display(1) {
+            let _ = id;
+            return None;
+        }
+        let (_, width, height, rgba) = window_frame()?;
+        if width == 0 || height == 0 || rgba.len() != (width * height * 4) as usize {
+            return None;
+        }
+        let mut bgra = rgba;
+        for pixel in bgra.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let frame = RawFrame { width, height, stride: (width * 4) as usize, data: bgra };
+        let (width, height) = preview_size(frame.width as usize, frame.height as usize, max_width);
+        let mut out = vec![0u8; width * height * 4];
+        downscale_bgra(&frame, width, height, &mut out).ok()?;
+        Some((width, height, out))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (id, max_width);
+        None
+    }
+}
+
+/// The source's current native size.
+pub(crate) fn source_size(id: SourceId) -> Result<(u32, u32), &'static str> {
+    #[cfg(target_os = "windows")]
+    return capture::source_size(id);
+    #[cfg(target_os = "linux")]
+    {
+        if id == SourceId::Display(1) {
+            return Ok(window_frame().map(|(_, w, h, _)| (w, h)).filter(|(w, h)| *w >= 2 && *h >= 2).unwrap_or((1280, 720)));
+        }
+        if id == SourceId::Display(2) {
+            // The phone's screen, as the host bridge frames it (packets carry
+            // the real size; this only fixes the encode aspect up front).
+            return Ok((1080, 2400));
+        }
+        let _ = id;
+        Err("Screen sharing is available on Windows only")
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = id;
+        Err("Screen sharing is available on Windows only")
+    }
+}
+
+/// The capture/encode worker of one share. Dropping it stops capture.
+pub(crate) struct Worker {
+    stop: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
+}
+
+impl Worker {
+    /// Start capturing. Previews go to `preview` (whose wake tells the application), one
+    /// each time `preview_wanted` is set, at most every 66 ms.
+    pub fn start(
+        settings: Settings,
+        preview: VideoSink,
+        preview_wanted: Arc<AtomicBool>,
+    ) -> Result<(Self, Video), &'static str> {
+        // macOS: cameras only (experimental), no screens.
+        let supported = cfg!(target_os = "windows")
+            || (cfg!(target_os = "macos") && matches!(settings.source, SourceId::Camera(_)))
+            || (cfg!(target_os = "linux") && matches!(settings.source, SourceId::Display(1) | SourceId::Display(2)));
+        if !settings.valid() || !supported {
+            return Err("Screen sharing is unavailable for these settings or this platform");
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let ready = Arc::new(AtomicBool::new(false));
+        let audio_epoch = Arc::new(AtomicU64::new(0));
+        let keyframe = Arc::new(AtomicBool::new(true));
+        let bitrate = Arc::new(AtomicU32::new(settings.bit_rate()));
+        let failure = Arc::new(std::sync::OnceLock::new());
+        let stats = preview.stats.clone();
+        stats.set_size(settings.width as usize, settings.height as usize);
+        // A few frames of slack absorbs send jitter without forcing keyframes on every hiccup.
+        let (send, frames) = tokio::sync::mpsc::channel(3);
+        let (audio_send, audio) = if settings.audio {
+            let (send, receive) = tokio::sync::mpsc::channel(4);
+            (Some(send), Some(receive))
+        } else {
+            (None, None)
+        };
+        let shared = Shared {
+            settings,
+            stop: stop.clone(),
+            ready: ready.clone(),
+            keyframe: keyframe.clone(),
+            bitrate: bitrate.clone(),
+            audio_epoch: audio_epoch.clone(),
+            preview,
+            preview_wanted,
+        };
+        let worker_failure = failure.clone();
+        std::thread::Builder::new()
+            .name("rustcord-screen".into())
+            .spawn(move || {
+                // The MFT event poll and capture pacing sleep 1 ms at a time.
+                let _resolution = crate::timer::Resolution::acquire();
+                // Ahead of a game that keeps every core busy (#43).
+                let _priority = crate::timer::Realtime::capture("screen encoding");
+                let result = encode_loop(&shared, &send, audio_send);
+                shared.ready.store(false, Ordering::Release);
+                if let Err(reason) = result {
+                    let _ = worker_failure.set(reason);
+                }
+                // Closing the frame queue tells the transport capture ended.
+                drop(send);
+            })
+            .map_err(|_| "Could not start screen capture worker")?;
+        Ok((
+            Self {
+                stop,
+                ready: ready.clone(),
+            },
+            Video {
+                settings,
+                frames,
+                ready,
+                keyframe,
+                bitrate,
+                audio,
+                audio_epoch,
+                failure,
+                stats,
+            },
+        ))
+    }
+
+    pub fn stop(&self) {
+        self.ready.store(false, Ordering::Release);
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// The worker thread's view of the share.
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+struct Shared {
+    settings: Settings,
+    stop: Arc<AtomicBool>,
+    ready: Arc<AtomicBool>,
+    keyframe: Arc<AtomicBool>,
+    bitrate: Arc<AtomicU32>,
+    audio_epoch: Arc<AtomicU64>,
+    preview: VideoSink,
+    preview_wanted: Arc<AtomicBool>,
+}
+
 fn encode_loop_preencoded(
     shared: &Shared,
     send: &tokio::sync::mpsc::Sender<EncodedFrame>,
