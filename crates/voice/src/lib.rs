@@ -686,6 +686,15 @@ pub struct ScreenSource {
     picked: Option<screen::Pick>,
 }
 
+/// Registers (or clears) the provider of the application's own window
+/// frames, for sharing that window on Linux, where there is no OS screen
+/// capture. The provider returns its newest frame as
+/// `(sequence, width, height, RGBA)` with the sequence increasing per
+/// picture, or `None` before the first one exists.
+pub fn set_window_frame_provider(provider: Option<screen::WindowFrameProvider>) {
+    screen::set_window_frame_provider(provider);
+}
+
 impl ScreenSource {
     /// The desktop has to be asked first ([`ScreenSource::pick`]) before this can be shared.
     pub fn needs_pick(&self) -> bool {

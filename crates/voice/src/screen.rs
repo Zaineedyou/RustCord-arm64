@@ -19,6 +19,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
+use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 #[path = "screen/audio_linux.rs"]
@@ -35,7 +36,7 @@ mod camera_dshow;
 #[cfg(target_os = "windows")]
 #[path = "screen/capture_windows.rs"]
 mod capture;
-#[cfg(any(test, target_os = "windows", target_os = "macos"))]
+#[cfg(any(test, target_os = "windows", target_os = "macos", target_os = "linux"))]
 #[path = "screen/convert.rs"]
 mod convert;
 #[cfg(target_os = "linux")]
@@ -325,7 +326,12 @@ pub(crate) fn sources() -> Result<Vec<NativeSource>, &'static str> {
     #[cfg(target_os = "windows")]
     return capture::sources();
     #[cfg(target_os = "linux")]
-    return Ok(linux::sources());
+    {
+        if window_provider().is_some() {
+            return Ok(vec![NativeSource { id: SourceId::Display(1), name: "Altair window".to_string() }]);
+        }
+        return Ok(linux::sources());
+    }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     Err("Screen sharing is available on Windows and Linux only")
 }
@@ -355,6 +361,101 @@ pub(crate) fn chosen_audio_apps() -> Option<Vec<String>> {
     None
 }
 
+    if window_provider().is_some() {
+        return Ok(vec![NativeSource { id: SourceId::Display(1), name: "Altair window".to_string() }]);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    Err("Screen sharing is available on Windows only")
+    #[cfg(target_os = "linux")]
+    Err("Screen sharing is unavailable: no window capture is registered")
+}
+
+/// Frames of the application's own window, for Linux, where there is no OS
+/// screen capture to enumerate (no portal, no screencopy in the host
+/// compositor): the app registers a provider that hands over its latest
+/// rendered frame as `(sequence, width, height, RGBA)`, sequence increasing
+/// per picture. Sharing then shares the app's own window, nothing else.
+pub type WindowFrameProvider = Arc<dyn Fn() -> Option<(u64, u32, u32, Vec<u8>)> + Send + Sync>;
+
+static WINDOW_PROVIDER: std::sync::Mutex<Option<WindowFrameProvider>> = std::sync::Mutex::new(None);
+
+pub fn set_window_frame_provider(provider: Option<WindowFrameProvider>) {
+    *WINDOW_PROVIDER.lock().unwrap_or_else(|e| e.into_inner()) = provider;
+}
+
+fn window_provider() -> Option<WindowFrameProvider> {
+    WINDOW_PROVIDER.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn window_frame() -> Option<(u64, u32, u32, Vec<u8>)> {
+    window_provider()?.()
+}
+
+/// The Linux capture: forwards the provider's newest frame (RGBA swapped to
+/// the BGRA the encoder eats) whenever it changes.
+#[cfg(target_os = "linux")]
+struct WindowCapture {
+    stop: Arc<AtomicBool>,
+}
+
+#[cfg(target_os = "linux")]
+impl WindowCapture {
+    fn start(
+        frames: std::sync::mpsc::SyncSender<RawFrame>,
+        recycle: std::sync::mpsc::Receiver<Vec<u8>>,
+        stop: Arc<AtomicBool>,
+        ready: Arc<AtomicBool>,
+        pending: Arc<AtomicBool>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Self, &'static str> {
+        let provider = window_provider().ok_or("Screen sharing is unavailable: no window capture is registered")?;
+        let thread_stop = stop.clone();
+        std::thread::Builder::new()
+            .name("altair-window-capture".into())
+            .spawn(move || {
+                let mut last_seq = 0u64;
+                let mut seen = false;
+                while !thread_stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
+                    let frame = provider();
+                    let Some((seq, width, height, rgba)) = frame.filter(|(_, w, h, px)| *w > 0 && *h > 0 && px.len() == (*w * *h * 4) as usize) else {
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    };
+                    if seen && seq == last_seq {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    last_seq = seq;
+                    seen = true;
+                    if pending.swap(true, Ordering::AcqRel) {
+                        continue;
+                    }
+                    let mut buf = recycle.try_recv().unwrap_or_default();
+                    buf.resize(rgba.len(), 0);
+                    for (dst, src) in buf.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+                        dst[0] = src[2];
+                        dst[1] = src[1];
+                        dst[2] = src[0];
+                        dst[3] = src[3];
+                    }
+                    if frames.send(RawFrame { width, height, stride: (width * 4) as usize, data: buf }).is_err() {
+                        break;
+                    }
+                    ready.store(true, Ordering::Release);
+                }
+            })
+            .map_err(|_| "Could not start window capture")?;
+        Ok(Self { stop })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for WindowCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
 /// One still of a source, at most `max_width` wide, as RGBA.
 pub(crate) fn thumbnail(id: SourceId, max_width: usize) -> Option<(usize, usize, Vec<u8>)> {
     #[cfg(target_os = "windows")]
@@ -371,7 +472,24 @@ pub(crate) fn thumbnail(id: SourceId, max_width: usize) -> Option<(usize, usize,
         downscale_bgra(&frame, width, height, &mut rgba).ok()?;
         Some((width, height, rgba))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = id;
+        let (_, width, height, rgba) = window_frame()?;
+        if width == 0 || height == 0 || rgba.len() != (width * height * 4) as usize {
+            return None;
+        }
+        let mut bgra = rgba;
+        for pixel in bgra.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let frame = RawFrame { width, height, stride: (width * 4) as usize, data: bgra };
+        let (width, height) = preview_size(frame.width as usize, frame.height as usize, max_width);
+        let mut out = vec![0u8; width * height * 4];
+        downscale_bgra(&frame, width, height, &mut out).ok()?;
+        Some((width, height, out))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (id, max_width);
         None
@@ -384,7 +502,12 @@ pub(crate) fn source_size(id: SourceId) -> Result<(u32, u32), &'static str> {
     #[cfg(target_os = "windows")]
     return capture::source_size(id);
     #[cfg(target_os = "linux")]
-    return linux::source_size(id);
+    {
+        if id == SourceId::Display(1) {
+            return Ok(window_frame().map(|(_, w, h, _)| (w, h)).filter(|(w, h)| *w >= 2 && *h >= 2).unwrap_or((1280, 720)));
+        }
+        return linux::source_size(id);
+    }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = id;
@@ -560,8 +683,206 @@ fn encode_loop(
     audio: Option<tokio::sync::mpsc::Sender<AudioChunk>>,
     changes: &std::sync::mpsc::Receiver<Change>,
 ) -> Result<(), &'static str> {
+    // Our Altair sources (own window, host full screen) have no portal
+    // pick: they capture raw frames here and encode in this process.
+    if matches!(shared.settings.source, SourceId::Display(1) | SourceId::Display(2)) {
+        return encode_loop_window(shared, send, audio);
+    }
     linux::run(shared, send, audio, changes)
 }
+
+#[cfg(target_os = "linux")]
+fn encode_loop_window(
+    shared: &Shared,
+    send: &tokio::sync::mpsc::Sender<EncodedFrame>,
+    audio: Option<tokio::sync::mpsc::Sender<AudioChunk>>,
+) -> Result<(), &'static str> {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    let Shared {
+        settings,
+        stop,
+        ready,
+        keyframe,
+        bitrate,
+        audio_epoch,
+        preview,
+        preview_wanted,
+        ..
+    } = shared;
+    let settings = *settings;
+    if stop.load(Ordering::Acquire) || send.is_closed() {
+        return Ok(());
+    }
+    let origin = Instant::now();
+    let (raw_send, raw) = mpsc::sync_channel(1);
+    let (recycle_send, recycle) = mpsc::sync_channel::<Vec<u8>>(2);
+    let capture_stop = Arc::new(AtomicBool::new(false));
+    let raw_pending = Arc::new(AtomicBool::new(false));
+    // Kept alive for the loop: dropping it stops capture.
+    let _capture: Box<dyn std::any::Any> = match settings.source {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        SourceId::Camera(id) => Box::new(camera::Camera::start(
+            id,
+            (settings.width, settings.height),
+            camera::Outputs {
+                frames: raw_send,
+                recycle,
+                stop: capture_stop.clone(),
+                pending: raw_pending.clone(),
+                cancel: stop.clone(),
+            },
+        )?),
+        #[cfg(target_os = "windows")]
+        _ => Box::new(capture::Capture::start(
+            settings,
+            capture::Outputs {
+                frames: raw_send,
+                recycle,
+                audio,
+                stop: capture_stop.clone(),
+                ready: ready.clone(),
+                audio_epoch: audio_epoch.clone(),
+                pending: raw_pending.clone(),
+                cancel: stop.clone(),
+            },
+        )?),
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        SourceId::Camera(_) => return Err("Cameras are not available on this platform"),
+        #[cfg(target_os = "linux")]
+        _ => Box::new(WindowCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone())?),
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        _ => {
+            let _ = (audio, audio_epoch);
+            return Err("Screen sharing is available on Windows only");
+        }
+    };
+    let mut encoding: Option<ScreenEncoder> = None;
+    let mut first_frame_deadline = Some(Instant::now() + Duration::from_secs(15));
+    let mut next_frame = Instant::now();
+    let mut latest_frame: Option<RawFrame> = None;
+    let mut publisher = Publisher::new(preview.clone());
+    let mut last_preview: Option<Instant> = None;
+
+    while !stop.load(Ordering::Acquire) && !send.is_closed() {
+        if capture_stop.load(Ordering::Acquire) {
+            return Err(if matches!(settings.source, SourceId::Camera(_)) {
+                "The camera stopped; it may have been unplugged"
+            } else {
+                "The selected screen or window stopped sharing"
+            });
+        }
+        let frame = match raw.recv_timeout(Duration::from_millis(100)) {
+            Ok(frame) => {
+                raw_pending.store(false, Ordering::Release);
+                Some(frame)
+            }
+            Err(_) if stop.load(Ordering::Acquire) || send.is_closed() => break,
+            Err(mpsc::RecvTimeoutError::Timeout)
+                if first_frame_deadline.is_none_or(|deadline| Instant::now() < deadline) =>
+            {
+                None
+            }
+            Err(_) => {
+                return Err(
+                    "No screen frames received; check the selected source and screen recording permission",
+                );
+            }
+        };
+        if stop.load(Ordering::Acquire) || send.is_closed() {
+            break;
+        }
+        let now = Instant::now();
+        if let Some(frame) = &frame {
+            first_frame_deadline = None;
+            if last_preview.is_none_or(|at| now.duration_since(at) >= PREVIEW_INTERVAL)
+                && preview_wanted.swap(false, Ordering::AcqRel)
+            {
+                last_preview = Some(now);
+                let (width, height) =
+                    preview_size(frame.width as usize, frame.height as usize, PREVIEW_WIDTH);
+                let mut result = Ok(());
+                publisher.publish(width, height, |out| {
+                    result = downscale_bgra(frame, width, height, out);
+                })?;
+                result?;
+            }
+        }
+        let previous = latest_frame.take();
+        let encode = retain_screen_frame(
+            &mut latest_frame,
+            previous,
+            frame,
+            ready.load(Ordering::Acquire),
+            keyframe.load(Ordering::Acquire),
+            &recycle_send,
+        )?;
+        // Local capture remains available while alone; only secure media is encoded or queued.
+        if !ready.load(Ordering::Acquire) {
+            encoding = None;
+            keyframe.store(true, Ordering::Release);
+            continue;
+        }
+        if !encode {
+            continue;
+        }
+        // Pace on an accumulating schedule with a little tolerance: capture timing jitter must
+        // not skip every other frame, and a stalled encoder resumes from now instead of bursting.
+        let interval = Duration::from_secs_f64(1.0 / f64::from(settings.fps));
+        if now + Duration::from_millis(2) < next_frame {
+            continue;
+        }
+        next_frame = (next_frame + interval).max(now + interval / 2);
+        // Drop before encoding while the transport is behind, so the encoder never references
+        // a picture the receiver did not get.
+        if send.capacity() == 0 {
+            preview.stats.dropped(1);
+            continue;
+        }
+        let target = bitrate
+            .load(Ordering::Acquire)
+            .clamp(250_000, settings.bit_rate());
+        if encoding.is_none() {
+            encoding = Some(ScreenEncoder::new(settings, target)?);
+        }
+        let encoder = encoding.as_mut().expect("secure screen encoder");
+        if encoder.set_bitrate(target)? {
+            keyframe.store(true, Ordering::Release);
+        }
+        // Retain one current source snapshot, never encoded media, for a viewer's keyframe
+        // request on an unchanged desktop.
+        let force_keyframe = keyframe.swap(false, Ordering::AcqRel);
+        let (data, is_keyframe) = encoder.encode(
+            latest_frame.as_ref().expect("latest screen frame"),
+            force_keyframe,
+        )?;
+        preview.stats.set_engine(encoder.engine());
+        if force_keyframe && (data.is_empty() || !is_keyframe) {
+            keyframe.store(true, Ordering::Release);
+        }
+        if data.is_empty() {
+            preview.stats.dropped(1);
+            continue;
+        }
+        if !ready.load(Ordering::Acquire) || stop.load(Ordering::Acquire) {
+            continue;
+        }
+        let frame = EncodedFrame {
+            data,
+            timestamp: (origin.elapsed().as_micros() * 90 / 1000) as u32,
+            keyframe: is_keyframe,
+        };
+        if send.try_send(frame).is_err() {
+            preview.stats.dropped(1);
+            keyframe.store(true, Ordering::Release);
+        }
+    }
+    capture_stop.store(true, Ordering::Release);
+    Ok(())
+}
+
+/// Keep the newest captured picture (returning the replaced buffer to capture) and decide
+/// whether to encode now: fresh pictures always, the retained one for a keyframe request.
 
 /// One running capture and the queues between it and the encoder.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -962,8 +1283,9 @@ impl ScreenEncoder {
     }
 }
 
-/// macOS (cameras only, experimental): OpenH264, without a hardware encoder yet.
-#[cfg(target_os = "macos")]
+/// macOS (cameras only, experimental) and Linux (own-window capture): OpenH264,
+/// without a hardware encoder yet.
+#[cfg(not(target_os = "windows"))]
 struct ScreenEncoder {
     software: openh264::encoder::Encoder,
     /// Reused I420 picture.
@@ -972,7 +1294,7 @@ struct ScreenEncoder {
     bitrate: u32,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "windows"))]
 impl ScreenEncoder {
     fn new(settings: Settings, bitrate: u32) -> Result<Self, &'static str> {
         Ok(Self {
@@ -1016,7 +1338,6 @@ impl ScreenEncoder {
 
 /// Scale `frame` into a reused I420 picture of `width` x `height` and encode it with
 /// OpenH264.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn encode_bgra(
     encoder: &mut openh264::encoder::Encoder,
     i420: &mut Vec<u8>,
