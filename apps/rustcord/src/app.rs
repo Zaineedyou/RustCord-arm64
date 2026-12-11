@@ -429,7 +429,7 @@ pub struct Altair {
     pub quest_video: Option<crate::quest_video::QuestVideo>,
     /// Newest own-window frame for Linux screen sharing (the voice crate
     /// reads it through the registered provider).
-    pub window_frame: Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>>,
+    pub window_frame: std::sync::Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>>,
     window_shot_seq: u64,
     window_shot_at: Option<Instant>,
     /// The voice channel you are in (or joining).
@@ -647,11 +647,11 @@ impl Altair {
 
         // Own-window capture for Linux screen sharing (see voice::screen):
         // the voice crate reads the newest screenshot we store here.
-        let window_frame: Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>> = Arc::new(std::sync::Mutex::new(None));
+        let window_frame: std::sync::Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>> = std::sync::Arc::new(std::sync::Mutex::new(None));
         #[cfg(target_os = "linux")]
         {
             let slot = window_frame.clone();
-            voice::set_window_frame_provider(Some(Arc::new(move || slot.lock().ok().and_then(|g| g.clone()))));
+            voice::set_window_frame_provider(Some(std::sync::Arc::new(move || slot.lock().ok().and_then(|g| g.clone()))));
         }
 
         let mut app = Self {
