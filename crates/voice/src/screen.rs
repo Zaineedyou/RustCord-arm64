@@ -111,6 +111,9 @@ pub(crate) struct Settings {
     pub cursor: bool,
     /// Share system audio with the screen; call microphone settings are independent.
     pub audio: bool,
+    /// Linux full-screen only: true sends the host encoder's packets as-is
+    /// (GPU path), false captures raw frames and encodes here (CPU path).
+    pub gpu: bool,
 }
 impl Settings {
     /// The encoded size for a source and a quality: at most `max_height` tall (0 keeps the
@@ -154,6 +157,7 @@ impl Settings {
             },
             cursor: true,
             audio,
+            gpu: true,
         };
         if !settings.valid() {
             return Err("Screen sharing is unavailable for these settings");
@@ -426,6 +430,7 @@ fn open_fifo_wait(path: &std::path::Path, stop: &Arc<AtomicBool>, cancel: &Arc<A
 impl EncodedScreenCapture {
     fn start(
         frames: std::sync::mpsc::SyncSender<EncodedFrame>,
+        ready: Arc<AtomicBool>,
         stop: Arc<AtomicBool>,
         cancel: Arc<AtomicBool>,
         audio: Option<tokio::sync::mpsc::Sender<AudioChunk>>,
@@ -439,7 +444,7 @@ impl EncodedScreenCapture {
         let fifo = dir.join("screen.fifo");
         let status = dir.join("screen-status.txt");
         let _ = std::fs::remove_file(&status);
-        std::fs::write(&request, format!("{bitrate}@{fps}")).map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
+        std::fs::write(&request, format!("{bitrate}@{fps}@gpu")).map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
         // The host's system audio (games, players), when the share asked for
         // sound: s16le stereo 48 kHz packets of 20 ms in `screen-audio.fifo`.
         // No writer (older host) just means a silent share, never a failed one.
@@ -500,6 +505,7 @@ impl EncodedScreenCapture {
                     if frames.send(EncodedFrame { data: std::mem::take(&mut data), timestamp: 0, keyframe }).is_err() {
                         break;
                     }
+                    ready.store(true, Ordering::Release);
                 }
             })
             .map_err(|_| "Could not start screen capture")?;
@@ -694,6 +700,127 @@ struct Shared {
     preview_wanted: Arc<AtomicBool>,
 }
 
+/// The host's whole screen, on Linux: Bellatrix's bridge mirrors the phone
+/// display into `screen.fifo` in the runtime dir (after the system's
+/// recording prompt) once `screen-share.request` appears there, one packet
+/// per frame (20-byte LE header: width, height, sequence, byte count, then
+/// packed RGBA). Starting asks for it, dropping the capture withdraws the
+/// ask, which is what stops the host side.
+#[cfg(target_os = "linux")]
+struct FullScreenCapture {
+    stop: Arc<AtomicBool>,
+    request: std::path::PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl FullScreenCapture {
+    fn start(
+        frames: std::sync::mpsc::SyncSender<RawFrame>,
+        recycle: std::sync::mpsc::Receiver<Vec<u8>>,
+        stop: Arc<AtomicBool>,
+        ready: Arc<AtomicBool>,
+        pending: Arc<AtomicBool>,
+        cancel: Arc<AtomicBool>,
+        audio: Option<tokio::sync::mpsc::Sender<AudioChunk>>,
+        audio_epoch: Arc<AtomicU64>,
+        bitrate: u32,
+        fps: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, &'static str> {
+        use std::io::Read;
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
+        let request = dir.join("screen-share.request");
+        let fifo = dir.join("screen.fifo");
+        let status = dir.join("screen-status.txt");
+        // The host's system audio (games, players), when the share asked for
+        // sound: s16le stereo 48 kHz packets of 20 ms in `screen-audio.fifo`.
+        // No writer (older host) just means a silent share, never a failed one.
+        if let Some(audio_send) = audio {
+            let stop2 = stop.clone();
+            let cancel2 = cancel.clone();
+            let epoch = audio_epoch.clone();
+            let audio_fifo = dir.join("screen-audio.fifo");
+            let _ = std::thread::Builder::new().name("altair-fullscreen-audio".into()).spawn(move || {
+                let Some(mut file) = open_fifo_wait(&audio_fifo, &stop2, &cancel2, None, Duration::from_secs(30)) else { return };
+                let mut bytes = [0u8; 3840];
+                while !stop2.load(Ordering::Acquire) && !cancel2.load(Ordering::Acquire) {
+                    if file.read_exact(&mut bytes).is_err() {
+                        break;
+                    }
+                    let samples: Vec<f32> = bytes
+                        .chunks_exact(2)
+                        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+                        .collect();
+                    let chunk = AudioChunk { samples, epoch: epoch.load(Ordering::Acquire) };
+                    if audio_send.blocking_send(chunk).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let _ = std::fs::remove_file(&status);
+        std::fs::write(&request, format!("{bitrate}@{fps}@cpu@{width}x{height}")).map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
+        let thread_stop = stop.clone();
+        std::thread::Builder::new()
+            .name("altair-fullscreen-capture".into())
+            .spawn(move || {
+                let Some(mut file) = open_fifo_wait(&fifo, &thread_stop, &cancel, Some(&status), Duration::from_secs(60)) else {
+                    thread_stop.store(true, Ordering::Release);
+                    return;
+                };
+                let mut header = [0u8; 20];
+                let mut scratch: Vec<u8> = Vec::new();
+                let le32 = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
+                while !thread_stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
+                    if std::fs::read_to_string(&status).is_ok_and(|s| s.contains("denied")) {
+                        thread_stop.store(true, Ordering::Release);
+                        break;
+                    }
+                    if file.read_exact(&mut header).is_err() {
+                        break;
+                    }
+                    let width = le32(&header[0..4]);
+                    let height = le32(&header[4..8]);
+                    let len = le32(&header[16..20]) as usize;
+                    if width == 0 || height == 0 || len != (width * height * 4) as usize || width > 3840 || height > 3840 {
+                        thread_stop.store(true, Ordering::Release);
+                        break;
+                    }
+                    scratch.resize(len, 0);
+                    if file.read_exact(&mut scratch).is_err() {
+                        break;
+                    }
+                    if pending.swap(true, Ordering::AcqRel) {
+                        continue;
+                    }
+                    let mut buf = recycle.try_recv().unwrap_or_default();
+                    buf.resize(len, 0);
+                    for (dst, src) in buf.chunks_exact_mut(4).zip(scratch.chunks_exact(4)) {
+                        dst[0] = src[2];
+                        dst[1] = src[1];
+                        dst[2] = src[0];
+                        dst[3] = src[3];
+                    }
+                    if frames.send(RawFrame { width, height, stride: (width * 4) as usize, data: buf }).is_err() {
+                        break;
+                    }
+                    ready.store(true, Ordering::Release);
+                }
+            })
+            .map_err(|_| "Could not start screen capture")?;
+        Ok(Self { stop, request })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for FullScreenCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        let _ = std::fs::remove_file(&self.request);
+    }
+}
+
 fn encode_loop_preencoded(
     shared: &Shared,
     send: &tokio::sync::mpsc::Sender<EncodedFrame>,
@@ -705,6 +832,7 @@ fn encode_loop_preencoded(
     let capture_stop = Arc::new(AtomicBool::new(false));
     let _capture = EncodedScreenCapture::start(
         pkt_send,
+        shared.ready.clone(),
         capture_stop.clone(),
         shared.stop.clone(),
         audio,
@@ -715,6 +843,10 @@ fn encode_loop_preencoded(
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
     let ctrl = dir.join("screen-ctrl.txt");
     let origin = Instant::now();
+    let mut decoder = openh264::decoder::Decoder::new().ok();
+    let mut publisher = crate::video_receive::Publisher::new(shared.preview.clone());
+    let mut columns: Vec<usize> = Vec::new();
+    let mut last_preview: Option<Instant> = None;
     // Long enough for the host's recording prompt to be answered.
     let mut first_deadline = Some(Instant::now() + Duration::from_secs(60));
     let mut last_bitrate = settings.bit_rate();
@@ -745,6 +877,33 @@ fn encode_loop_preencoded(
         match pkts.recv_timeout(Duration::from_millis(100)) {
             Ok(mut frame) => {
                 first_deadline = None;
+                // Own preview from the host's packets (the raw path publishes
+                // from capture; here we decode what we forward).
+                if let Some(dec) = decoder.as_mut() {
+                    use openh264::formats::YUVSource;
+                    if let Ok(Some(picture)) = dec.decode(&frame.data) {
+                        if shared.preview_wanted.swap(false, Ordering::AcqRel)
+                            && last_preview.is_none_or(|at| at.elapsed() >= Duration::from_millis(66))
+                        {
+                            last_preview = Some(Instant::now());
+                            let (width, height) = picture.dimensions();
+                            let (pw, ph) = preview_size(width, height, PREVIEW_WIDTH);
+                            let (y_stride, u_stride, v_stride) = picture.strides();
+                            let planes = crate::video_rgba::Planes {
+                                width,
+                                height,
+                                y: picture.y(),
+                                y_stride,
+                                chroma: crate::video_rgba::Chroma::Planar { u: picture.u(), v: picture.v(), u_stride, v_stride },
+                            };
+                            let mut converted = Ok(());
+                            let _ = publisher.publish(pw, ph, |out| {
+                                converted = crate::video_rgba::to_rgba(&planes, pw, ph, &mut columns, out);
+                            });
+                            let _ = converted;
+                        }
+                    }
+                }
                 frame.timestamp = (origin.elapsed().as_micros() * 90 / 1000) as u32;
                 if !shared.ready.load(Ordering::Acquire) || shared.stop.load(Ordering::Acquire) {
                     continue;
@@ -755,7 +914,7 @@ fn encode_loop_preencoded(
                 let _ = send.try_send(frame);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if first_deadline.is_none_or(|deadline| Instant::now() >= deadline) {
+                if first_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                     return Err("No screen frames received; check the selected source and screen recording permission");
                 }
             }
@@ -784,7 +943,7 @@ fn encode_loop(
     } = shared;
     let settings = *settings;
     #[cfg(target_os = "linux")]
-    if settings.source == SourceId::Display(2) {
+    if settings.source == SourceId::Display(2) && settings.gpu {
         return encode_loop_preencoded(shared, send, audio);
     }
     if stop.load(Ordering::Acquire) || send.is_closed() {
@@ -825,6 +984,8 @@ fn encode_loop(
         )?),
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         SourceId::Camera(_) => return Err("Cameras are not available on this platform"),
+        #[cfg(target_os = "linux")]
+        SourceId::Display(2) => Box::new(FullScreenCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone(), audio, audio_epoch.clone(), settings.bit_rate(), settings.fps, settings.width, settings.height)?),
         #[cfg(target_os = "linux")]
         _ => Box::new(WindowCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone())?),
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]

@@ -191,7 +191,7 @@ pub enum Command {
     /// Op 22.
     StreamSetPaused { key: String, paused: bool },
     /// Open your stream's media connection (needs the running call).
-    GoLiveConnect { gen: u64, cfg: voice::StreamConfig, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool },
+    GoLiveConnect { gen: u64, cfg: voice::StreamConfig, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool, gpu: bool },
     /// Open a watched stream's media connection.
     WatchConnect { gen: u64, cfg: voice::StreamConfig },
 }
@@ -1540,11 +1540,11 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     let _ = g.send(GatewayCommand::Send(serde_json::json!({ "op": 22, "d": { "stream_key": key, "paused": paused } })));
                 }
             }
-            Command::GoLiveConnect { gen, cfg, source, quality, audio } => {
+            Command::GoLiveConnect { gen, cfg, source, quality, audio, gpu } => {
                 let (em2, wake) = (em.clone(), em.waker());
                 match &call {
                     Some(c) => {
-                        let h = c.start_stream(cfg, source, quality, audio, tokio::runtime::Handle::current(), wake, move |e| em2.emit(Event::Stream(gen, e)));
+                        let h = c.start_stream(cfg, source, quality, audio, gpu, tokio::runtime::Handle::current(), wake, move |e| em2.emit(Event::Stream(gen, e)));
                         em.emit(Event::StreamHandle(gen, Some(std::sync::Arc::new(h)), None));
                     }
                     None => em.emit(Event::Stream(gen, voice::StreamEvent::Disconnected { reason: Some("you're not connected to voice".into()) })),

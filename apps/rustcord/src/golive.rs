@@ -73,6 +73,8 @@ pub struct GoLive {
     pub source: voice::ScreenSource,
     pub quality: voice::StreamQuality,
     pub audio: bool,
+    /// Full screen on Linux: host GPU encode (true) or Altair's CPU encode.
+    pub gpu: bool,
     setup: Setup,
     pub gen: u64,
     pub connected: bool,
@@ -166,6 +168,7 @@ pub struct SharePicker {
     selected: Option<String>,
     quality: voice::StreamQuality,
     audio: bool,
+    gpu: bool,
     opened: u64,
 }
 
@@ -259,12 +262,13 @@ impl Altair {
                 voice::StreamQuality { max_height: 720, fps: 30 }
             },
             audio: true,
+            gpu: true,
             opened: self.ctx.cumulative_pass_nr(),
         });
     }
 
     /// Op 18: ask Discord for a stream in the call you're in.
-    fn start_go_live(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool) {
+    fn start_go_live(&mut self, source: voice::ScreenSource, quality: voice::StreamQuality, audio: bool, gpu: bool) {
         let Some(me) = self.store.me_id() else { return };
         let Some((guild, channel)) = self.voice.as_ref().filter(|v| v.connected).map(|v| (v.guild, v.channel)) else {
             self.toast(crate::i18n::tr("Join a voice channel to stream."), true);
@@ -279,6 +283,7 @@ impl Altair {
             source,
             quality,
             audio,
+            gpu,
             setup: Setup::default(),
             gen: next_gen(),
             connected: false,
@@ -510,7 +515,7 @@ impl Altair {
                     h.stop();
                 }
                 log::info!("go live: connecting (stream {})", g.gen);
-                self.backend.send(Command::GoLiveConnect { gen: g.gen, cfg: c, source: g.source.clone(), quality: g.quality, audio: g.audio });
+                self.backend.send(Command::GoLiveConnect { gen: g.gen, cfg: c, source: g.source.clone(), quality: g.quality, audio: g.audio, gpu: g.gpu });
             }
         }
         for w in self.watching.iter_mut().filter(|w| !w.setup.started) {
@@ -1061,7 +1066,7 @@ impl Altair {
         }
         let screen = ctx.screen_rect();
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        let mut go: Option<(voice::ScreenSource, voice::StreamQuality, bool)> = None;
+        let mut go: Option<(voice::ScreenSource, voice::StreamQuality, bool, bool)> = None;
         egui::Area::new(egui::Id::new("share_picker_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
             let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
             ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(160));
@@ -1198,6 +1203,18 @@ impl Altair {
                         }
                     });
                     ui.add_space(12.0);
+                    if pk.selected.as_deref() == Some("display:2") {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(crate::i18n::tr("ENCODER")).size(11.5).strong().color(t.header_secondary));
+                            ui.add_space(6.0);
+                            for (gpu, label) in [(true, "GPU (host)"), (false, "CPU (Altair)")] {
+                                if chip(ui, label, pk.gpu == gpu, true) {
+                                    pk.gpu = gpu;
+                                }
+                            }
+                        });
+                        ui.add_space(12.0);
+                    }
                     ui.horizontal(|ui| {
                         crate::ui::toggle_switch(ui, &mut pk.audio, &t);
                         ui.label(RichText::new(crate::i18n::tr("Share audio")).size(14.0).color(t.text_normal));
@@ -1216,7 +1233,7 @@ impl Altair {
                             );
                             if b.clicked() {
                                 if let Some(s) = chosen {
-                                    go = Some((s, pk.quality, pk.audio));
+                                    go = Some((s, pk.quality, pk.audio, pk.gpu));
                                 }
                             }
                             if ui.add(egui::Button::new(RichText::new(crate::i18n::tr("Cancel")).size(14.0).color(t.header_primary)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1229,9 +1246,9 @@ impl Altair {
         if let Some(needs) = locked {
             self.toast(needs, false);
         }
-        if let Some((s, q, a)) = go {
+        if let Some((s, q, a, gpu)) = go {
             self.share_picker = None;
-            self.start_go_live(s, q, a);
+            self.start_go_live(s, q, a, gpu);
         } else if close {
             self.share_picker = None;
         }
