@@ -4263,7 +4263,10 @@ impl eframe::App for Altair {
                 *slot = Some((self.window_shot_seq, image.width() as u32, image.height() as u32, rgba));
             }
         }
-        if (self.go_live.is_some() || self.share_picker.is_some())
+        // Only for the own-window source: a screenshot in flight while the
+        // host recreates the surface for its recording prompt panics wgpu
+        // (texture destroyed), and the full-screen source never needs one.
+        if self.go_live.as_ref().is_some_and(|g| g.source.id == "display:1")
             && self.window_shot_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(100))
         {
             self.window_shot_at = Some(Instant::now());

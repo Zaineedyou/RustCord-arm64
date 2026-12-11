@@ -388,6 +388,40 @@ fn annexb_is_idr(data: &[u8]) -> bool {
     false
 }
 
+/// Opens a FIFO for reading, waiting for the host bridge to create it (it
+/// appears only once the recording prompt is answered) and refusing a plain
+/// file at the same path (an older host's leftover reads as instant EOF).
+/// Gives up on stop/cancel, on a `denied` status, or after `wait`.
+#[cfg(target_os = "linux")]
+fn open_fifo_wait(path: &std::path::Path, stop: &Arc<AtomicBool>, cancel: &Arc<AtomicBool>, status: Option<&std::path::Path>, wait: std::time::Duration) -> Option<std::fs::File> {
+    use std::os::unix::fs::FileTypeExt;
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        if stop.load(Ordering::Acquire) || cancel.load(Ordering::Acquire) {
+            return None;
+        }
+        if let Some(status) = status {
+            if std::fs::read_to_string(status).is_ok_and(|s| s.contains("denied")) {
+                stop.store(true, Ordering::Release);
+                return None;
+            }
+        }
+        match std::fs::File::open(path) {
+            Ok(file) => {
+                if file.metadata().is_ok_and(|m| m.file_type().is_fifo()) {
+                    return Some(file);
+                }
+                drop(file);
+            }
+            Err(_) => {}
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 #[cfg(target_os = "linux")]
 impl EncodedScreenCapture {
     fn start(
@@ -415,10 +449,7 @@ impl EncodedScreenCapture {
             let epoch = audio_epoch.clone();
             let audio_fifo = dir.join("screen-audio.fifo");
             let _ = std::thread::Builder::new().name("altair-fullscreen-audio".into()).spawn(move || {
-                let mut file = match std::fs::File::open(&audio_fifo) {
-                    Ok(f) => f,
-                    Err(_) => return,
-                };
+                let Some(mut file) = open_fifo_wait(&audio_fifo, &stop2, &cancel2, None, Duration::from_secs(30)) else { return };
                 let mut bytes = [0u8; 3840];
                 while !stop2.load(Ordering::Acquire) && !cancel2.load(Ordering::Acquire) {
                     if file.read_exact(&mut bytes).is_err() {
@@ -439,14 +470,11 @@ impl EncodedScreenCapture {
         std::thread::Builder::new()
             .name("altair-fullscreen-capture".into())
             .spawn(move || {
-                // Opening the FIFO blocks until the host bridge starts writing
-                // (after its recording prompt, if it shows one).
-                let mut file = match std::fs::File::open(&fifo) {
-                    Ok(f) => f,
-                    Err(_) => {
-                        thread_stop.store(true, Ordering::Release);
-                        return;
-                    }
+                // Waiting for the FIFO itself: the host bridge creates it only
+                // once its recording prompt is answered, which can take a while.
+                let Some(mut file) = open_fifo_wait(&fifo, &thread_stop, &cancel, Some(&status), Duration::from_secs(60)) else {
+                    thread_stop.store(true, Ordering::Release);
+                    return;
                 };
                 let mut header = [0u8; 20];
                 let mut data: Vec<u8> = Vec::new();
@@ -687,7 +715,8 @@ fn encode_loop_preencoded(
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
     let ctrl = dir.join("screen-ctrl.txt");
     let origin = Instant::now();
-    let mut first_deadline = Some(Instant::now() + Duration::from_secs(15));
+    // Long enough for the host's recording prompt to be answered.
+    let mut first_deadline = Some(Instant::now() + Duration::from_secs(60));
     let mut last_bitrate = settings.bit_rate();
     let mut keyframe_seq = 0u64;
     loop {
