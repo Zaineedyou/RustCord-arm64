@@ -1705,7 +1705,7 @@ impl RustCord {
                                 }
                             }
                             OptionsSub::FrameRate => {
-                                for fps in [15u32, 30, 60] {
+                                for fps in [15u32, 30, 60, 90, 120] {
                                     let lock = needs(custom.max_height, fps);
                                     if menu_radio(ui, &t, &format!("{fps}fps"), None, custom.fps == fps, fps == 60, lock).clicked() && lock.is_none() {
                                         custom.fps = fps;
