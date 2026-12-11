@@ -1186,7 +1186,7 @@ impl Altair {
                         ui.add_space(18.0);
                         ui.label(RichText::new(crate::i18n::tr("FRAME RATE")).size(11.5).strong().color(t.header_secondary));
                         ui.add_space(6.0);
-                        for fps in [15u32, 30, 60] {
+                        for fps in [15u32, 30, 60, 90, 120] {
                             let allowed = stream_quality_allowed(premium, tier, pk.quality.max_height, fps);
                             if chip(ui, &format!("{fps} FPS"), pk.quality.fps == fps, allowed) {
                                 if allowed {

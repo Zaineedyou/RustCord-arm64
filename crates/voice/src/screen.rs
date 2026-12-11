@@ -148,7 +148,9 @@ impl Settings {
             fps: match quality.fps {
                 0..=22 => 15,
                 23..=45 => 30,
-                _ => 60,
+                46..=75 => 60,
+                76..=105 => 90,
+                _ => 120,
             },
             cursor: true,
             audio,
@@ -369,12 +371,43 @@ impl FullScreenCapture {
         ready: Arc<AtomicBool>,
         pending: Arc<AtomicBool>,
         cancel: Arc<AtomicBool>,
+        audio: Option<tokio::sync::mpsc::Sender<AudioChunk>>,
+        audio_epoch: Arc<AtomicU64>,
     ) -> Result<Self, &'static str> {
         use std::io::Read;
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
         let request = dir.join("screen-share.request");
         let fifo = dir.join("screen.fifo");
         let status = dir.join("screen-status.txt");
+        // The host's system audio (games, players), when the share asked for
+        // sound: s16le stereo 48 kHz packets of 20 ms in `screen-audio.fifo`.
+        // No writer (older host) just means a silent share, never a failed one.
+        if let Some(audio_send) = audio {
+            let stop2 = stop.clone();
+            let cancel2 = cancel.clone();
+            let epoch = audio_epoch.clone();
+            let audio_fifo = dir.join("screen-audio.fifo");
+            let _ = std::thread::Builder::new().name("altair-fullscreen-audio".into()).spawn(move || {
+                let mut file = match std::fs::File::open(&audio_fifo) {
+                    Ok(f) => f,
+                    Err(_) => return,
+                };
+                let mut bytes = [0u8; 3840];
+                while !stop2.load(Ordering::Acquire) && !cancel2.load(Ordering::Acquire) {
+                    if file.read_exact(&mut bytes).is_err() {
+                        break;
+                    }
+                    let samples: Vec<f32> = bytes
+                        .chunks_exact(2)
+                        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+                        .collect();
+                    let chunk = AudioChunk { samples, epoch: epoch.load(Ordering::Acquire) };
+                    if audio_send.blocking_send(chunk).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
         let _ = std::fs::remove_file(&status);
         std::fs::write(&request, b"1").map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
         let thread_stop = stop.clone();
@@ -672,7 +705,7 @@ fn encode_loop(
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         SourceId::Camera(_) => return Err("Cameras are not available on this platform"),
         #[cfg(target_os = "linux")]
-        SourceId::Display(2) => Box::new(FullScreenCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone())?),
+        SourceId::Display(2) => Box::new(FullScreenCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone(), audio, audio_epoch.clone())?),
         #[cfg(target_os = "linux")]
         _ => Box::new(WindowCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone())?),
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
