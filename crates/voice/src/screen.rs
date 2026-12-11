@@ -251,10 +251,12 @@ pub(crate) fn sources() -> Result<Vec<NativeSource>, &'static str> {
     return capture::sources();
     #[cfg(target_os = "linux")]
     {
+        let mut list = Vec::new();
         if window_provider().is_some() {
-            return Ok(vec![NativeSource { id: SourceId::Display(1), name: "Altair window".to_string() }]);
+            list.push(NativeSource { id: SourceId::Display(1), name: "Altair window".to_string() });
         }
-        Err("Screen sharing is unavailable: no window capture is registered")
+        list.push(NativeSource { id: SourceId::Display(2), name: "Full screen".to_string() });
+        Ok(list)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     Err("Screen sharing is available on Windows only")
@@ -346,6 +348,98 @@ impl Drop for WindowCapture {
     }
 }
 
+/// The host's whole screen, on Linux: Bellatrix's bridge mirrors the phone
+/// display into `screen.fifo` in the runtime dir (after the system's
+/// recording prompt) once `screen-share.request` appears there, one packet
+/// per frame (20-byte LE header: width, height, sequence, byte count, then
+/// packed RGBA). Starting asks for it, dropping the capture withdraws the
+/// ask, which is what stops the host side.
+#[cfg(target_os = "linux")]
+struct FullScreenCapture {
+    stop: Arc<AtomicBool>,
+    request: std::path::PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl FullScreenCapture {
+    fn start(
+        frames: std::sync::mpsc::SyncSender<RawFrame>,
+        recycle: std::sync::mpsc::Receiver<Vec<u8>>,
+        stop: Arc<AtomicBool>,
+        ready: Arc<AtomicBool>,
+        pending: Arc<AtomicBool>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Self, &'static str> {
+        use std::io::Read;
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
+        let request = dir.join("screen-share.request");
+        let fifo = dir.join("screen.fifo");
+        let status = dir.join("screen-status.txt");
+        let _ = std::fs::remove_file(&status);
+        std::fs::write(&request, b"1").map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
+        let thread_stop = stop.clone();
+        std::thread::Builder::new()
+            .name("altair-fullscreen-capture".into())
+            .spawn(move || {
+                let mut file = match std::fs::File::open(&fifo) {
+                    Ok(f) => f,
+                    Err(_) => {
+                        thread_stop.store(true, Ordering::Release);
+                        return;
+                    }
+                };
+                let mut header = [0u8; 20];
+                let mut scratch: Vec<u8> = Vec::new();
+                let le32 = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
+                while !thread_stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
+                    if std::fs::read_to_string(&status).is_ok_and(|s| s.contains("denied")) {
+                        thread_stop.store(true, Ordering::Release);
+                        break;
+                    }
+                    if file.read_exact(&mut header).is_err() {
+                        break;
+                    }
+                    let width = le32(&header[0..4]);
+                    let height = le32(&header[4..8]);
+                    let len = le32(&header[16..20]) as usize;
+                    if width == 0 || height == 0 || len != (width * height * 4) as usize || width > 3840 || height > 3840 {
+                        thread_stop.store(true, Ordering::Release);
+                        break;
+                    }
+                    scratch.resize(len, 0);
+                    if file.read_exact(&mut scratch).is_err() {
+                        break;
+                    }
+                    if pending.swap(true, Ordering::AcqRel) {
+                        continue;
+                    }
+                    let mut buf = recycle.try_recv().unwrap_or_default();
+                    buf.resize(len, 0);
+                    for (dst, src) in buf.chunks_exact_mut(4).zip(scratch.chunks_exact(4)) {
+                        dst[0] = src[2];
+                        dst[1] = src[1];
+                        dst[2] = src[0];
+                        dst[3] = src[3];
+                    }
+                    if frames.send(RawFrame { width, height, stride: (width * 4) as usize, data: buf }).is_err() {
+                        break;
+                    }
+                    ready.store(true, Ordering::Release);
+                }
+            })
+            .map_err(|_| "Could not start screen capture")?;
+        Ok(Self { stop, request })
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for FullScreenCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        let _ = std::fs::remove_file(&self.request);
+    }
+}
+
 /// One still of a source, at most `max_width` wide, as RGBA.
 pub(crate) fn thumbnail(id: SourceId, max_width: usize) -> Option<(usize, usize, Vec<u8>)> {
     #[cfg(target_os = "windows")]
@@ -364,7 +458,10 @@ pub(crate) fn thumbnail(id: SourceId, max_width: usize) -> Option<(usize, usize,
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = id;
+        if id != SourceId::Display(1) {
+            let _ = id;
+            return None;
+        }
         let (_, width, height, rgba) = window_frame()?;
         if width == 0 || height == 0 || rgba.len() != (width * height * 4) as usize {
             return None;
@@ -395,6 +492,11 @@ pub(crate) fn source_size(id: SourceId) -> Result<(u32, u32), &'static str> {
         if id == SourceId::Display(1) {
             return Ok(window_frame().map(|(_, w, h, _)| (w, h)).filter(|(w, h)| *w >= 2 && *h >= 2).unwrap_or((1280, 720)));
         }
+        if id == SourceId::Display(2) {
+            // The phone's screen, as the host bridge frames it (packets carry
+            // the real size; this only fixes the encode aspect up front).
+            return Ok((1080, 2400));
+        }
         let _ = id;
         Err("Screen sharing is available on Windows only")
     }
@@ -422,7 +524,7 @@ impl Worker {
         // macOS: cameras only (experimental), no screens.
         let supported = cfg!(target_os = "windows")
             || (cfg!(target_os = "macos") && matches!(settings.source, SourceId::Camera(_)))
-            || (cfg!(target_os = "linux") && matches!(settings.source, SourceId::Display(1)));
+            || (cfg!(target_os = "linux") && matches!(settings.source, SourceId::Display(1) | SourceId::Display(2)));
         if !settings.valid() || !supported {
             return Err("Screen sharing is unavailable for these settings or this platform");
         }
@@ -569,6 +671,8 @@ fn encode_loop(
         )?),
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         SourceId::Camera(_) => return Err("Cameras are not available on this platform"),
+        #[cfg(target_os = "linux")]
+        SourceId::Display(2) => Box::new(FullScreenCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone())?),
         #[cfg(target_os = "linux")]
         _ => Box::new(WindowCapture::start(raw_send, recycle, capture_stop.clone(), ready.clone(), raw_pending.clone(), stop.clone())?),
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
