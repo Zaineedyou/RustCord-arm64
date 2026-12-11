@@ -33,6 +33,33 @@ No Electron, no browser engine: one small program that looks and feels like Disc
 > Altair is unofficial and not made or endorsed by Discord. Third-party clients are against
 > Discord's Terms of Service and could get your account flagged. Use it at your own risk.
 
+## 📱 Built for Bellatrix (phone edition)
+
+This repository is the **Bellatrix edition of Altair**: the same native
+Discord client, adapted to run inside [Bellatrix](https://github.com/Zaineedyou/Bellatrix)
+(Void Linux under proot on an Android phone, arm64) instead of a desktop.
+Phone-first, not desktop-first:
+
+- **arm64 native binary**, drawn with wgpu on the phone's GPU (Vulkan/Turnip)
+  with an OpenGL fallback — Bellatrix's OpenGL is a CPU rasterizer, so the
+  GPU path is what makes scrolling and voice video smooth.
+- **Touch-first UI**: touch scrolling, swipe right-to-left on a message to
+  reply, long-press message actions, no hover-only affordances, and larger
+  targets throughout.
+- **Login and captchas in their own GTK Wayland windows** (no X11 child
+  webviews on a native Wayland phone window), with private credential files
+  where the phone has no keyring service.
+- **Screen sharing built for the phone**: share Altair's own window, or the
+  full phone screen through Bellatrix's capture bridge — the launcher
+  encodes it on the GPU (MediaCodec) and Altair forwards the packets, with
+  optional system audio. Watching other people's streams works too.
+- **Phone extras**: a classic (non-AI) voice changer with presets, Custom
+  RPC presence, StayOnline (never idle/AFK), device-type spoofing, and text
+  drawn in the launcher's own font.
+
+Releases in this repository are the arm64 Linux tarballs for Bellatrix.
+For Windows/macOS/x86_64 Linux desktop builds, see upstream Altair above.
+
 <a id="downloads"></a>
 ## 📦 Downloads
 
