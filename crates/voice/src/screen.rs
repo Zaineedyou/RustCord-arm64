@@ -250,13 +250,14 @@ pub(crate) fn sources() -> Result<Vec<NativeSource>, &'static str> {
     #[cfg(target_os = "windows")]
     return capture::sources();
     #[cfg(target_os = "linux")]
-    if window_provider().is_some() {
-        return Ok(vec![NativeSource { id: SourceId::Display(1), name: "Altair window".to_string() }]);
+    {
+        if window_provider().is_some() {
+            return Ok(vec![NativeSource { id: SourceId::Display(1), name: "Altair window".to_string() }]);
+        }
+        Err("Screen sharing is unavailable: no window capture is registered")
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     Err("Screen sharing is available on Windows only")
-    #[cfg(target_os = "linux")]
-    Err("Screen sharing is unavailable: no window capture is registered")
 }
 
 /// Frames of the application's own window, for Linux, where there is no OS
@@ -277,7 +278,7 @@ fn window_provider() -> Option<WindowFrameProvider> {
 }
 
 fn window_frame() -> Option<(u64, u32, u32, Vec<u8>)> {
-    window_provider()?.()
+    (window_provider()?)()
 }
 
 /// The Linux capture: forwards the provider's newest frame (RGBA swapped to
