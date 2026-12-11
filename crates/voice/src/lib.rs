@@ -681,8 +681,18 @@ pub struct ScreenSource {
     pub is_window: bool,
 }
 
+/// Registers (or clears) the provider of the application's own window
+/// frames, for sharing that window on Linux, where there is no OS screen
+/// capture. The provider returns its newest frame as
+/// `(sequence, width, height, RGBA)` with the sequence increasing per
+/// picture, or `None` before the first one exists.
+pub fn set_window_frame_provider(provider: Option<screen::WindowFrameProvider>) {
+    screen::set_window_frame_provider(provider);
+}
+
 /// Monitors first, then windows (blocking, a few ms; call it off the UI thread).
-/// Windows only; elsewhere this returns an error.
+/// Windows, plus the application's own window on Linux when a frame
+/// provider is registered; elsewhere this returns an error.
 pub fn screen_sources() -> Result<Vec<ScreenSource>, String> {
     let sources = screen::sources().map_err(String::from)?;
     Ok(sources

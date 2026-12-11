@@ -427,6 +427,11 @@ pub struct Altair {
     pub nitro: Option<Result<Vec<discord::commerce::Subscription>, String>>,
     /// A video quest playing in the in-app player.
     pub quest_video: Option<crate::quest_video::QuestVideo>,
+    /// Newest own-window frame for Linux screen sharing (the voice crate
+    /// reads it through the registered provider).
+    pub window_frame: Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>>,
+    window_shot_seq: u64,
+    window_shot_at: Option<Instant>,
     /// The voice channel you are in (or joining).
     pub voice: Option<crate::voice_call::VoiceSession>,
     /// DM / group DM calls Discord told Altair about (CALL_CREATE / CALL_UPDATE), by channel.
@@ -640,6 +645,15 @@ impl Altair {
         let check_frame = cfg!(windows) && prefs.windows_title_bar.is_none() && !gpu.is_empty() && prefs.frame_checked != gpu;
         let frame_check = (check_frame || crate::diagnostics::dev_var_os("ALTAIR_DEV_FRAME_SHIFT").is_some()).then(crate::window_frame::Check::soon);
 
+        // Own-window capture for Linux screen sharing (see voice::screen):
+        // the voice crate reads the newest screenshot we store here.
+        let window_frame: Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>> = Arc::new(std::sync::Mutex::new(None));
+        #[cfg(target_os = "linux")]
+        {
+            let slot = window_frame.clone();
+            voice::set_window_frame_provider(Some(Arc::new(move || slot.lock().ok().and_then(|g| g.clone()))));
+        }
+
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             backend,
@@ -793,6 +807,9 @@ impl Altair {
             shop: None,
             nitro: None,
             quest_video: None,
+            window_frame: window_frame.clone(),
+            window_shot_seq: 0,
+            window_shot_at: None,
             voice: None,
             calls: Default::default(),
             ring_when_connected: None,
@@ -4231,6 +4248,28 @@ impl eframe::App for Altair {
         let frame_start = Instant::now();
         crate::emoji::pump_text_emoji(ctx);
         crate::style::paint_theme_background(ctx);
+        // Own-window capture for Linux screen sharing: store any screenshot
+        // that came back, and ask for the next one while sharing (or while
+        // the share picker is open, for its preview).
+        if let Some(image) = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None })
+                .last()
+        }) {
+            self.window_shot_seq += 1;
+            let rgba: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_array()).collect();
+            if let Ok(mut slot) = self.window_frame.lock() {
+                *slot = Some((self.window_shot_seq, image.width() as u32, image.height() as u32, rgba));
+            }
+        }
+        if (self.go_live.is_some() || self.share_picker.is_some())
+            && self.window_shot_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(100))
+        {
+            self.window_shot_at = Some(Instant::now());
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+            ctx.request_repaint_after(Duration::from_millis(120));
+        }
         if !self.corners_rounded {
             self.corners_rounded = true;
             use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
