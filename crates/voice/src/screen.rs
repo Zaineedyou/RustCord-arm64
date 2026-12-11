@@ -401,7 +401,7 @@ fn open_fifo_wait(path: &std::path::Path, stop: &Arc<AtomicBool>, cancel: &Arc<A
             return None;
         }
         if let Some(status) = status {
-            if std::fs::read_to_string(status).is_ok_and(|s| s.contains("denied")) {
+            if std::fs::read_to_string(status).is_ok_and(|s| s.contains("denied") || s.contains("failed")) {
                 stop.store(true, Ordering::Release);
                 return None;
             }
@@ -480,7 +480,7 @@ impl EncodedScreenCapture {
                 let mut data: Vec<u8> = Vec::new();
                 let le32 = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
                 while !thread_stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
-                    if std::fs::read_to_string(&status).is_ok_and(|s| s.contains("denied")) {
+                    if std::fs::read_to_string(&status).is_ok_and(|s| s.contains("denied") || s.contains("failed")) {
                         thread_stop.store(true, Ordering::Release);
                         break;
                     }
