@@ -370,6 +370,46 @@ struct EncodedScreenCapture {
 }
 
 #[cfg(target_os = "linux")]
+/// Whether an Annex B packet carries an SPS (NAL type 7) / a coded slice
+/// (type 1 or 5), for telling MediaCodec's config packet from picture data.
+#[cfg(target_os = "linux")]
+fn annexb_has_sps(data: &[u8]) -> bool {
+    annexb_nal_types(data).0
+}
+
+#[cfg(target_os = "linux")]
+fn annexb_has_slice(data: &[u8]) -> bool {
+    annexb_nal_types(data).1
+}
+
+#[cfg(target_os = "linux")]
+fn annexb_nal_types(data: &[u8]) -> (bool, bool) {
+    let (mut sps, mut slice) = (false, false);
+    let mut i = 0;
+    while i + 4 < data.len() {
+        let start = if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            Some(i + 3)
+        } else if i + 4 < data.len() && data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1 {
+            Some(i + 4)
+        } else {
+            None
+        };
+        if let Some(nal) = start {
+            if nal < data.len() {
+                match data[nal] & 0x1f {
+                    7 => sps = true,
+                    1 | 5 => slice = true,
+                    _ => {}
+                }
+            }
+            i = nal;
+        } else {
+            i += 1;
+        }
+    }
+    (sps, slice)
+}
+
 fn annexb_is_idr(data: &[u8]) -> bool {
     let mut i = 0;
     while i + 4 < data.len() {
@@ -483,6 +523,11 @@ impl EncodedScreenCapture {
                 };
                 let mut header = [0u8; 20];
                 let mut data: Vec<u8> = Vec::new();
+                // MediaCodec hands its SPS/PPS config over as a packet of its
+                // own; receivers (Discord's player and our preview decoder)
+                // expect it attached to the IDR, so hold config packets back
+                // and prepend them to the next keyframe.
+                let mut config: Vec<u8> = Vec::new();
                 let le32 = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap());
                 while !thread_stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
                     if std::fs::read_to_string(&status).is_ok_and(|s| s.contains("denied") || s.contains("failed")) {
@@ -502,6 +547,15 @@ impl EncodedScreenCapture {
                         break;
                     }
                     let keyframe = annexb_is_idr(&data);
+                    if !keyframe && annexb_has_sps(&data) && !annexb_has_slice(&data) {
+                        config = std::mem::take(&mut data);
+                        continue;
+                    }
+                    if keyframe && !config.is_empty() {
+                        let mut combined = std::mem::take(&mut config);
+                        combined.extend_from_slice(&data);
+                        data = combined;
+                    }
                     if frames.send(EncodedFrame { data: std::mem::take(&mut data), timestamp: 0, keyframe }).is_err() {
                         break;
                     }
