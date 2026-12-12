@@ -538,9 +538,12 @@ impl RustCord {
         if self.golive_ui.picking.as_ref().is_some_and(|p| p.live) {
             self.golive_ui.picking = None;
         }
-        let Some(g) = self.go_live.take() else { return };
+        let Some(mut g) = self.go_live.take() else { return };
         log::info!("go live: stopping {}", g.key);
         voice::set_stream_audio_apps(None);
+        if let Some(tex) = g.preview.take() {
+            self.retired_textures.push((Instant::now(), tex));
+        }
         if let Some(h) = &g.handle {
             h.stop();
         }
