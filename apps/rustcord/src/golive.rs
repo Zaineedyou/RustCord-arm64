@@ -304,7 +304,7 @@ impl Altair {
         }
     }
 
-    fn close_share_picker(&mut self) {
+    pub(crate) fn close_share_picker(&mut self) {
         if let Some(mut pk) = self.share_picker.take() {
             for (_, tex) in pk.thumbs.drain() {
                 let tex = Some(tex);
