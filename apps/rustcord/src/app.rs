@@ -433,7 +433,7 @@ pub struct Altair {
     /// Preview textures retired at stream stop, freed only after a grace
     /// period: freeing one in the frame that still draws it panics wgpu
     /// ("texture has been destroyed") and takes the window with it.
-    retired_textures: Vec<(Instant, egui::TextureHandle)>,
+    pub retired_textures: Vec<(Instant, egui::TextureHandle)>,
     window_shot_seq: u64,
     window_shot_at: Option<Instant>,
     /// The voice channel you are in (or joining).
