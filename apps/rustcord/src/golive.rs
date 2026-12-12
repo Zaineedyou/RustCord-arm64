@@ -533,6 +533,24 @@ impl RustCord {
         g.changing = Some((source, quality, audio));
     }
 
+    /// Parks a texture for the grace period in `retired_textures` instead of
+    /// freeing it now (see the field): freeing a texture in the frame that
+    /// still draws it panics the wgpu submit and closes the window.
+    fn retire_texture(&mut self, tex: Option<egui::TextureHandle>) {
+        if let Some(tex) = tex {
+            self.retired_textures.push((Instant::now(), tex));
+        }
+    }
+
+    fn close_share_picker(&mut self) {
+        if let Some(mut pk) = self.share_picker.take() {
+            for (_, tex) in pk.thumbs.drain() {
+                let tex = Some(tex);
+                self.retire_texture(tex);
+            }
+        }
+    }
+
     pub fn stop_go_live(&mut self) {
         // A picker opened to change the stream has nothing left to change.
         if self.golive_ui.picking.as_ref().is_some_and(|p| p.live) {
@@ -643,7 +661,8 @@ impl RustCord {
     /// Stop watching `streamer`'s stream; the others keep going.
     pub fn stop_watch(&mut self, streamer: Id) {
         let Some(i) = self.watching.iter().position(|w| w.streamer == streamer) else { return };
-        let w = self.drop_watch(i);
+        let mut w = self.drop_watch(i);
+        self.retire_texture(w.frame.take());
         log::info!("watch: stopping {}", w.key);
         self.backend.send(Command::StreamDelete(w.key));
     }
@@ -660,7 +679,7 @@ impl RustCord {
     pub fn end_streams(&mut self) {
         self.stop_go_live();
         self.stop_watching();
-        self.share_picker = None;
+        self.close_share_picker();
         self.golive_ui.picking = None;
     }
 
@@ -1752,14 +1771,14 @@ impl RustCord {
             self.voice_ui.changed();
         }
         if get_nitro {
-            self.share_picker = None;
+            self.close_share_picker();
             self.open_store_page(crate::features::StorePage::Nitro);
         } else if let Some(source) = go {
-            self.share_picker = None;
+            self.close_share_picker();
             let quality = preset_quality(preset, premium, tier, custom);
             self.share_source(source, quality, !mute, pk.gpu);
         } else if close {
-            self.share_picker = None;
+            self.close_share_picker();
         }
     }
 }
