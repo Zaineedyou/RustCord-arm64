@@ -1453,7 +1453,7 @@ impl Altair {
         self.badge_window = None;
         self.badges_view = None;
         self.search = None;
-        self.share_picker = None;
+        self.close_share_picker();
         self.channel_drag = None;
         self.member_drag = None;
         self.new_since = None;
