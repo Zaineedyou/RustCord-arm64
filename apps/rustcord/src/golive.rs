@@ -295,6 +295,24 @@ impl Altair {
         });
     }
 
+    /// Parks a texture for the grace period in `retired_textures` instead of
+    /// freeing it now (see the field): freeing a texture in the frame that
+    /// still draws it panics the wgpu submit and closes the window.
+    fn retire_texture(&mut self, tex: Option<egui::TextureHandle>) {
+        if let Some(tex) = tex {
+            self.retired_textures.push((Instant::now(), tex));
+        }
+    }
+
+    fn close_share_picker(&mut self) {
+        if let Some(mut pk) = self.share_picker.take() {
+            for (_, tex) in pk.thumbs.drain() {
+                let tex = Some(tex);
+                self.retire_texture(tex);
+            }
+        }
+    }
+
     pub fn stop_go_live(&mut self) {
         let Some(mut g) = self.go_live.take() else { return };
         log::info!("go live: stopping {}", g.key);
@@ -389,7 +407,8 @@ impl Altair {
     /// Stop watching `streamer`'s stream; the others keep going.
     pub fn stop_watch(&mut self, streamer: Id) {
         let Some(i) = self.watching.iter().position(|w| w.streamer == streamer) else { return };
-        let w = self.drop_watch(i);
+        let mut w = self.drop_watch(i);
+        self.retire_texture(w.frame.take());
         log::info!("watch: stopping {}", w.key);
         self.backend.send(Command::StreamDelete(w.key));
     }
@@ -406,7 +425,7 @@ impl Altair {
     pub fn end_streams(&mut self) {
         self.stop_go_live();
         self.stop_watching();
-        self.share_picker = None;
+        self.close_share_picker();
     }
 
     // ---- gateway ------------------------------------------------------------------
@@ -1250,10 +1269,10 @@ impl Altair {
             self.toast(needs, false);
         }
         if let Some((s, q, a, gpu)) = go {
-            self.share_picker = None;
+            self.close_share_picker();
             self.start_go_live(s, q, a, gpu);
         } else if close {
-            self.share_picker = None;
+            self.close_share_picker();
         }
     }
 }
