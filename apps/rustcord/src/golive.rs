@@ -296,8 +296,11 @@ impl Altair {
     }
 
     pub fn stop_go_live(&mut self) {
-        let Some(g) = self.go_live.take() else { return };
+        let Some(mut g) = self.go_live.take() else { return };
         log::info!("go live: stopping {}", g.key);
+        if let Some(tex) = g.preview.take() {
+            self.retired_textures.push((Instant::now(), tex));
+        }
         if let Some(h) = &g.handle {
             h.stop();
         }

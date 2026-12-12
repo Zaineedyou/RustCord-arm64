@@ -430,6 +430,10 @@ pub struct Altair {
     /// Newest own-window frame for Linux screen sharing (the voice crate
     /// reads it through the registered provider).
     pub window_frame: std::sync::Arc<std::sync::Mutex<Option<(u64, u32, u32, Vec<u8>)>>>,
+    /// Preview textures retired at stream stop, freed only after a grace
+    /// period: freeing one in the frame that still draws it panics wgpu
+    /// ("texture has been destroyed") and takes the window with it.
+    retired_textures: Vec<(Instant, egui::TextureHandle)>,
     window_shot_seq: u64,
     window_shot_at: Option<Instant>,
     /// The voice channel you are in (or joining).
@@ -810,6 +814,7 @@ impl Altair {
             window_frame: window_frame.clone(),
             window_shot_seq: 0,
             window_shot_at: None,
+            retired_textures: Vec::new(),
             voice: None,
             calls: Default::default(),
             ring_when_connected: None,
@@ -4248,6 +4253,7 @@ impl eframe::App for Altair {
         let frame_start = Instant::now();
         crate::emoji::pump_text_emoji(ctx);
         crate::style::paint_theme_background(ctx);
+        self.retired_textures.retain(|(at, _)| at.elapsed() < Duration::from_secs(2));
         // Own-window capture for Linux screen sharing: store any screenshot
         // that came back, and ask for the next one while sharing (or while
         // the share picker is open, for its preview).
