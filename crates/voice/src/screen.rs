@@ -1107,8 +1107,8 @@ fn encode_loop_preencoded(
                             });
                             let _ = converted;
                         }
-                        Ok(None) => {}
                         }
+                        Ok(None) => {}
                     }
                 }
                 // Timestamps start at the first forwarded packet, not at loop
