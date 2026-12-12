@@ -1024,7 +1024,7 @@ fn encode_loop(
         match encode_loop_preencoded(shared, send, audio.clone()) {
             Err("fallback-to-cpu") => {
                 log::warn!("fullscreen: host encoder produced no packets; falling back to CPU capture");
-                let mut settings2 = *settings;
+                let mut settings2 = settings;
                 settings2.gpu = false;
                 let shared2 = Shared {
                     settings: settings2,
