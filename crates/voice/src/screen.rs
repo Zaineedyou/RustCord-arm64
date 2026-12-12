@@ -906,8 +906,10 @@ fn encode_loop_preencoded(
     let mut columns: Vec<usize> = Vec::new();
     let mut last_preview: Option<Instant> = None;
     let mut preview_warned = false;
-    // Long enough for the host's recording prompt to be answered.
-    let mut first_deadline = Some(Instant::now() + Duration::from_secs(60));
+    // Long enough for the host's recording prompt to be answered, short
+    // enough that a host encoder that never produces anything falls back
+    // to raw capture below instead of sitting black for a minute.
+    let mut first_deadline = Some(Instant::now() + Duration::from_secs(30));
     let mut last_bitrate = settings.bit_rate();
     let mut keyframe_seq = 0u64;
     let mut last_ctrl_write: Option<Instant> = None;
@@ -990,7 +992,7 @@ fn encode_loop_preencoded(
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 if first_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                    return Err("No screen frames received; check the selected source and screen recording permission");
+                    return Err("fallback-to-cpu");
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -1019,7 +1021,25 @@ fn encode_loop(
     let settings = *settings;
     #[cfg(target_os = "linux")]
     if settings.source == SourceId::Display(2) && settings.gpu {
-        return encode_loop_preencoded(shared, send, audio);
+        match encode_loop_preencoded(shared, send, audio.clone()) {
+            Err("fallback-to-cpu") => {
+                log::warn!("fullscreen: host encoder produced no packets; falling back to CPU capture");
+                let mut settings2 = *settings;
+                settings2.gpu = false;
+                let shared2 = Shared {
+                    settings: settings2,
+                    stop: stop.clone(),
+                    ready: ready.clone(),
+                    keyframe: keyframe.clone(),
+                    bitrate: bitrate.clone(),
+                    audio_epoch: audio_epoch.clone(),
+                    preview: preview.clone(),
+                    preview_wanted: preview_wanted.clone(),
+                };
+                return encode_loop(&shared2, send, audio);
+            }
+            other => return other,
+        }
     }
     if stop.load(Ordering::Acquire) || send.is_closed() {
         return Ok(());
