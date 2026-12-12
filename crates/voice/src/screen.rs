@@ -477,6 +477,8 @@ impl EncodedScreenCapture {
         audio_epoch: Arc<AtomicU64>,
         bitrate: u32,
         fps: u32,
+        width: u32,
+        height: u32,
     ) -> Result<Self, &'static str> {
         use std::io::Read;
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
@@ -484,7 +486,7 @@ impl EncodedScreenCapture {
         let fifo = dir.join("screen.fifo");
         let status = dir.join("screen-status.txt");
         let _ = std::fs::remove_file(&status);
-        std::fs::write(&request, format!("{bitrate}@{fps}@gpu")).map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
+        std::fs::write(&request, format!("{bitrate}@{fps}@gpu@{width}x{height}")).map_err(|_| "Screen sharing is unavailable: couldn't ask the host to record the screen")?;
         // The host's system audio (games, players), when the share asked for
         // sound: s16le stereo 48 kHz packets of 20 ms in `screen-audio.fifo`.
         // No writer (older host) just means a silent share, never a failed one.
@@ -893,18 +895,22 @@ fn encode_loop_preencoded(
         shared.audio_epoch.clone(),
         settings.bit_rate(),
         settings.fps,
+        settings.width,
+        settings.height,
     )?;
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("/run/user/0"));
     let ctrl = dir.join("screen-ctrl.txt");
-    let origin = Instant::now();
+    let mut origin: Option<Instant> = None;
     let mut decoder = openh264::decoder::Decoder::new().ok();
     let mut publisher = crate::video_receive::Publisher::new(shared.preview.clone());
     let mut columns: Vec<usize> = Vec::new();
     let mut last_preview: Option<Instant> = None;
+    let mut preview_warned = false;
     // Long enough for the host's recording prompt to be answered.
     let mut first_deadline = Some(Instant::now() + Duration::from_secs(60));
     let mut last_bitrate = settings.bit_rate();
     let mut keyframe_seq = 0u64;
+    let mut last_ctrl_write: Option<Instant> = None;
     loop {
         if capture_stop.load(Ordering::Acquire) {
             return Err("The selected screen or window stopped sharing");
@@ -922,7 +928,10 @@ fn encode_loop_preencoded(
             last_bitrate = target;
             changed = true;
         }
-        if changed {
+        // At most twice a second: a viewer that cannot decode yet asks for a
+        // keyframe constantly, and relaying every ask floods the encoder.
+        if changed && last_ctrl_write.is_none_or(|t| t.elapsed() >= Duration::from_millis(500)) {
+            last_ctrl_write = Some(Instant::now());
             let tmp = ctrl.with_extension("tmp");
             if std::fs::write(&tmp, format!("bitrate={last_bitrate}\nkeyframe={keyframe_seq}\n")).is_ok() {
                 let _ = std::fs::rename(&tmp, &ctrl);
@@ -935,7 +944,14 @@ fn encode_loop_preencoded(
                 // from capture; here we decode what we forward).
                 if let Some(dec) = decoder.as_mut() {
                     use openh264::formats::YUVSource;
-                    if let Ok(Some(picture)) = dec.decode(&frame.data) {
+                    match dec.decode(&frame.data) {
+                        Err(e) => {
+                            if !preview_warned {
+                                preview_warned = true;
+                                log::warn!("fullscreen: preview decode failed: {e:?}");
+                            }
+                        }
+                        Ok(Some(picture)) => {
                         if shared.preview_wanted.swap(false, Ordering::AcqRel)
                             && last_preview.is_none_or(|at| at.elapsed() >= Duration::from_millis(66))
                         {
@@ -956,8 +972,13 @@ fn encode_loop_preencoded(
                             });
                             let _ = converted;
                         }
+                        Ok(None) => {}
+                        }
                     }
                 }
+                // Timestamps start at the first forwarded packet, not at loop
+                // start: the recording prompt can sit unanswered for a while.
+                let origin = *origin.get_or_insert_with(Instant::now);
                 frame.timestamp = (origin.elapsed().as_micros() * 90 / 1000) as u32;
                 if !shared.ready.load(Ordering::Acquire) || shared.stop.load(Ordering::Acquire) {
                     continue;
