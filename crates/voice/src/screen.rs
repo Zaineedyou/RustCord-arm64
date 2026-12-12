@@ -821,7 +821,10 @@ impl FullScreenCapture {
         std::thread::Builder::new()
             .name("altair-fullscreen-capture".into())
             .spawn(move || {
-                let Some(mut file) = open_fifo_wait(&fifo, &thread_stop, &cancel, Some(&status), Duration::from_secs(60)) else {
+                // Long wait: the host may not re-ask its recording prompt
+                // until a minute after the previous one, and the answer
+                // can take a while on top of that.
+                let Some(mut file) = open_fifo_wait(&fifo, &thread_stop, &cancel, Some(&status), Duration::from_secs(180)) else {
                     thread_stop.store(true, Ordering::Release);
                     return;
                 };
@@ -915,6 +918,13 @@ fn encode_loop_preencoded(
     let mut last_ctrl_write: Option<Instant> = None;
     loop {
         if capture_stop.load(Ordering::Acquire) {
+            // The host capture died before its first packet (encoder
+            // configure failed, prompt denied, status "failed"): let the
+            // caller retry the same screen through raw capture instead of
+            // ending the share on the spot.
+            if origin.is_none() && !shared.stop.load(Ordering::Acquire) {
+                return Err("fallback-to-cpu");
+            }
             return Err("The selected screen or window stopped sharing");
         }
         if shared.stop.load(Ordering::Acquire) || send.is_closed() {
@@ -995,7 +1005,14 @@ fn encode_loop_preencoded(
                     return Err("fallback-to-cpu");
                 }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                // Capture thread gone before any packet: same retry as the
+                // capture_stop check above, whichever wins the race.
+                if origin.is_none() && !shared.stop.load(Ordering::Acquire) {
+                    return Err("fallback-to-cpu");
+                }
+                break;
+            }
         }
     }
     Ok(())
@@ -1024,6 +1041,17 @@ fn encode_loop(
         match encode_loop_preencoded(shared, send, audio.clone()) {
             Err("fallback-to-cpu") => {
                 log::warn!("fullscreen: host encoder produced no packets; falling back to CPU capture");
+                // The dropped GPU capture already removed the request file;
+                // leave it absent for over a second so the host's watcher
+                // (500 ms poll) actually sees the gap, stops the GPU
+                // service and picks the CPU request up as a fresh,
+                // separately-prompted session. Rewriting the file in the
+                // same instant would leave the host encoding away in GPU
+                // mode while the raw reader waits for RGBA it never gets.
+                let gap_until = Instant::now() + Duration::from_millis(1_200);
+                while !stop.load(Ordering::Acquire) && Instant::now() < gap_until {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 let mut settings2 = settings;
                 settings2.gpu = false;
                 let shared2 = Shared {
@@ -1090,7 +1118,13 @@ fn encode_loop(
         }
     };
     let mut encoding: Option<ScreenEncoder> = None;
-    let mut first_frame_deadline = Some(Instant::now() + Duration::from_secs(15));
+    // Full-screen capture goes through the host's recording prompt, which
+    // the host may not re-ask until a minute after the previous one (its
+    // anti-spam gate), plus however long the answer takes. The 15 s the
+    // other sources get would kill the share before that prompt can even
+    // appear — the fallback path hit exactly that.
+    let first_wait = if matches!(settings.source, SourceId::Display(2)) { 150 } else { 15 };
+    let mut first_frame_deadline = Some(Instant::now() + Duration::from_secs(first_wait));
     let mut next_frame = Instant::now();
     let mut latest_frame: Option<RawFrame> = None;
     let mut publisher = Publisher::new(preview.clone());
