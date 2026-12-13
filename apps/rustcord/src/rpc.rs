@@ -238,15 +238,20 @@ fn activity_type(a: &Value) -> u64 {
 /// The two asset fields that name a picture (the rest are texts and links).
 const IMAGE_KEYS: [&str; 2] = ["large_image", "small_image"];
 
-/// Turn an RPC activity into a gateway one: the application's name and ID,
-/// timestamps in milliseconds, buttons as labels + `metadata.button_urls`,
+/// Turn an RPC activity into a gateway one: the name it shows (its own, or
+/// the application's), its ID, timestamps in milliseconds, buttons as labels
+/// + `metadata.button_urls`,
 /// and its pictures the way the gateway wants them. A game names a picture
 /// by the *key* it was uploaded under ("map_forest") or by an image URL;
 /// presences carry the asset's ID or an `mp:` external-asset path. `assets`
 /// maps both: key → ID (this application's) and URL → `mp:…`. A picture
 /// that is in neither is left out, as Discord's client does.
 pub fn to_gateway(client_id: &str, name: &str, a: &Value, assets: &HashMap<String, String>) -> Value {
-    let mut out = json!({ "application_id": client_id, "name": name, "type": activity_type(a) });
+    // Discord's client lets an activity name itself, over the registered
+    // application name; a name outside 1..=128 chars is refused there, so
+    // that falls back to the registered name instead.
+    let shown = a["name"].as_str().filter(|n| !n.is_empty() && n.chars().count() <= 128).unwrap_or(name);
+    let mut out = json!({ "application_id": client_id, "name": shown, "type": activity_type(a) });
     for k in ["details", "state", "party", "secrets", "instance", "details_url", "state_url", "status_display_type"] {
         if !a[k].is_null() {
             out[k] = a[k].clone();
@@ -434,6 +439,14 @@ mod tests {
         assets.insert("https://example.com/a.png".to_string(), "mp:external/abc".to_string());
         let g = to_gateway("123", "Some Game", &a, &assets);
         assert_eq!(g["name"], "Some Game");
+        // The activity's own name wins over the registered one; an empty
+        // or overlong override falls back to it.
+        let named = to_gateway("123", "Some Game", &json!({ "name": "human on Apple Music" }), &assets);
+        assert_eq!(named["name"], "human on Apple Music");
+        let blank = to_gateway("123", "Some Game", &json!({ "name": "" }), &assets);
+        assert_eq!(blank["name"], "Some Game");
+        let overlong = to_gateway("123", "Some Game", &json!({ "name": "x".repeat(129) }), &assets);
+        assert_eq!(overlong["name"], "Some Game");
         assert_eq!(g["application_id"], "123");
         assert_eq!(g["type"], 0, "unknown types fall back to Playing");
         assert_eq!(g["timestamps"]["start"], 1_700_000_000_000i64);
