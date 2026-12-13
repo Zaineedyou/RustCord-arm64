@@ -44,7 +44,8 @@ mimalloc = { version = "0.1", default-features = false }
 # mi_collect / statistics (handing freed memory back to Windows when idle).
 libmimalloc-sys = { version = "0.1", features = ["extended"] }
 # TLS and the rest come from crates/discord's reqwest (rustls, not the system's).
-reqwest = "0.12"
+# TLS and the rest come from crates/discord's reqwest (rustls, not the system's).
+reqwest = { version = "0.12", default-features = false }
 rand = "0.8"
 base64 = "0.22"
 # Discord's blurred picture previews (ThumbHash), shown while pictures load.
