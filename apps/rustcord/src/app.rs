@@ -849,7 +849,6 @@ impl Altair {
             edited_suffix: Default::default(),
             markup_wrapped: Default::default(),
             picture_w: Default::default(),
-            picture_w: std::cell::Cell::new(0.0),
             interaction: None,
             interaction_failed: None,
             bot_modal: None,
