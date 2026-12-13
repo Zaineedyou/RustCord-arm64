@@ -13,7 +13,7 @@
 // Pacing, keyframe handling, bitrate adaptation and the encoder fallback follow Serein.
 //! Explicitly selected, memory-only screen capture and H.264 encoding for Go Live.
 use crate::{stats::Counters, video_receive::VideoSink};
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 use crate::{stats::Engine, video_receive::Publisher};
 use std::sync::{
     Arc,
@@ -74,7 +74,7 @@ pub(crate) const PREVIEW_WIDTH: usize = 1280;
 /// costs many predicted frames' worth of bits, so they are kept rare (Serein used 2 s).
 pub(crate) const KEYFRAME_SECONDS: u32 = 5;
 /// The preview refreshes at most this often, and only while the application reads it.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 const PREVIEW_INTERVAL: std::time::Duration = std::time::Duration::from_millis(66);
 /// Longest system-audio chunk accepted from the OS: 100 ms of 48 kHz stereo.
 pub(crate) const MAX_AUDIO_SAMPLES: usize = 4800 * 2;
@@ -749,6 +749,14 @@ pub(crate) fn source_size(id: SourceId) -> Result<(u32, u32), &'static str> {
     }
 }
 
+/// A new source or quality for a running share (with the desktop's pick when the new source
+/// is Linux's portal), and where its outcome goes.
+type Change = (
+    Settings,
+    Option<Pick>,
+    std::sync::mpsc::SyncSender<Result<(), &'static str>>,
+);
+
 /// The capture/encode worker of one share. Dropping it stops capture.
 pub(crate) struct Worker {
     stop: Arc<AtomicBool>,
@@ -1218,6 +1226,7 @@ fn encode_loop_window(
                 settings2.gpu = false;
                 let shared2 = Shared {
                     settings: settings2,
+                    pick: None,
                     stop: stop.clone(),
                     ready: ready.clone(),
                     keyframe: keyframe.clone(),
@@ -1226,7 +1235,7 @@ fn encode_loop_window(
                     preview: preview.clone(),
                     preview_wanted: preview_wanted.clone(),
                 };
-                return encode_loop(&shared2, send, audio);
+                return encode_loop_window(&shared2, send, audio);
             }
             other => return other,
         }
