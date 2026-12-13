@@ -1774,9 +1774,10 @@ impl Altair {
             self.close_share_picker();
             self.open_store_page(crate::features::StorePage::Nitro);
         } else if let Some(source) = go {
+            let gpu = pk.gpu;
             self.close_share_picker();
             let quality = preset_quality(preset, premium, tier, custom);
-            self.share_source(source, quality, !mute, pk.gpu);
+            self.share_source(source, quality, !mute, gpu);
         } else if close {
             self.close_share_picker();
         }
