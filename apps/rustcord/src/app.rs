@@ -372,6 +372,9 @@ pub struct Altair {
     /// Set when a line of markdown wrapped onto a second row (an embed
     /// whose text wraps is as wide as it can be).
     pub markup_wrapped: std::cell::Cell<bool>,
+    /// The widest a chat row's pictures could be drawn this frame (see
+    /// `attachments_ui`), for decoding the ones ahead of the scroll.
+    pub picture_w: std::cell::Cell<f32>,
     /// The bot button / select / form whose answer Altair is waiting for.
     pub interaction: Option<crate::ui::interactions::PendingInteraction>,
     /// The message under which "This interaction failed" shows.
@@ -636,6 +639,10 @@ pub struct Altair {
     pub overlay: crate::overlay::Overlay,
 }
 
+/// Upstream's name for the app type: its newer modules impl RustCord.
+pub type RustCord = Altair;
+
+
 /// What `main` starts before the window exists: the saved accounts are read
 /// and the active one's session starts connecting (and its snapshot loading),
 /// so the account is on screen as soon as the window is.
@@ -842,6 +849,7 @@ impl Altair {
             edited_suffix: Default::default(),
             markup_wrapped: Default::default(),
             picture_w: Default::default(),
+            picture_w: std::cell::Cell::new(0.0),
             interaction: None,
             interaction_failed: None,
             bot_modal: None,
