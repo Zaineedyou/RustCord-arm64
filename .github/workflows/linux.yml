@@ -31,6 +31,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # The port hand-merges manifests, so the committed lock can lag them;
+        # refresh it here (the registry is reachable), then build locked.
+      - name: Refresh the lock file
+        run: cargo generate-lockfile
+
       - name: Build
         env:
           ALTAIR_REGISTRY_URL: ${{ secrets.ALTAIR_REGISTRY_URL }}
