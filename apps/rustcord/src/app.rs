@@ -4650,7 +4650,7 @@ impl Altair {
 }
 
 impl eframe::App for Altair {
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         // Minimized or in the tray, the window is a 160 x 28 sliver: lay out
         // at the size it had instead, so nothing gets squeezed (or dropped
         // and loaded again when it comes back).
