@@ -674,6 +674,30 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Forgets an image two seconds from now, not in the frame that may still
+/// draw it: freeing its texture mid-frame panics the wgpu submit (the
+/// upload tile's trash button hit exactly that). Queued in egui's temp
+/// data so any context can defer; drained once a frame in `update`.
+pub(crate) fn defer_forget_image(ctx: &egui::Context, uri: &str) {
+    ctx.data_mut(|d| {
+        let mut v: Vec<(Instant, String)> = d.get_temp(egui::Id::new("deferred_image_forgets")).unwrap_or_default();
+        v.push((Instant::now(), uri.to_string()));
+        d.insert_temp(egui::Id::new("deferred_image_forgets"), v);
+    });
+}
+
+fn drain_deferred_forgets(ctx: &egui::Context) {
+    let v: Vec<(Instant, String)> = ctx.data(|d| d.get_temp(egui::Id::new("deferred_image_forgets"))).unwrap_or_default();
+    if v.is_empty() {
+        return;
+    }
+    let (expired, keep): (Vec<_>, Vec<_>) = v.into_iter().partition(|(at, _)| at.elapsed() >= Duration::from_secs(2));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("deferred_image_forgets"), keep));
+    for (_, uri) in expired {
+        ctx.forget_image(&uri);
+    }
+}
+
 impl Altair {
     pub fn new(cc: &eframe::CreationContext, demo: bool, backend: Backend, launch: Launch) -> Self {
         crate::diagnostics::trim_after_graphics_setup();
@@ -4702,6 +4726,7 @@ impl eframe::App for Altair {
         crate::emoji::pump_text_emoji(ctx);
         crate::style::paint_theme_background(ctx);
         self.retired_textures.retain(|(at, _)| at.elapsed() < Duration::from_secs(2));
+        drain_deferred_forgets(ctx);
         // Own-window capture for Linux screen sharing: store any screenshot
         // that came back, and ask for the next one while sharing (or while
         // the share picker is open, for its preview).

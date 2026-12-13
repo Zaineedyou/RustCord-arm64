@@ -667,14 +667,14 @@ fn upload_file(ui: &Ui, page: egui::Id) -> Option<Upload> {
 fn set_upload_file(app: &Altair, page: egui::Id, file: Option<Upload>) {
     let old = app.ctx.data_mut(|d| std::mem::replace(d.get_temp_mut_or_default::<Option<Upload>>(page.with("file")), file));
     if let Some(old) = old {
-        app.ctx.forget_image(&old.uri);
+        crate::app::defer_forget_image(&app.ctx, &old.uri);
     }
 }
 
 fn drop_upload_file(ui: &Ui, page: egui::Id) {
     let old = ui.data_mut(|d| d.remove_temp::<Option<Upload>>(page.with("file"))).flatten();
     if let Some(old) = old {
-        ui.ctx().forget_image(&old.uri);
+        crate::app::defer_forget_image(ui.ctx(), &old.uri);
     }
 }
 

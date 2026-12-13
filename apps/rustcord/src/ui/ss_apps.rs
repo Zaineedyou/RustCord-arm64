@@ -107,7 +107,7 @@ enum Call {
 /// Drop a closed panel's avatar preview from egui's image cache.
 fn forget_avatar(ctx: &egui::Context, d: Option<WebhookDraft>) {
     if let Some(a) = d.and_then(|d| d.avatar) {
-        ctx.forget_image(&a.uri);
+        crate::app::defer_forget_image(ctx, &a.uri);
     }
 }
 
@@ -421,7 +421,7 @@ impl Altair {
                         ui.add_space(8.0);
                         if super::link(ui, "Reset", t.text_normal).clicked() {
                             if let Some(a) = d.avatar.take() {
-                                ui.ctx().forget_image(&a.uri);
+                                crate::app::defer_forget_image(ui.ctx(), &a.uri);
                             }
                             d.name = super::vstr(w, "name").to_string();
                             d.channel = super::vid(w, "channel_id");
@@ -530,7 +530,7 @@ fn pick_avatar(app: &mut Altair, g: Id, webhook: Id) {
         }
     });
     if let Some(a) = old {
-        app.ctx.forget_image(&a.uri);
+        crate::app::defer_forget_image(&app.ctx, &a.uri);
     }
 }
 

@@ -670,11 +670,11 @@ impl Altair {
                 // Closed: its pictures go too.
                 ctx.data_mut(|d| d.remove::<[f64; 4]>(egui::Id::new("keyboard_combos_arrows")));
                 for (name, _) in SPRITES {
-                    ctx.forget_image(&sprite_uri(name));
+                    crate::app::defer_forget_image(ctx, &sprite_uri(name));
                 }
                 let key_arrow = super::add_server::tinted_svg(KEYCAP_ARROW_KEY, KEYCAP_ARROW, self.theme.interactive_active);
                 if let ImageSource::Bytes { uri, .. } = key_arrow {
-                    ctx.forget_image(&uri);
+                    crate::app::defer_forget_image(ctx, &uri);
                 }
             }
             return;

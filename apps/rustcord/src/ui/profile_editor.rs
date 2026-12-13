@@ -550,7 +550,7 @@ impl RustCord {
     fn reset_profile_editor(&mut self, fresh: ProfileEditor) {
         let old = std::mem::replace(&mut self.profile_editor, fresh);
         for uri in old.pictures {
-            self.ctx.forget_image(&uri);
+            crate::app::defer_forget_image(&self.ctx, &uri);
         }
     }
 
@@ -562,7 +562,7 @@ impl RustCord {
         e.pictures.retain(|uri| {
             let keep = shown(uri);
             if !keep {
-                ctx.forget_image(uri);
+                crate::app::defer_forget_image(ctx, uri);
             }
             keep
         });

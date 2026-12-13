@@ -82,6 +82,10 @@ fn parse_lines(text: &str, blocks: &mut Vec<Block>, spoilers: &mut usize) {
     // per indent level whose first item decides bullets or numbers, and the
     // numbers count up from the first one ("- a / 1. b" is two bullets).
     let mut lists: [Option<(bool, u32)>; 3] = [None; 3];
+    // Consecutive plain lines are one paragraph: formatting opened on one
+    // line (a bio's ** spanning the whole text) stays open on the next
+    // — blank lines included — as in Discord's inline parser.
+    let mut para: Vec<&str> = Vec::new();
     for line in text.split('\n') {
         let (kind, body) = if let Some(b) = line.strip_prefix("### ") {
             (LineKind::Heading(3), b)
@@ -120,8 +124,43 @@ fn parse_lines(text: &str, blocks: &mut Vec<Block>, spoilers: &mut usize) {
                 other
             }
         };
-        blocks.push(Block::Line { kind, inlines: parse_inline(body, spoilers) });
+        if kind == LineKind::Normal {
+            // Including blank lines: formatting opened before one (a bio's
+            // ** … -Zain**) closes after it, as in Discord.
+            para.push(body);
+        } else {
+            flush_paragraph(&mut para, blocks, spoilers);
+            blocks.push(Block::Line { kind, inlines: parse_inline(body, spoilers) });
+        }
     }
+    flush_paragraph(&mut para, blocks, spoilers);
+}
+
+/// Parses one plain paragraph (its lines joined) and splits the result back
+/// onto lines, so inline formatting carries across line breaks inside it.
+fn flush_paragraph(para: &mut Vec<&str>, blocks: &mut Vec<Block>, spoilers: &mut usize) {
+    if para.is_empty() {
+        return;
+    }
+    let joined = para.join("\n");
+    para.clear();
+    let mut cur: Vec<Inline> = Vec::new();
+    for inl in parse_inline(&joined, spoilers) {
+        match inl {
+            Inline::Text(text, style) => {
+                for (i, part) in text.split('\n').enumerate() {
+                    if i > 0 {
+                        blocks.push(Block::Line { kind: LineKind::Normal, inlines: std::mem::take(&mut cur) });
+                    }
+                    if !part.is_empty() {
+                        cur.push(Inline::Text(part.to_string(), style.clone()));
+                    }
+                }
+            }
+            other => cur.push(other),
+        }
+    }
+    blocks.push(Block::Line { kind: LineKind::Normal, inlines: cur });
 }
 
 /// A list line: "- x", "* x", "1. x", indented two spaces per level.

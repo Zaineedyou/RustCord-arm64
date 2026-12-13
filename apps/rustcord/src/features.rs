@@ -1225,7 +1225,7 @@ impl Altair {
         if let Some(list) = self.uploads.get_mut(&channel) {
             if index < list.len() {
                 let u = list.remove(index);
-                self.ctx.forget_image(&u.uri);
+                crate::app::defer_forget_image(&self.ctx, &u.uri);
             }
         }
     }
@@ -1710,7 +1710,7 @@ impl Altair {
     pub fn close_gif_picker(&mut self) {
         if let Some(g) = self.gif_picker.take() {
             for uri in &g.shown {
-                self.ctx.forget_image(uri);
+                crate::app::defer_forget_image(&self.ctx, uri);
             }
             if !g.shown.is_empty() {
                 crate::diagnostics::release_unused_memory();

@@ -494,7 +494,7 @@ fn track_animation(ctx: &egui::Context, slot: &str, now: Option<String>) {
     let before: Option<String> = ctx.data(|d| d.get_temp::<Option<String>>(id)).flatten();
     if before != now {
         if let Some(old) = before {
-            ctx.forget_image(&old);
+            crate::app::defer_forget_image(ctx, &old);
         }
         ctx.data_mut(|d| d.insert_temp(id, now));
     }
