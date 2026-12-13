@@ -3931,12 +3931,8 @@ impl Altair {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if secondary_button(ui, t, "GitHub").clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::REPO_PAGE));
-                }
-            });
-        });
+            ui.add_space(2.0);
+        }
         ui.add_space(16.0);
         ui.label(crate::i18n::tr("A native Discord client written in Rust with egui. No Electron, no web runtime."));
         ui.add_space(8.0);

@@ -202,7 +202,6 @@ fn main() -> eframe::Result<()> {
     if let Some(hz) = diagnostics::dev_var("RUSTCORD_DEV_DISPLAY_HZ").ok().and_then(|v| v.parse().ok()) {
         eframe::DISPLAY_HZ.store(hz, std::sync::atomic::Ordering::Relaxed);
     }
- (feat: port the phone build to RustCord 0.4.47)
 
     let result = eframe::run_native(
         "Altair",
