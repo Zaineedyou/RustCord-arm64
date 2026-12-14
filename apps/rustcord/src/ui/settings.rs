@@ -9,12 +9,14 @@
 //! the per-device ones (zoom, notifications, sounds, Streamer Mode,
 //! accessibility…) are saved locally in `prefs.json`.
 
+use super::button::{Button, Size};
+use super::plugin_search::{self, Filter};
 use super::{paint_avatar, toggle_switch};
 use crate::app::{Altair, SettingsTab};
 use crate::dates::Clock;
-use crate::style::{bold, icon, icon_font, overlay, Theme};
+use crate::style::{bold_font, icon, icon_font, overlay, Theme};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Button, CollapsingHeader, Color32, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
+    self, pos2, vec2, Align, Align2, CollapsingHeader, Color32, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
     ScrollArea, Sense, Slider, Stroke, TextEdit, Ui,
 };
 use discord::model::Id;
@@ -68,8 +70,11 @@ fn value_text(v: &SettingValue) -> String {
 }
 
 /// Generic widget for a declarative plugin setting. Returns the new value if changed.
-fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current: SettingValue) -> Option<SettingValue> {
+/// `words`: the plugin search's, tinted in its label and description.
+fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current: SettingValue, words: &[String]) -> Option<SettingValue> {
     let mut out = None;
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    let label = |color: Color32| plugin_search::marked(t, def.label, words, false, body.clone(), color, f32::INFINITY);
     match &def.kind {
         SettingKind::Bool { .. } => {
             let mut on = matches!(current, SettingValue::Bool(true));
@@ -78,11 +83,11 @@ fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current
                     out = Some(SettingValue::Bool(on));
                 }
                 ui.add_space(6.0);
-                ui.label(RichText::new(def.label).color(t.header_primary));
+                ui.label(label(t.header_primary));
             });
         }
         SettingKind::Text { multiline, placeholder, .. } => {
-            ui.label(RichText::new(def.label).color(t.header_primary));
+            ui.label(label(t.header_primary));
             let mut s = value_text(&current);
             let r = if *multiline {
                 ui.add(TextEdit::multiline(&mut s).hint_text(*placeholder).desired_rows(3).desired_width(f32::INFINITY).code_editor())
@@ -98,7 +103,7 @@ fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current
                 SettingValue::Number(n) => n,
                 _ => *min,
             };
-            if ui.add(Slider::new(&mut n, *min..=*max).text(def.label)).changed() {
+            if ui.add(Slider::new(&mut n, *min..=*max).text(label(ui.visuals().text_color()))).changed() {
                 out = Some(SettingValue::Number(n));
             }
         }
@@ -106,7 +111,7 @@ fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current
             let cur = value_text(&current);
             let cur_label = options.iter().find(|(v, _)| *v == cur).map(|(_, l)| *l).unwrap_or(cur.as_str());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(def.label).color(t.header_primary));
+                ui.label(label(t.header_primary));
                 crate::ui::select::Select::from_id_salt(("setting", salt, def.key)).width(220.0).selected_text(cur_label).show_ui(ui, |ui| {
                     for (value, label) in options.iter() {
                         if crate::ui::select::option(ui, cur == *value, *label).clicked() {
@@ -118,7 +123,7 @@ fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current
         }
     }
     if !def.description.is_empty() {
-        ui.label(RichText::new(def.description).size(12.0).color(t.text_muted));
+        ui.label(plugin_search::marked(t, def.description, words, false, FontId::proportional(12.0), t.text_muted, f32::INFINITY));
     }
     ui.add_space(8.0);
     out
@@ -129,12 +134,36 @@ fn swatch(ui: &mut Ui, [r, g, b, a]: [u8; 4]) {
     ui.painter().rect_filled(rect, 4.0, crate::style::rgba(r, g, b, a));
 }
 
-fn strong(size: f32) -> FontId {
-    FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
-}
-
 /// A 48 px colour-theme circle: the gradient (or `plain`), a blurple ring
 /// when picked, the name as a tooltip.
+/// The RGB colour choice's swatch: the hue wheel it goes round, as a disc.
+fn rgb_swatch(ui: &mut Ui, t: &Theme, selected: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let (c, r) = (rect.center(), 22.0);
+    let mut mesh = egui::Mesh::default();
+    let centre = Color32::from_gray(if t.light { 245 } else { 235 });
+    mesh.colored_vertex(c, centre);
+    let n = 72u32;
+    for i in 0..n {
+        let k = i as f32 / n as f32;
+        let a = k * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        mesh.colored_vertex(c + vec2(a.cos(), a.sin()) * r, crate::rgb::accent(k));
+    }
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+    let ring = if selected { Stroke::new(2.5_f32, t.accent) } else if resp.hovered() { Stroke::new(1.5_f32, t.interactive_hover) } else { Stroke::new(1.0_f32, t.border_subtle) };
+    ui.painter().circle_stroke(c, r + if selected { 2.5 } else { 0.5 }, ring);
+    if selected {
+        ui.painter().circle_filled(c, 10.0, Color32::from_black_alpha(90));
+        ui.painter().text(c, Align2::CENTER_CENTER, icon::CHECK, icon_font(16.0), Color32::WHITE);
+    }
+    // (A name, like the other colour themes' tooltips: "RGB" in every language.)
+    resp.on_hover_text("RGB")
+}
+
 fn color_swatch(ui: &mut Ui, t: &Theme, g: Option<&crate::style::Gradient>, plain: Color32, selected: bool, name: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -223,7 +252,7 @@ fn vc_slider(ui: &mut Ui, t: &Theme, voice_ui: &mut crate::voice_call::VoiceUi, 
 pub(super) fn subheading(ui: &mut Ui, t: &Theme, text: &str) {
     let text = crate::i18n::tr(text);
     ui.add_space(8.0);
-    ui.label(RichText::new(text).font(strong(16.0)).color(t.header_primary));
+    ui.label(RichText::new(text).font(bold_font(16.0)).color(t.header_primary));
     ui.add_space(8.0);
 }
 
@@ -242,6 +271,14 @@ fn jump_id() -> egui::Id {
 fn tops_id() -> egui::Id {
     egui::Id::new("settings_section_tops")
 }
+
+/// Scroll Settings → Appearance to its Streamer Mode section when it's next drawn.
+pub(super) fn jump_to_streamer_mode(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(jump_id(), STREAMER_MODE_SECTION));
+}
+
+/// Streamer Mode's section on the Appearance page.
+const STREAMER_MODE_SECTION: usize = 7;
 
 /// One line of text from `left` (its middle at `y`), ending in "…" where it
 /// would pass `max_w` (the sidebar's labels in a narrow window). Its width.
@@ -400,18 +437,17 @@ fn soon(ui: &mut Ui, t: &Theme, title: &str, desc: &str) {
 /// Title and description with a button on the right, centred on the text
 /// beside it as Discord's are. True when clicked.
 fn button_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, label: &str, kind: ButtonKind) -> bool {
-    let (title, label) = (crate::i18n::tr(title), crate::i18n::tr(label));
-    let size = button_size(ui, label);
+    let title = crate::i18n::tr(title);
+    let button = Button::new(kind, label);
+    let size = vec2(button.measure(ui), Size::Md.height());
     let mut clicked = false;
     if ui.available_width() - size.x - 16.0 < MIN_ROW_TEXT {
         // No room beside the text: the button goes under it.
         row_text(ui, t, title, desc, ui.available_width(), false);
         ui.add_space(8.0);
-        let (_, resp) = ui.allocate_exact_size(size, Sense::click());
-        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        paint_button(ui, t, &resp, label, kind);
+        let clicked = button.show(ui, t).clicked();
         ui.add_space(16.0);
-        return resp.clicked();
+        return clicked;
     }
     ui.horizontal_top(|ui| {
         let right = ui.max_rect().right();
@@ -420,9 +456,7 @@ fn button_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, label: &str, kind
         let text = ui.scope(|ui| row_text(ui, t, title, desc, w, false)).response.rect;
         let top = (text.center().y - size.y / 2.0).max(text.top());
         let rect = Rect::from_min_size(pos2(right - size.x, top).round(), size);
-        let resp = ui.allocate_rect(rect, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        paint_button(ui, t, &resp, label, kind);
-        clicked = resp.clicked();
+        clicked = button.put(ui, t, rect).clicked();
     });
     ui.add_space(16.0);
     clicked
@@ -534,102 +568,28 @@ fn choice_row(ui: &mut Ui, t: &Theme, id: &str, title: &str, desc: &str, options
 
 /// A keyboard key, as Discord's shortcut list draws it.
 fn keycap(ui: &mut Ui, t: &Theme, key: &str) {
-    let g = ui.painter().layout_no_wrap(key.to_string(), strong(12.0), t.header_primary);
+    let g = ui.painter().layout_no_wrap(key.to_string(), bold_font(12.0), t.header_primary);
     let (rect, _) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 26.0), Sense::hover());
     ui.painter().rect_filled(rect, 5.0, overlay(0.16));
     ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left(), rect.bottom() - 3.0), rect.max), egui::Rounding { nw: 0.0, ne: 0.0, sw: 5.0, se: 5.0 }, overlay(0.12));
     ui.painter().galley(rect.center() - g.size() / 2.0 - vec2(0.0, 1.0), g, t.header_primary);
 }
 
-/// Discord's button looks (its --control-* tokens).
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum ButtonKind {
-    /// Blurple, white label.
-    Primary,
-    /// The translucent grey fill with a faint edge.
-    Secondary,
-    /// Solid red, white label ("critical-primary": Delete Account).
-    Critical,
-    /// The grey fill with a red label ("critical-secondary": Disable Account).
-    CriticalSecondary,
-}
+/// Discord's button looks: settings pages share [`super::button`]'s.
+pub(super) use super::button::Look as ButtonKind;
 
-/// Fills of Discord's solid red buttons, the same in every theme: at rest,
-/// hovered, pressed. (The brand ones follow the theme's accent.)
-const CRITICAL_FILLS: [Color32; 3] = [Color32::from_rgb(210, 45, 57), Color32::from_rgb(169, 35, 46), Color32::from_rgb(151, 29, 40)];
-
-/// Height of Discord's settings buttons, and their side padding.
-const BUTTON_H: f32 = 36.0;
-const BUTTON_PAD: f32 = 16.0;
-
-/// The size `label` needs as a button.
-fn button_size(ui: &Ui, label: &str) -> egui::Vec2 {
-    let w = ui.painter().layout_no_wrap(label.to_string(), crate::style::medium(14.0), Color32::WHITE).size().x;
-    vec2((w + 2.0 * BUTTON_PAD).max(60.0), BUTTON_H)
-}
-
-/// Paint a button over `resp`'s rect, label centred: 8 px corners, 14 px
-/// medium label, Discord's own colours at rest, hovered and pressed.
-fn paint_button(ui: &Ui, t: &Theme, resp: &egui::Response, label: &str, kind: ButtonKind) {
-    paint_button_sized(ui, t, resp, label, kind, 14.0);
-}
-
-/// [`paint_button`] with a `size` px label.
-fn paint_button_sized(ui: &Ui, t: &Theme, resp: &egui::Response, label: &str, kind: ButtonKind, size: f32) {
-    let state = if resp.is_pointer_button_down_on() {
-        2
-    } else if resp.hovered() {
-        1
-    } else {
-        0
-    };
-    let c = &t.controls;
-    let grey = [overlay(0.12), c.hover, c.active][state];
-    let (fill, edge, text) = match kind {
-        ButtonKind::Primary => (t.accent_fills()[state], Stroke::NONE, Color32::WHITE),
-        ButtonKind::Critical => (CRITICAL_FILLS[state], Stroke::new(1.0_f32, crate::style::rgba(255, 255, 255, 20)), Color32::WHITE),
-        ButtonKind::Secondary => (grey, Stroke::new(1.0_f32, c.border), t.header_primary),
-        ButtonKind::CriticalSecondary => (grey, Stroke::new(1.0_f32, c.border), c.critical_text),
-    };
-    let p = ui.painter();
-    p.rect(resp.rect, 8.0, fill, edge);
-    let g = p.layout_no_wrap(label.to_string(), crate::style::medium(size), text);
-    // (Whole pixels, a hair up: the font's line box sits low, see `keycap`.)
-    let at = (resp.rect.center() - g.size() / 2.0 - vec2(0.0, 0.5)).round();
-    p.galley(at, g, text);
-}
-
-/// A button as wide as its label, where the layout puts it.
+/// A button as wide as its label, where the layout puts it: the medium one
+/// Discord's settings rows and dialogs use (40 px, a 16 px label, at least
+/// 100 px wide).
 pub(super) fn action_button(ui: &mut Ui, t: &Theme, label: &str, kind: ButtonKind) -> egui::Response {
-    let label = crate::i18n::tr(label);
-    let (_, resp) = ui.allocate_exact_size(button_size(ui, label), Sense::click());
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    paint_button(ui, t, &resp, label, kind);
-    resp
+    Button::new(kind, label).show(ui, t)
 }
 
 pub(super) fn secondary_button(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
     action_button(ui, t, label, ButtonKind::Secondary)
 }
 
-/// The width of an Account page button: Discord's medium button, a 16 px
-/// label with 16 px either side, never under 100 px.
-fn account_button_width(ui: &Ui, label: &str) -> f32 {
-    let w = ui.painter().layout_no_wrap(label.to_string(), crate::style::medium(16.0), Color32::WHITE).size().x;
-    (w + 32.0).max(100.0)
-}
-
-/// A secondary button on the Account page: Discord's medium one, 40 px tall.
-fn account_button(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
-    let label = crate::i18n::tr(label);
-    let (_, resp) = ui.allocate_exact_size(vec2(account_button_width(ui, label), 40.0), Sense::click());
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    paint_button_sized(ui, t, &resp, label, ButtonKind::Secondary, 16.0);
-    resp
-}
-
 pub(super) fn primary_button(ui: &mut Ui, t: &Theme, label: &str) -> egui::Response {
-    let label = crate::i18n::tr(label);
     action_button(ui, t, label, ButtonKind::Primary)
 }
 
@@ -812,6 +772,9 @@ impl Altair {
                 self.save_prefs();
             }
         }
+        // "Share my activity" may have changed (or just become known): games
+        // and the detected one come or go with it (only sent when changed).
+        self.sync_rpc_presence();
     }
 
     /// "Play sticker animations" (0 always, 1 on interaction, 2 never), as
@@ -875,17 +838,15 @@ impl Altair {
         let t = self.theme.clone();
         let screen = ctx.screen_rect();
         // (A Connections or Keyboard Shortcuts dialog takes Escape and outside clicks itself.)
-        // (So do the popups of Settings → Profiles.)
+        // (So do the popups of Settings → Profiles, and the invite window.)
         let profile_popup = self.profile_editor.popup_open() || self.tag_picker.is_some() || self.emoji_picker.is_some() || self.custom_status_dialog.is_some() || self.badge_window.is_some();
-        let dialog = super::connections::dialog_open(ctx) || self.shortcuts_open || profile_popup;
+        let dialog = super::connections::dialog_open(ctx) || self.shortcuts_open || profile_popup || self.invites.window.is_some();
         // An open drop-down or popover takes Escape first, as in Server Settings.
         let popup = ctx.memory(|m| m.any_popup_open());
-        let mut close = !dialog && !popup && ctx.input(|i| i.key_pressed(Key::Escape));
+        // (Escape in the plugin search shuts its suggestions or clears it first.)
+        let mut close = !dialog && !popup && !self.plugin_search.takes_escape(ctx) && ctx.input(|i| i.key_pressed(Key::Escape));
         // Dimmed app behind.
-        egui::Area::new(egui::Id::new("settings_bg")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(170));
-        });
+        crate::style::backdrop(ctx, "settings_bg", Order::Foreground, 170);
         // Discord: the window sits 40 px inside the app's, 1220 px wide at most
         // (in a narrow app it takes all of it, as Discord's does).
         let inset = if screen.width() < 900.0 { 0.0 } else { 40.0 };
@@ -938,7 +899,7 @@ impl Altair {
                 let av = Rect::from_center_size(pos2(card.left() + 28.0, card.center().y), vec2(40.0, 40.0));
                 paint_avatar(ui, av, Some(me.avatar_or_default(80)), me.display_name());
                 let x = av.right() + 12.0;
-                text_line(ui, x, card.center().y - 9.0, me.display_name(), strong(16.0), t.header_primary, card.right() - 8.0 - x);
+                text_line(ui, x, card.center().y - 9.0, me.display_name(), bold_font(16.0), t.header_primary, card.right() - 8.0 - x);
                 let w = text_line(ui, x, card.center().y + 11.0, crate::i18n::tr("Edit Profiles"), FontId::proportional(13.0), t.text_normal, card.right() - 24.0 - x);
                 ui.painter().text(pos2(x + w + 5.0, card.center().y + 11.0), Align2::LEFT_CENTER, icon::EDIT, icon_font(11.0), t.text_normal);
                 if resp.clicked() {
@@ -1005,15 +966,8 @@ impl Altair {
                         nav_icon(ui, p.icon, pos2(row.left() + 18.0, row.center().y), fg);
                         text_line(ui, row.left() + 40.0, row.center().y, crate::i18n::tr(p.label), if selected { crate::style::medium(16.0) } else { FontId::proportional(16.0) }, fg, row.width() - 44.0);
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            if p.tab == SettingsTab::Nitro {
-                                // Like Discord: Nitro is a page of the app, not of settings.
-                                close = true;
-                                self.select_guild(None);
-                                self.open_store_page(crate::features::StorePage::Nitro);
-                            } else {
-                                self.settings_tab = p.tab;
-                                ui.data_mut(|d| d.insert_temp(active_id, 0usize));
-                            }
+                            self.settings_tab = p.tab;
+                            ui.data_mut(|d| d.insert_temp(active_id, 0usize));
                         }
                         // Its sections: all of them while the page is open,
                         // the matching ones while searching.
@@ -1102,7 +1056,7 @@ impl Altair {
                             SettingsTab::DataPrivacy => self.data_privacy_tab(ui, &t),
                             SettingsTab::Messaging => self.messaging_tab(ui, &t),
                             SettingsTab::Notifications => self.notifications_tab(ui, &t),
-                            SettingsTab::Nitro => {}
+                            SettingsTab::Nitro => self.nitro_tab(ui, &t),
                             SettingsTab::ServerBoost => self.boost_tab(ui, &t),
                             SettingsTab::Subscriptions => self.subscriptions_tab(ui, &t),
                             SettingsTab::GiftInventory => self.gifts_tab(ui, &t),
@@ -1135,6 +1089,9 @@ impl Altair {
                 ui.data_mut(|d| d.insert_temp(active_id, now));
             }
         });
+        if self.settings_tab != SettingsTab::Nitro {
+            self.let_go_of_nitro_pictures(ctx);
+        }
         if close {
             self.close_settings(ctx);
         }
@@ -1142,6 +1099,7 @@ impl Altair {
 
     pub(crate) fn close_settings(&mut self, ctx: &egui::Context) {
         self.settings_open = false;
+        self.let_go_of_nitro_pictures(ctx);
         ctx.data_mut(|d| {
             d.remove::<String>(egui::Id::new("settings_search"));
             d.remove::<bool>(egui::Id::new("settings_ptt_recording"));
@@ -1170,7 +1128,7 @@ impl Altair {
             Some(Ok(_)) => true,
             Some(Err(e)) => {
                 ui.label(RichText::new(crate::i18n::trf("Couldn't load your settings: {e}", &[("e", &e)])).color(t.danger));
-                if ui.button(crate::i18n::tr("Try again")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if secondary_button(ui, t, "Try again").clicked() {
                     self.api("us:settings", reqwest::Method::GET, "/users/@me/settings", None);
                 }
                 false
@@ -1216,7 +1174,7 @@ impl Altair {
             let measure = |text: &str| ui.painter().layout_no_wrap(text.to_string(), crate::style::medium(16.0), t.text_normal).size().x;
             let mut right = measure(&value);
             if !button.is_empty() {
-                right += account_button_width(ui, crate::i18n::tr(button)) + 16.0;
+                right += Button::secondary(button).measure(ui) + 16.0;
             }
             if reveal_toggle && !streaming {
                 right += measure(crate::i18n::tr(if reveal { "Hide" } else { "Reveal" })) + 4.0;
@@ -1237,7 +1195,7 @@ impl Altair {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     if !button.is_empty() {
-                        clicked = account_button(ui, t, button).clicked();
+                        clicked = secondary_button(ui, t, button).clicked();
                         ui.add_space(12.0);
                     }
                     if reveal_toggle && !streaming {
@@ -1596,7 +1554,7 @@ impl Altair {
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
                             ui.add_enabled_ui(!busy, |ui| {
-                                if ui.add(Button::new(RichText::new(crate::i18n::tr("Log Out")).size(14.0).color(Color32::WHITE)).fill(t.danger).rounding(8.0).min_size(vec2(0.0, 36.0))).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                if action_button(ui, t, "Log Out", ButtonKind::Critical).clicked() {
                                     send = Some((4, reqwest::Method::POST, "/auth/sessions/logout", Some(json!({ "session_id_hashes": [e.device] }))));
                                 }
                             });
@@ -2028,7 +1986,7 @@ impl Altair {
             Some(Ok(_)) => Some(Vec::new()),
             Some(Err(e)) => {
                 ui.label(RichText::new(crate::i18n::trf("Couldn't load this: {e}", &[("e", &e)])).color(t.danger));
-                if ui.button(crate::i18n::tr("Try again")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if secondary_button(ui, t, "Try again").clicked() {
                     self.api(tag, reqwest::Method::GET, path.to_string(), None);
                 }
                 None
@@ -2073,14 +2031,26 @@ impl Altair {
         }
         self.billing_stub(ui, t, "Buying, moving and cancelling Boosts happens on Discord (mind the 7-day cooldown).", "Manage Boosts on discord.com", "manage your Boosts");
         subheading(ui, t, "Perks");
-        let perks: &[(&str, [&str; 3])] = &[
-            ("Emoji Slots", ["100", "150", "250"]),
-            ("Sticker Slots", ["15", "30", "60"]),
-            ("Soundboard Slots", ["24", "36", "48"]),
-            ("Stream Quality", ["720p & 60 fps", "1080p & 60 fps", "1080p & 60 fps"]),
-            ("Audio Quality", ["128 kbps", "256 kbps", "384 kbps"]),
-            ("Upload Size Limit", ["10 MB", "50 MB", "100 MB"]),
-            ("Video Stage Seats", ["50", "150", "300"]),
+        /// A cell of Discord's perk table: a value, a tick or a cross.
+        enum Perk {
+            V(&'static str),
+            Yes,
+            No,
+        }
+        use Perk::{No, Yes, V};
+        let perks: &[(&str, [Perk; 3])] = &[
+            ("Emoji Slots", [V("100"), V("150"), V("250")]),
+            ("Sticker Slots", [V("15"), V("30"), V("60")]),
+            ("Soundboard Slots", [V("24"), V("36"), V("48")]),
+            ("Stream Quality", [V("720p & 60fps"), V("1440p & 60fps"), V("1440p & 60fps")]),
+            ("Audio Quality", [V("128kbps"), V("256kbps"), V("384kbps")]),
+            ("Upload Size Limit", [V("10MB"), V("50MB"), V("100MB")]),
+            ("Video Stage Seats", [V("50"), V("150"), V("300")]),
+            ("Animated Server Icon", [Yes, Yes, Yes]),
+            ("Server Invite Background", [Yes, Yes, Yes]),
+            ("Server Banner", [No, V("Static"), V("Animated")]),
+            ("Custom Role Icons", [No, Yes, Yes]),
+            ("Custom Invite Link", [No, No, Yes]),
         ];
         Grid::new("boost_perks").num_columns(4).spacing(vec2(28.0, 12.0)).show(ui, |ui| {
             ui.label("");
@@ -2093,8 +2063,19 @@ impl Altair {
             ui.end_row();
             for (name, levels) in perks {
                 ui.label(RichText::new(crate::i18n::tr(name)).size(15.0).color(t.header_primary));
-                for v in levels {
-                    ui.label(RichText::new(*v).size(15.0).color(t.text_normal));
+                for cell in levels {
+                    let (name, color) = match cell {
+                        V(v) => {
+                            ui.label(RichText::new(crate::i18n::tr(v)).size(15.0).color(t.text_normal));
+                            continue;
+                        }
+                        Yes => ("check", t.header_primary),
+                        No => ("cross", t.interactive_muted),
+                    };
+                    let (rect, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                    if let Some(src) = super::settings_icons::icon(name, color) {
+                        egui::Image::new(src).paint_at(ui, rect);
+                    }
                 }
                 ui.end_row();
             }
@@ -2103,7 +2084,8 @@ impl Altair {
 
     fn subscriptions_tab(&mut self, ui: &mut Ui, t: &Theme) {
         section(ui, t, 0, "Subscriptions");
-        if let Some(subs) = self.billing_list(ui, t, "us:subscriptions", "/users/@me/billing/subscriptions?sync_level=1&with_gift_subscription=true") {
+        self.want_subscriptions();
+        if let Some(subs) = self.billing_list(ui, t, super::nitro::SUBSCRIPTIONS, super::nitro::SUBSCRIPTIONS_AGAIN) {
             if subs.is_empty() {
                 note(ui, t, "You have no subscriptions.");
             }
@@ -2451,6 +2433,11 @@ impl Altair {
                     new_choice = Some(Some(key));
                 }
             }
+            // RustCord's own: the plain colours with an accent that goes
+            // round the hue wheel (only while RustCord is in front).
+            if rgb_swatch(ui, t, choice.as_deref() == Some(crate::rgb::CHOICE)).clicked() {
+                new_choice = Some(Some(crate::rgb::CHOICE.into()));
+            }
         });
         if let Some(c) = new_choice {
             self.prefs.theme_color = c;
@@ -2571,7 +2558,7 @@ impl Altair {
         section(ui, t, 6, "Search");
         self.proto_toggle(ui, t, &[6, 36], "By default, search across all my DMs", "In Discord's official apps, search all your DMs instead of only the selected one.", false, false, true);
 
-        section(ui, t, 7, "Streamer Mode");
+        section(ui, t, STREAMER_MODE_SECTION, "Streamer Mode");
         let mut changed = false;
         if let Some(v) = toggle_row(ui, t, "Enable Streamer Mode", "Streamer Mode hides your personal info so others watching your stream can't see it.", self.prefs.streamer_mode) {
             self.prefs.streamer_mode = v;
@@ -3039,7 +3026,7 @@ impl Altair {
                     ui.label(RichText::new(name).font(crate::style::medium(16.0)).color(t.header_primary));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let sure = confirming.as_deref() == Some(id.as_str());
-                        let b = ui.add(Button::new(RichText::new(crate::i18n::tr(if sure { "Click again to confirm" } else { "Deauthorise" })).size(14.0).color(Color32::WHITE)).fill(t.danger).rounding(8.0).min_size(vec2(0.0, 32.0)));
+                        let b = Button::critical(if sure { "Click again to confirm" } else { "Deauthorise" }).size(Size::Sm).show(ui, t);
                         if b.clicked() {
                             if sure {
                                 remove = Some(id.clone());
@@ -3093,13 +3080,49 @@ impl Altair {
         );
         ui.add_space(12.0);
 
+        // The search box and filter, then the suggestions under the box.
+        let entries = self.rencord.entries();
+        let field = self.plugin_search.bar(ui, t, entries);
+        let hits = self.plugin_search.results(entries);
+        self.plugin_search.suggestions(ui, t, field, entries, &hits);
+        let words = plugin_search::words(&self.plugin_search.query);
+        let total = entries.len();
+        let summary = if words.is_empty() && self.plugin_search.filter == Filter::All {
+            crate::i18n::trf("Plugins: {total} · Enabled: {enabled}", &[("total", &total), ("enabled", &entries.iter().filter(|e| e.enabled).count())])
+        } else {
+            crate::i18n::trf("Plugins: {shown} of {total}", &[("shown", &hits.len()), ("total", &total)])
+        };
+        ui.add_space(8.0);
+        ui.label(RichText::new(summary).size(12.0).color(t.text_muted));
+        ui.add_space(8.0);
+
+        if hits.is_empty() {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                let why = if words.is_empty() { "No plugins match this filter." } else { "No plugins match your search." };
+                ui.label(RichText::new(crate::i18n::tr(why)).size(15.0).color(t.header_secondary));
+                ui.add_space(10.0);
+                if !words.is_empty() && Button::secondary("Clear search").size(Size::Sm).show(ui, t).clicked() {
+                    self.plugin_search.query.clear();
+                }
+                if self.plugin_search.filter != Filter::All && Button::secondary("Show all plugins").size(Size::Sm).show(ui, t).clicked() {
+                    self.plugin_search.filter = Filter::All;
+                }
+            });
+            return;
+        }
+
+        // A new query opens the settings of the plugins listed for them.
+        let reveal = self.plugin_search.new_query() && !words.is_empty();
+        let body = egui::TextStyle::Body.resolve(ui.style());
         let mut toggles = Vec::new();
         let mut changes = Vec::new();
-        for (i, e) in self.rencord.entries().iter().enumerate() {
-            Frame::none().fill(t.bg_secondary).rounding(8.0).inner_margin(14.0).show(ui, |ui| {
+        for hit in &hits {
+            let (i, e) = (hit.index, &entries[hit.index]);
+            let card = Frame::none().fill(t.bg_secondary).rounding(8.0).inner_margin(14.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(bold(e.meta.name).size(16.0).color(t.header_primary));
+                    ui.label(plugin_search::marked(t, e.meta.name, &words, true, bold_font(16.0), t.header_primary, f32::INFINITY));
                     if e.meta.vencord_equivalent.is_some() {
                         ui.label(RichText::new(crate::i18n::tr(" Vencord port ")).size(10.5).strong().color(Color32::WHITE).background_color(t.accent));
                     }
@@ -3110,21 +3133,30 @@ impl Altair {
                         }
                     });
                 });
-                ui.label(RichText::new(e.meta.description).color(t.text_normal));
+                ui.label(plugin_search::marked(t, e.meta.description, &words, false, body.clone(), t.text_normal, f32::INFINITY));
                 if let Some(c) = &e.crashed {
                     ui.colored_label(t.danger, c);
                 }
-                ui.label(RichText::new(crate::i18n::trf("by {authors}", &[("authors", &e.meta.authors.join(" & "))])).size(11.5).color(t.text_muted));
+                let by = crate::i18n::trf("by {authors}", &[("authors", &e.meta.authors.join(" & "))]);
+                ui.label(plugin_search::marked(t, &by, &words, false, FontId::proportional(11.5), t.text_muted, f32::INFINITY));
                 if !e.settings.defs().is_empty() {
-                    CollapsingHeader::new(RichText::new(crate::i18n::tr("Settings")).color(t.header_secondary)).id_salt(("plugin_settings", i)).show(ui, |ui| {
-                        for def in e.settings.defs() {
-                            if let Some(v) = setting_widget(ui, t, i, def, e.settings.get(def.key)) {
-                                changes.push((i, def.key, v));
+                    CollapsingHeader::new(RichText::new(crate::i18n::tr("Settings")).color(t.header_secondary))
+                        .id_salt(("plugin_settings", i))
+                        .open((reveal && hit.place == plugin_search::Place::Setting).then_some(true))
+                        .show(ui, |ui| {
+                            for def in e.settings.defs() {
+                                if let Some(v) = setting_widget(ui, t, i, def, e.settings.get(def.key), &words) {
+                                    changes.push((i, def.key, v));
+                                }
                             }
-                        }
-                    });
+                        });
                 }
             });
+            // Picked from the suggestions: a ring that fades.
+            let glow = self.plugin_search.glow(ui.ctx(), e.meta.id);
+            if glow > 0.0 {
+                ui.painter().rect_stroke(card.response.rect.shrink(1.0), 7.0, Stroke::new(2.0_f32, t.accent.gamma_multiply(glow)));
+            }
             ui.add_space(8.0);
         }
         for (i, on) in toggles {
@@ -3152,8 +3184,8 @@ impl Altair {
             let w = (ui.available_width() - 140.0).max(120.0);
             let r = ui.add(TextEdit::singleline(&mut self.theme_input).hint_text("https://…/theme.css   or   C:\\path\\to\\theme.css").desired_width(w));
             load |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            load |= ui.add(Button::new(RichText::new(crate::i18n::tr("Load")).color(Color32::WHITE)).fill(t.accent)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-            reset = ui.button(crate::i18n::tr("Reset")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+            load |= Button::primary("Load").size(Size::Sm).show(ui, t).clicked();
+            reset = Button::secondary("Reset").size(Size::Sm).show(ui, t).clicked();
         });
         if load {
             let src = self.theme_input.clone();
@@ -3200,7 +3232,7 @@ impl Altair {
         subheading(ui, t, "QuickCSS");
         ui.label(RichText::new(crate::i18n::tr("Variables and fonts set here override the theme, e.g.  :root { --brand-experiment: #e8590c; --font-primary: Arial; }")).color(t.text_muted));
         ui.add(TextEdit::multiline(&mut self.quick_css_input).code_editor().desired_rows(8).desired_width(f32::INFINITY));
-        if ui.button(crate::i18n::tr("Apply QuickCSS")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if primary_button(ui, t, "Apply QuickCSS").clicked() {
             self.save_quick_css();
         }
     }
@@ -3560,7 +3592,7 @@ impl Altair {
         let auto = self.voice_ui.prefs.auto_sensitivity_on();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
-            let b = ui.add(Button::new(RichText::new(crate::i18n::tr(if testing { "Stop Testing" } else { "Mic Test" })).size(14.0).color(Color32::WHITE)).fill(t.accent).rounding(8.0).min_size(vec2(112.0, 36.0)));
+            let b = primary_button(ui, t, if testing { "Stop Testing" } else { "Mic Test" });
             if b.clicked() {
                 self.voice_ui.toggle_mic_test();
             }
@@ -3818,7 +3850,7 @@ impl Altair {
 /// Small bold caption over a field (Discord: "Microphone", "Speaker Volume").
 fn field_label(ui: &mut Ui, t: &Theme, text: &str) {
     let text = crate::i18n::tr(text);
-    ui.label(RichText::new(text).font(strong(14.0)).color(t.header_primary));
+    ui.label(RichText::new(text).font(bold_font(14.0)).color(t.header_primary));
     ui.add_space(6.0);
 }
 
@@ -3929,6 +3961,9 @@ impl Altair {
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+                if !COMMUNITY_INVITE.is_empty() && primary_button(ui, t, "Join the RustCord community").clicked() {
+                    self.follow_invite(COMMUNITY_INVITE.to_string(), None);
                 }
             });
             ui.add_space(2.0);
@@ -4048,7 +4083,7 @@ fn long_date(iso: &str) -> String {
 }
 
 /// An amount in a currency's smallest unit, as Discord's receipts show it.
-fn money(minor: i64, currency: &str) -> String {
+pub(super) fn money(minor: i64, currency: &str) -> String {
     let code = currency.to_ascii_uppercase();
     // (Discord's own currency: whole Orbs.)
     if code == "DISCORD_ORB" {

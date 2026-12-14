@@ -126,13 +126,54 @@ impl SearchQuery {
     }
 }
 
+/// JavaScript's `encodeURIComponent`, which Discord web's query values go
+/// through: `!*'()` stay as they are. (In a query, the URL parser then turns
+/// `'` into `%27`, in a browser and in reqwest alike.)
 pub(crate) fn url_encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'!' | b'*' | b'\'' | b'(' | b')' => (b as char).to_string(),
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// The clip format RustCord asks the GIF picker for. Discord web asks for
+/// `webm` (its Linux app for `tinywebp`); RustCord decodes MP4 with Windows'
+/// own decoder and has no WebM (VP9) decoder.
+const GIF_FORMAT: &str = "mp4";
+
+/// The GIF picker's first page, the way Discord web asks for it when the
+/// picker opens: its categories, and in `gifs[0]` the clip on the "Trending
+/// GIFs" tile.
+pub fn gif_categories_path() -> String {
+    gif_path(GifList::FirstPage, &gif_locale())
+}
+
+/// The lists the GIF picker asks Discord for.
+enum GifList<'a> {
+    /// Categories and the "Trending GIFs" tile's clip.
+    FirstPage,
+    /// The "Trending GIFs" page.
+    Trending,
+    /// A search, or a category (its name is the query).
+    Search(&'a str),
+}
+
+/// A GIF list's request, path and parameter order as Discord web's (read
+/// 2026-12-06). No `provider`: Discord picks it (Klipy now).
+fn gif_path(list: GifList, locale: &str) -> String {
+    let locale = url_encode(locale);
+    match list {
+        GifList::FirstPage => format!("/gifs/trending?locale={locale}&media_format={GIF_FORMAT}"),
+        GifList::Trending => format!("/gifs/trending-gifs?media_format={GIF_FORMAT}&locale={locale}"),
+        GifList::Search(q) => format!("/gifs/search?q={}&media_format={GIF_FORMAT}&locale={locale}", url_encode(q)),
+    }
+}
+
+/// The language GIF results come in: the account's, as in Discord web.
+fn gif_locale() -> String {
+    account_locale().unwrap_or_else(|| crate::fingerprint::discord_locale().into())
 }
 
 /// A path as it may be logged: without its query string (search text, IDs).
@@ -294,6 +335,52 @@ pub fn invite_code(input: &str) -> Option<String> {
     let code = s.rsplit('/').next().unwrap_or(s);
     let ok = !code.is_empty() && code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     ok.then(|| code.to_string())
+}
+
+/// What a lookup for a message's invite card came to.
+#[derive(Debug)]
+pub enum InviteLookup {
+    /// Discord's answer, whatever its status (429 included).
+    Answered { status: u16, body: Value },
+    /// Not sent: its route (or the whole API) is held after a 429, for this
+    /// long. Discord web's resolver doesn't send one then either
+    /// (`failImmediatelyWhenRateLimited`).
+    Held(Duration),
+}
+
+/// `{"a":1,"b":2}` with the keys in this order, as JavaScript's
+/// `JSON.stringify` writes an object (a field it would leave out, being
+/// `undefined`, is left out of `fields`).
+pub fn ordered_json(fields: &[(&str, Value)]) -> String {
+    let mut out = String::from("{");
+    for (k, v) in fields {
+        if out.len() > 1 {
+            out.push(',');
+        }
+        out.push_str(&Value::from(*k).to_string());
+        out.push(':');
+        out.push_str(&v.to_string());
+    }
+    out.push('}');
+    out
+}
+
+/// The lookup Discord web sends for an invite in a message (its
+/// `resolveInvite`): the code, then the event, channel and message the link
+/// named. `None` unless `code` is only the characters a code is made of.
+pub fn invite_lookup_path(code: &str, event: Option<Id>, channel: Option<Id>, message: Option<Id>) -> Option<String> {
+    let ok = !code.is_empty() && code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    if !ok {
+        return None;
+    }
+    let mut path = format!("/invites/{code}?with_counts=true&with_expiration=true");
+    for (name, id) in [("guild_scheduled_event_id", event), ("target_channel_id", channel), ("target_message_id", message)] {
+        if let Some(id) = id {
+            path.push_str(&format!("&{name}={id}"));
+        }
+    }
+    path.push_str("&with_permissions=true");
+    Some(path)
 }
 
 /// A snowflake sent as a JSON string.
@@ -1281,7 +1368,6 @@ impl Http {
         Ok(serde_json::from_value(self.request(Method::GET, path, None).await?)?)
     }
 
-    /// Discord's GIF picker: trending GIFs (no query) or a search, via Tenor.
     /// Click a bot's button or pick from its select menu (`values`), the way
     /// the official client does: an interaction of type 3.
     #[allow(clippy::too_many_arguments)]
@@ -1353,20 +1439,13 @@ impl Http {
         Ok(serde_json::from_value(v)?)
     }
 
-    pub async fn subscriptions(&self) -> Result<Vec<crate::commerce::Subscription>> {
-        let v = self.request(Method::GET, "/users/@me/billing/subscriptions", None).await?;
-        Ok(serde_json::from_value(v)?)
-    }
-
-    /// GIF search / trending, as MP4 clips (`src` and `preview`): Discord's own
-    /// picker asks for video too (webm). A clip is a fraction of the GIF
-    /// file's size, and Windows decodes it on the GPU.
+    /// A GIF search, or the "Trending GIFs" page (no query), as MP4 clips
+    /// (`src` and `preview`): Discord's own picker asks for video too (webm).
+    /// A clip is a fraction of the GIF file's size, and Windows decodes it on
+    /// the GPU.
     pub async fn gifs(&self, query: Option<&str>) -> Result<Vec<Gif>> {
-        let path = match query {
-            Some(q) => format!("/gifs/search?q={}&media_format=mp4&provider=tenor&locale=en-US", url_encode(q)),
-            None => "/gifs/trending-gifs?media_format=mp4&provider=tenor&locale=en-US".to_string(),
-        };
-        let v = self.request(Method::GET, &path, None).await?;
+        let list = query.map_or(GifList::Trending, GifList::Search);
+        let v = self.request(Method::GET, &gif_path(list, &gif_locale()), None).await?;
         Ok(v.as_array()
             .into_iter()
             .flatten()
@@ -1497,6 +1576,51 @@ impl Http {
         };
         self.request_with(Method::POST, &format!("/invites/{code}"), Some(body), &extra).await?;
         Ok(guild)
+    }
+
+    /// Look an invite up (`path` from [`invite_lookup_path`]), once: the
+    /// caller paces and retries the way Discord web's resolver does. For a
+    /// message's card (`card`) it isn't sent at all while its route is held
+    /// after a 429, as web's isn't (`failImmediatelyWhenRateLimited`); a
+    /// clicked link's waits its turn. A 429's body says how long the route is
+    /// held (`retry_after`, seconds).
+    pub async fn lookup_invite(&self, path: &str, card: bool) -> Result<InviteLookup> {
+        let route = ratelimit::route_key(&Method::GET, path);
+        if card {
+            if let Err(wait) = ratelimit::try_acquire(&route) {
+                return Ok(InviteLookup::Held(wait));
+            }
+        } else {
+            ratelimit::acquire(&route).await;
+        }
+        let (status, mut body) = self.request_raw(Method::GET, path, None, &[]).await?;
+        if let Some(answer) = body.as_object_mut().filter(|a| status == 429 && !a.contains_key("retry_after")) {
+            answer.insert("retry_after".into(), json!(ratelimit::held(&route).as_secs_f64()));
+        }
+        Ok(InviteLookup::Answered { status, body })
+    }
+
+    /// Accept an invite the way Discord web does from a message's invite
+    /// card or its invite window: `POST /invites/{code}` with the gateway
+    /// session (and the card's `invite_instance_id`) in the body, and where
+    /// the click came from (`context`, Discord's field order) as
+    /// `X-Context-Properties`. Returns Discord's answer: the invite, with
+    /// its `guild` and `channel`.
+    pub async fn accept_invite(&self, code: &str, session: Option<&str>, instance: Option<&str>, context: &[(&str, Value)], captcha: Option<&crate::model::CaptchaAnswer>) -> Result<Value> {
+        let code = invite_code(code).ok_or_else(|| anyhow!("That isn't an invite."))?;
+        let mut extra = vec![("X-Context-Properties", {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.encode(ordered_json(context))
+        })];
+        extra.extend(captcha_headers(captcha));
+        let mut body = serde_json::Map::new();
+        if let Some(s) = session {
+            body.insert("session_id".into(), s.into());
+        }
+        if let Some(i) = instance {
+            body.insert("invite_instance_id".into(), i.into());
+        }
+        self.request_with(Method::POST, &format!("/invites/{code}"), Some(Value::Object(body)), &extra).await
     }
 
     pub async fn set_pinned(&self, channel: Id, id: Id, pinned: bool) -> Result<()> {
@@ -1782,6 +1906,19 @@ mod tests {
         );
     }
 
+    /// Discord web's GIF picker requests (2026-12-06), apart from the clip
+    /// format (`webm` there).
+    #[test]
+    fn gif_requests_ask_like_discord_web() {
+        assert_eq!(gif_path(GifList::FirstPage, "en-US"), "/gifs/trending?locale=en-US&media_format=mp4");
+        assert_eq!(gif_path(GifList::Trending, "en-GB"), "/gifs/trending-gifs?media_format=mp4&locale=en-GB");
+        assert_eq!(gif_path(GifList::Search("hello"), "en-US"), "/gifs/search?q=hello&media_format=mp4&locale=en-US");
+        // What web put on the wire for `it's ok!*()~é`.
+        let path = gif_path(GifList::Search("it's ok!*()~é"), "en-US");
+        let url = reqwest::Url::parse(&format!("{API_BASE}{path}")).unwrap();
+        assert_eq!(url.query(), Some("q=it%27s%20ok!*()~%C3%A9&media_format=mp4&locale=en-US"));
+    }
+
     /// A file from disk goes out whole, with the length given up front
     /// (storage upload links want Content-Length, not chunks).
     #[test]
@@ -1850,6 +1987,24 @@ mod tests {
     fn leave_group_path_formats_silent_flag() {
         assert_eq!(leave_group_path(Id(42), false), "/channels/42?silent=false");
         assert_eq!(leave_group_path(Id(42), true), "/channels/42?silent=true");
+    }
+
+    #[test]
+    fn invite_lookups_are_web_shaped() {
+        assert_eq!(invite_lookup_path("rust", None, None, None).as_deref(), Some("/invites/rust?with_counts=true&with_expiration=true&with_permissions=true"));
+        assert_eq!(
+            invite_lookup_path("a-B9", Some(Id(1)), Some(Id(2)), Some(Id(3))).as_deref(),
+            Some("/invites/a-B9?with_counts=true&with_expiration=true&guild_scheduled_event_id=1&target_channel_id=2&target_message_id=3&with_permissions=true")
+        );
+        assert_eq!(invite_lookup_path("../users/@me", None, None, None), None);
+        assert_eq!(invite_lookup_path("", None, None, None), None);
+    }
+
+    #[test]
+    fn ordered_json_keeps_the_order() {
+        let s = ordered_json(&[("location", json!("Invite Button Embed")), ("location_guild_id", Value::Null), ("location_channel_id", json!("5")), ("location_channel_type", json!(1))]);
+        assert_eq!(s, r#"{"location":"Invite Button Embed","location_guild_id":null,"location_channel_id":"5","location_channel_type":1}"#);
+        assert_eq!(ordered_json(&[]), "{}");
     }
 
     #[test]

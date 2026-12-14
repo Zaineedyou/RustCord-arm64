@@ -237,9 +237,10 @@ impl Altair {
     /// The list for ":query": emoji whose name matches, the exact name first,
     /// then names starting with it; this server's own before the standard
     /// ones, other servers' last. Emoji you can't use here (Nitro-locked,
-    /// or other servers' where the channel forbids them) aren't offered.
+    /// or other servers' where the channel forbids them) aren't offered,
+    /// unless FakeNitro sends them as links.
     fn emoji_entries(&self, ch: Id, query: &str) -> Vec<Entry> {
-        let rules = self.emoji_rules(Some(ch));
+        let rules = self.message_emoji_rules(Some(ch));
         let q = query.to_lowercase();
         let rank = |name: &str| -> Option<u8> {
             if name == q {
@@ -257,7 +258,7 @@ impl Altair {
         for gid in here.iter().chain(self.store.guild_order.iter().filter(|g| Some(**g) != here)) {
             let Some(g) = self.store.guilds.get(gid) else { continue };
             let usable = |e: &&discord::model::GuildEmoji| rules.access(*gid, e.animated, e.managed) == crate::features::EmojiAccess::Usable;
-            for e in g.guild.emojis.iter().filter(|e| e.available != Some(false)).filter(usable) {
+            for e in g.guild.emojis.iter().filter(|e| e.available != Some(false) || rules.fake).filter(usable) {
                 let (Some(id), Some(name)) = (e.id, e.name.as_ref()) else { continue };
                 let Some(r) = rank(&name.to_lowercase()) else { continue };
                 let text = format!("<{}:{name}:{id}>", if e.animated { "a" } else { "" });

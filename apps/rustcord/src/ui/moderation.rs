@@ -9,13 +9,14 @@
 //! to know about the member (roles, timeout) comes from the store, the
 //! Members page's search results or, once per member, `GET …/members/{id}`.
 
+use super::button::Look as Btn;
 use crate::app::Altair;
 use crate::i18n::{tr, trf};
 use crate::store::Store;
-use crate::style::{bold, icon, icon_font, medium, overlay, Theme};
+use crate::style::{bold, icon, icon_font, medium, overlay, POPOUT_SHADOW, Theme};
 use discord::model::{channel_kind, permissions, Channel, Id, User};
 use eframe::egui::{
-    self, epaint::Shadow, pos2, vec2, Align, Align2, Color32, CursorIcon, FontFamily, FontId, Frame, Key, Label, Layout, Margin, Modifiers, Order, Pos2, Rect, Response,
+    self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Key, Label, Layout, Margin, Modifiers, Order, Pos2, Rect, Response,
     RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
 };
 use reqwest::Method;
@@ -259,36 +260,9 @@ fn check_row(ui: &mut Ui, t: &Theme, dot: Option<Color32>, label: &str, checked:
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Btn {
-    Primary,
-    Secondary,
-    Danger,
-}
-
-fn bold_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
-}
-
-/// Discord's modal button: 38 px, 8 px corners, bold label.
+/// Discord's medium button (40 px, a 16 px label).
 fn button(ui: &mut Ui, t: &Theme, kind: Btn, text: &str, enabled: bool) -> Response {
-    let fg = if kind == Btn::Secondary { t.header_primary } else { Color32::WHITE };
-    let galley = ui.painter().layout_no_wrap(tr(text).to_string(), bold_font(14.0), fg);
-    let (r, resp) = ui.allocate_exact_size(vec2((galley.size().x + 32.0).max(96.0), 38.0), if enabled { Sense::click() } else { Sense::hover() });
-    let hot = enabled && resp.hovered();
-    let fill = match kind {
-        Btn::Primary => t.accent,
-        Btn::Secondary => overlay(if hot { 0.2 } else { 0.12 }),
-        Btn::Danger => t.danger,
-    };
-    let fill = if hot && kind != Btn::Secondary { fill.gamma_multiply(0.85) } else { fill };
-    ui.painter().rect_filled(r, 8.0, if enabled { fill } else { fill.gamma_multiply(0.5) });
-    ui.painter().galley(r.center() - galley.size() / 2.0, galley, fg);
-    if enabled {
-        resp.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        resp
-    }
+    super::button::Button::new(kind, text).enabled(enabled).show(ui, t)
 }
 
 /// A form label above a field ("Reason for Kick").
@@ -381,7 +355,7 @@ fn modal(ctx: &egui::Context, t: &Theme, title: &str, action: (&str, Btn, bool),
             .fill(t.surface_high)
             .rounding(12.0)
             .stroke(Stroke::new(1.0_f32, super::modal_border(t)))
-            .shadow(Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+            .shadow(POPOUT_SHADOW)
             .show(ui, |ui| {
                 ui.set_width(440.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -924,11 +898,14 @@ impl Altair {
             }
             Pick::Block(on) => self.set_blocked(uid, on),
             Pick::Role(role, add) => {
-                // Shown at once; put back if Discord says no.
-                let m = self.store.members.entry((g, uid)).or_default();
-                m.roles.retain(|r| *r != role);
-                if add {
-                    m.roles.push(role);
+                // Shown at once; put back if Discord says no. (Only on a member
+                // RustCord has: a made-up one with just this role would hide
+                // their nick and other roles until Discord sends them.)
+                if let Some(m) = self.store.members.get_mut(&(g, uid)) {
+                    m.roles.retain(|r| *r != role);
+                    if add {
+                        m.roles.push(role);
+                    }
                 }
                 let method = if add { Method::PUT } else { Method::DELETE };
                 self.mod_send(Op::Role { guild: g, user: uid, role, add }, method, format!("{member}/roles/{role}"), None, "");
@@ -993,7 +970,7 @@ impl Altair {
             Dialog::Timeout { guild, user, secs, reason } => {
                 let (g, uid) = (*guild, user.id);
                 let name = user.display_name().to_string();
-                let a = modal(ctx, &t, &trf("Timeout {name}", &[("name", &name)]), ("Timeout", Btn::Danger, true), |ui| {
+                let a = modal(ctx, &t, &trf("Timeout {name}", &[("name", &name)]), ("Timeout", Btn::Critical, true), |ui| {
                     let text = tr("Members in timeout can't send messages, react or join voice and Stage channels until it ends.");
                     ui.add(Label::new(RichText::new(text).size(15.0).color(t.text_normal)).wrap());
                     ui.add_space(20.0);
@@ -1016,7 +993,7 @@ impl Altair {
             Dialog::Kick { guild, user, reason } => {
                 let (g, uid) = (*guild, user.id);
                 let name = user.display_name().to_string();
-                let a = modal(ctx, &t, &trf("Kick {name} from Server", &[("name", &name)]), ("Kick", Btn::Danger, true), |ui| {
+                let a = modal(ctx, &t, &trf("Kick {name} from Server", &[("name", &name)]), ("Kick", Btn::Critical, true), |ui| {
                     let text = trf("Are you sure you want to kick {name} from the server? They will be able to re-join again with a new invite.", &[("name", &name)]);
                     ui.add(Label::new(RichText::new(text).size(15.0).color(t.text_normal)).wrap());
                     ui.add_space(20.0);
@@ -1031,7 +1008,7 @@ impl Altair {
             Dialog::Ban { guild, user, reason, other, history, history_open, error } => {
                 let (g, uid) = (*guild, user.id);
                 let mut field: Option<Rect> = None;
-                let a = modal(ctx, &t, &trf("Ban @{name}?", &[("name", &user.username)]), ("Ban", Btn::Danger, true), |ui| {
+                let a = modal(ctx, &t, &trf("Ban @{name}?", &[("name", &user.username)]), ("Ban", Btn::Critical, true), |ui| {
                     label(ui, &t, "Reason for Ban");
                     for (i, text) in BAN_REASONS.iter().enumerate() {
                         if radio_row(ui, &t, text, *reason == Some(i)) {
@@ -1105,7 +1082,7 @@ impl Altair {
                     Some(Ok(n)) => Some(*n),
                     _ => None,
                 };
-                let a = modal(ctx, &t, "Prune Members", ("Prune", Btn::Danger, n.is_some_and(|n| n > 0)), |ui| {
+                let a = modal(ctx, &t, "Prune Members", ("Prune", Btn::Critical, n.is_some_and(|n| n > 0)), |ui| {
                     label(ui, &t, "Last seen");
                     let choices = PRUNE_DAYS.map(|d| (d, if d == 1 { "1 day" } else if d == 7 { "7 days" } else { "30 days" }));
                     if let Some(d) = pills(ui, &t, &choices, *days) {

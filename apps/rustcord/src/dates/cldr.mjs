@@ -33,9 +33,9 @@ const FORMATS = [
   ['ShortMonthDateTime', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }], // Members table
   ['DayMonth', { month: 'numeric', day: 'numeric' }],
   ['LongDayMonth', { month: 'long', day: 'numeric' }],
-  ['MonthYear', { month: 'long', year: 'numeric' }],
   ['ShortMonthYear', { month: 'short', year: 'numeric' }],
   ['ShortWeekdayDate', { weekday: 'short', month: 'short', day: 'numeric' }],
+  ['ShortMonthDay', { month: 'short', day: 'numeric' }], // Nitro Home's "Ends Dec 21"
 ];
 
 // Probes: a Saturday afternoon, an early Wednesday morning in January (to

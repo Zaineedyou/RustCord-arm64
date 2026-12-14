@@ -13,9 +13,9 @@
 //! Discord confirms in its own dialogs: those buttons are drawn the same and
 //! open the matching page on discord.com.
 
-use super::guild_pages::{boost_level, has_feature, modal_frame, rgb, strong};
+use super::guild_pages::{boost_level, has_feature, modal_frame};
 use crate::app::Altair;
-use crate::style::{icon, icon_font, medium, rgba, Theme};
+use crate::style::{bold_font, icon, icon_font, medium, rgb, rgba, Theme};
 use chrono::{DateTime, Local};
 use discord::model::{permissions, Guild, Id, User};
 use eframe::egui::{
@@ -758,7 +758,7 @@ fn card_footer(ui: &Ui, t: &Theme, r: Rect, id: egui::Id, h: f32, cost: Option<S
     if a > 0.0 {
         if let Some(cost) = &cost {
             paint_icon(ui, "gem", pos2(r.left() + 17.0, y), 18.0, fade(PINK, a));
-            line(p, pos2(r.left() + 41.0, y), 18.0, cost, strong(14.0), fade(t.interactive_normal, a));
+            line(p, pos2(r.left() + 41.0, y), 18.0, cost, bold_font(14.0), fade(t.interactive_normal, a));
         }
         let (name, color, text_color, text) = match badge {
             Badge::None => ("", Color32::TRANSPARENT, Color32::TRANSPARENT, ""),
@@ -766,9 +766,9 @@ fn card_footer(ui: &Ui, t: &Theme, r: Rect, id: egui::Id, h: f32, cost: Option<S
             Badge::Expires(s) => ("error", WARNING, t.tint_text(WARNING_TEXT), s.as_str()),
         };
         if !text.is_empty() {
-            let w = width(ui, text, strong(14.0));
+            let w = width(ui, text, bold_font(14.0));
             let x = r.right() - 17.0 - w;
-            line(p, pos2(x, y), 18.0, text, strong(14.0), fade(text_color, a));
+            line(p, pos2(x, y), 18.0, text, bold_font(14.0), fade(text_color, a));
             paint_icon(ui, name, pos2(x - 22.0, y + 1.0), 16.0, fade(color, a));
         }
     }
@@ -1118,7 +1118,7 @@ impl Altair {
             let mut y = side.top();
             if admin {
                 // "Server Boosts" — Learn More; Available / Spent / Total; the button.
-                line(ui.painter(), pos2(x0 + 16.0, y + 16.0), 20.0, "Server Boosts", strong(16.0), t.header_primary);
+                line(ui.painter(), pos2(x0 + 16.0, y + 16.0), 20.0, "Server Boosts", bold_font(16.0), t.header_primary);
                 let lw = width(ui, "Learn More", medium(14.0));
                 let link = Rect::from_min_size(pos2(x0 + 16.0 + inner_w - lw, y + 17.0), vec2(lw, 18.0));
                 let lr = ui.interact(link, egui::Id::new("gp_boosts_learn"), Sense::click());
@@ -1137,10 +1137,10 @@ impl Altair {
                     p.rect_stroke(r.shrink(0.5), 8.0, Stroke::new(1.0_f32, modc(0.04)));
                     let (gem, num) = if i == 0 { (PINK, t.header_primary) } else { (t.text_muted, t.text_muted) };
                     let n = n.to_string();
-                    let nw = width(ui, &n, strong(20.0));
+                    let nw = width(ui, &n, bold_font(20.0));
                     let x = r.center().x - (18.0 + 4.0 + nw) / 2.0;
                     paint_icon(ui, "gem", pos2(x, r.top() + 20.0), 18.0, gem);
-                    line(p, pos2(x + 22.0, r.top() + 17.0), 24.0, &n, strong(20.0), num);
+                    line(p, pos2(x + 22.0, r.top() + 17.0), 24.0, &n, bold_font(20.0), num);
                     p.text(pos2(r.center().x, r.top() + 50.0), Align2::CENTER_CENTER, crate::i18n::tr(label), FontId::proportional(14.0), t.text_muted);
                 }
                 let b = Rect::from_min_size(pos2(x0 + 16.0, y + 128.0), vec2(inner_w, 44.0));
@@ -1155,7 +1155,7 @@ impl Altair {
                 y += 188.0;
                 // Notices: a free Level 3, perks about to lapse.
                 if tier_override || losing.is_some() {
-                    line(ui.painter(), pos2(x0 + 16.0, y), 20.0, "Notices", strong(16.0), t.header_primary);
+                    line(ui.painter(), pos2(x0 + 16.0, y), 20.0, "Notices", bold_font(16.0), t.header_primary);
                     y += 28.0;
                     if tier_override {
                         let g = wrapped(ui, "Your server has the perks of every level, plus some additional ones. Any other perks still need to be purchased with boosts", FontId::proportional(14.0), t.text_normal, inner_w - 26.0, 18.0, false);
@@ -1171,7 +1171,7 @@ impl Altair {
                         let r = Rect::from_min_size(pos2(x0 + 16.0, y), vec2(inner_w, 25.0 + 24.0 + 8.0 + 20.0 + 4.0 + g.size().y + 25.0));
                         ui.painter().rect_filled(r, 8.0, rgba(WARNING.r(), WARNING.g(), WARNING.b(), 26));
                         paint_icon(ui, "error", pos2(r.center().x - 12.0, r.top() + 25.0), 24.0, warn);
-                        ui.painter().text(pos2(r.center().x, r.top() + 67.0), Align2::CENTER_CENTER, crate::i18n::tr("You\u{2019}re about to lose perks!"), strong(16.0), warn);
+                        ui.painter().text(pos2(r.center().x, r.top() + 67.0), Align2::CENTER_CENTER, crate::i18n::tr("You\u{2019}re about to lose perks!"), bold_font(16.0), warn);
                         ui.painter().galley(pos2(r.center().x, r.top() + 81.0), g, t.text_normal);
                         y = r.bottom() + 8.0;
                     }
@@ -1184,7 +1184,7 @@ impl Altair {
                 egui::Image::new(video_thumbnail()).texture_options(super::SMOOTH).rounding(10.0).show_loading_spinner(false).paint_at(ui, v.shrink(1.0));
                 vignette(ui.painter(), v.shrink(1.0), 9.0, [26, 26, 30], 0.2, 0.85);
                 ui.painter().rect_stroke(v.shrink(0.5), 10.0, Stroke::new(1.0_f32, t.border_subtle));
-                line(ui.painter(), v.min + vec2(13.0, 13.0), 18.0, "How do Boosts work?", strong(14.0), Color32::WHITE);
+                line(ui.painter(), v.min + vec2(13.0, 13.0), 18.0, "How do Boosts work?", bold_font(14.0), Color32::WHITE);
                 ui.painter().circle_filled(v.center(), 24.0, rgba(0, 0, 0, 153));
                 paint_icon(ui, "play", v.center() - vec2(11.0, 12.0), 24.0, rgba(255, 255, 255, 153));
                 if vr.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1212,7 +1212,7 @@ impl Altair {
                 surface(ui, &t, card, CARD_R, t.bg_primary, depth(&t, Depth::Lower));
                 ui.painter().rect_stroke(card.shrink(0.5), CARD_R, Stroke::new(1.0_f32, t.border_subtle));
                 let cx = card.center().x;
-                ui.painter().text(pos2(cx, card.top() + 27.0), Align2::CENTER_CENTER, crate::i18n::tr(title), strong(16.0), t.header_primary);
+                ui.painter().text(pos2(cx, card.top() + 27.0), Align2::CENTER_CENTER, crate::i18n::tr(title), bold_font(16.0), t.header_primary);
                 // "Learn More": the link part of the wrapped text.
                 let origin = pos2(cx, card.top() + 41.0);
                 let mut link = Rect::NOTHING;
@@ -1234,14 +1234,14 @@ impl Altair {
                 let mut cy = card.top() + 41.0 + text.size().y + 16.0;
                 if let Some((me, name, color)) = &example {
                     let message = "wow, this looks so cool";
-                    let name_w = width(ui, name, strong(16.0));
+                    let name_w = width(ui, name, bold_font(16.0));
                     let content = (name_w + 4.0 + 14.0).max(width(ui, message, medium(16.0)));
                     let m = Rect::from_min_size(pos2(cx - (content + 78.0) / 2.0, cy), vec2(content + 78.0, 66.0));
                     ui.painter().rect_stroke(m.shrink(0.5), 8.0, Stroke::new(1.0_f32, t.border_subtle));
                     let av = Rect::from_min_size(m.min + vec2(13.0, 13.0), vec2(40.0, 40.0));
                     super::paint_avatar(ui, av, Some(me.avatar_or_default(80)), name);
                     let tx = av.right() + 12.0;
-                    line(ui.painter(), pos2(tx, m.top() + 13.0), 20.0, name, strong(16.0), *color);
+                    line(ui.painter(), pos2(tx, m.top() + 13.0), 20.0, name, bold_font(16.0), *color);
                     paint_icon(ui, "gem", pos2(tx + name_w + 4.0, m.top() + 16.0), 14.0, PINK);
                     line(ui.painter(), pos2(tx, m.top() + 33.0), 20.0, message, medium(16.0), t.text_normal);
                     cy = m.bottom() + 16.0;
@@ -1264,7 +1264,7 @@ impl Altair {
             if data.activity.is_empty() {
                 return;
             }
-            line(ui.painter(), pos2(x0 + 16.0, y + 8.0), 20.0, "Recent Activity", strong(16.0), t.header_primary);
+            line(ui.painter(), pos2(x0 + 16.0, y + 8.0), 20.0, "Recent Activity", bold_font(16.0), t.header_primary);
             y += 36.0;
             let list = Rect::from_min_max(pos2(x0, y), side.max);
             if list.height() <= 0.0 {
@@ -1302,7 +1302,7 @@ impl Altair {
                     // The name gives way (ellipsis) so the rest always fits.
                     let (name, name_color) = name_of(&a.user);
                     let room = (ts.left() - 8.0 - what_w - 4.0 - (row.left() + 22.0)).max(24.0);
-                    let mut job = LayoutJob::single_section(name, TextFormat { font_id: strong(16.0), color: name_color, ..Default::default() });
+                    let mut job = LayoutJob::single_section(name, TextFormat { font_id: bold_font(16.0), color: name_color, ..Default::default() });
                     job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('\u{2026}') };
                     let ng = ui.fonts(|f| f.layout_job(job));
                     let name_rect = Rect::from_min_size(pos2(row.left() + 22.0, row.center().y - ng.size().y / 2.0), ng.size());
@@ -1336,7 +1336,7 @@ impl Altair {
                 let heading = |ui: &mut Ui, title: &str, text: &str| {
                     let g = wrapped(ui, text, FontId::proportional(14.0), t.text_normal, inner, 18.0, false);
                     let (r, _) = ui.allocate_exact_size(vec2(full, 24.0 + g.size().y), Sense::hover());
-                    line(ui.painter(), pos2(left + 24.0, r.top()), 24.0, title, strong(20.0), t.header_primary);
+                    line(ui.painter(), pos2(left + 24.0, r.top()), 24.0, title, bold_font(20.0), t.header_primary);
                     ui.painter().galley(pos2(left + 24.0, r.top() + 24.0), g, t.text_normal);
                 };
                 ui.add_space(24.0);
@@ -1408,7 +1408,7 @@ impl Altair {
                         // Title and perks.
                         let (fg, ic) = if c.active { (t.text_normal, t.text_normal) } else { (t.text_muted, t.text_muted) };
                         let tp = ui.painter_at(r.shrink2(vec2(17.0, 1.0)));
-                        line(&tp, pos2(r.left() + 17.0, r.top() + 71.0), 20.0, &c.title, strong(16.0), fg);
+                        line(&tp, pos2(r.left() + 17.0, r.top() + 71.0), 20.0, &c.title, bold_font(16.0), fg);
                         let mut y = r.top() + 107.0;
                         for (name, text) in CARD_PERKS[i.min(2)] {
                             paint_icon(ui, name, pos2(r.left() + 17.0, y), 18.0, ic);
@@ -1506,14 +1506,14 @@ impl Altair {
                             egui::Image::new(url.as_str()).texture_options(super::SMOOTH).rounding(rounding).show_loading_spinner(false).paint_at(ui, img);
                         }
                         if c.beta {
-                            let g = p.layout_no_wrap("BETA".into(), strong(12.0), Color32::WHITE);
+                            let g = p.layout_no_wrap("BETA".into(), bold_font(12.0), Color32::WHITE);
                             let chip = Rect::from_min_size(pos2(r.right() - 13.0 - g.size().x - 12.0, r.top() + 13.0), vec2(g.size().x + 12.0, 16.0));
                             p.rect_filled(chip, 8.0, t.accent);
                             p.galley(pos2(chip.left() + 6.0, chip.center().y - g.size().y / 2.0), g, Color32::WHITE);
                         }
                         let fg = if c.active { t.text_normal } else { t.text_muted };
                         let tp = ui.painter_at(r.shrink2(vec2(17.0, 1.0)));
-                        line(&tp, pos2(r.left() + 17.0, r.top() + 197.0), 20.0, &c.title, strong(16.0), fg);
+                        line(&tp, pos2(r.left() + 17.0, r.top() + 197.0), 20.0, &c.title, bold_font(16.0), fg);
                         tp.galley(pos2(r.left() + 17.0, r.top() + 223.0), text, fg);
                         if card_footer(ui, &t, r, id, h, c.cost.clone(), &c.badge, &c.button, c.tip.as_deref()) {
                             match &c.button {
@@ -1888,7 +1888,7 @@ fn dialog(ctx: &egui::Context, t: &Theme, id: &str, title: &str, body: &[String]
         let body_h: f32 = texts.iter().map(|g| g.size().y).sum::<f32>() + 8.0 * texts.len().saturating_sub(1) as f32;
         let (r, _) = ui.allocate_exact_size(vec2(w, 24.0 + 24.0 + 12.0 + body_h + 24.0 + 40.0 + 24.0), Sense::hover());
         let tp = ui.painter_at(Rect::from_min_max(r.min, pos2(r.right() - 56.0, r.bottom())));
-        line(&tp, pos2(r.left() + 24.0, r.top() + 24.0), 24.0, title, strong(20.0), t.header_primary);
+        line(&tp, pos2(r.left() + 24.0, r.top() + 24.0), 24.0, title, bold_font(20.0), t.header_primary);
         close |= close_x(ui, t, Rect::from_min_size(pos2(r.right() - 16.0 - 32.0, r.top() + 20.0), vec2(32.0, 32.0)), egui::Id::new((id, "x")));
         let mut y = r.top() + 60.0;
         for g in texts {
@@ -1933,7 +1933,7 @@ fn level_modal(ctx: &egui::Context, t: &Theme, d: &BoostsData, c: &BoostCtx, n: 
         egui::Image::new(level_gem(n)).show_loading_spinner(false).paint_at(ui, Rect::from_center_size(pos2(r.center().x, r.top() + 123.0), vec2(128.0, 128.0)));
         close |= close_x(ui, t, Rect::from_min_size(pos2(r.right() - 9.0 - 38.0, r.top() + 8.0), vec2(38.0, 38.0)), egui::Id::new("boost_perks_close"));
         let p = ui.painter();
-        p.text(pos2(r.center().x, r.top() + 250.0), Align2::CENTER_CENTER, crate::i18n::tr(&title), strong(24.0), t.header_primary);
+        p.text(pos2(r.center().x, r.top() + 250.0), Align2::CENTER_CENTER, crate::i18n::tr(&title), bold_font(24.0), t.header_primary);
         let cost = cost_text(cost, false);
         let cw = width(ui, &cost, FontId::proportional(16.0));
         let x0 = r.center().x - (22.0 + cw) / 2.0;
@@ -1988,7 +1988,7 @@ fn perk_modal(ctx: &egui::Context, t: &Theme, d: &BoostsData, c: &BoostCtx, sku:
         let right = Rect::from_min_max(pos2(left.right(), r.top()), r.max);
         ui.painter().rect_filled(right, Rounding { ne: 11.0, se: 11.0, ..Rounding::ZERO }, t.bg_primary);
         let desc = (!perk.description.is_empty() && perk.description != perk.title).then(|| wrapped(ui, &perk.description, FontId::proportional(16.0), t.text_normal, 286.0, 20.0, false));
-        let name = wrapped(ui, &perk.title, strong(24.0), t.header_primary, 286.0, 32.0, false);
+        let name = wrapped(ui, &perk.title, bold_font(24.0), t.header_primary, 286.0, 32.0, false);
         let name_h = name.size().y.max(32.0);
         let content_h = 32.0 + name_h + desc.as_ref().map_or(0.0, |g| 4.0 + g.size().y) + if manage { 24.0 + 40.0 } else { 0.0 } + 32.0;
         let art = Rect::from_min_max(left.min, pos2(left.right(), left.bottom() - content_h));
@@ -2052,11 +2052,11 @@ fn perk_modal(ctx: &egui::Context, t: &Theme, d: &BoostsData, c: &BoostCtx, sku:
         let tx = av.right() + 12.0;
         let mp = ui.painter_at(m.shrink(8.0));
         let name_color = if sku == SKU_ROLE_STYLES { Color32::from_rgb(158, 107, 255) } else { t.header_primary };
-        let nr = line(&mp, pos2(tx, m.top() + 13.0), 20.0, my_name, strong(16.0), name_color);
+        let nr = line(&mp, pos2(tx, m.top() + 13.0), 20.0, my_name, bold_font(16.0), name_color);
         if sku == SKU_SERVER_TAG || pack {
             // The server's tag next to your name (its initials stand in for the badge).
             let tag: String = c.name.chars().filter(|ch| ch.is_alphanumeric()).take(4).collect::<String>().to_uppercase();
-            let g = mp.layout_no_wrap(tag, strong(12.0), t.text_normal);
+            let g = mp.layout_no_wrap(tag, bold_font(12.0), t.text_normal);
             let chip = Rect::from_min_size(pos2(nr.right() + 4.0, m.top() + 15.0), vec2(g.size().x + 8.0, 16.0));
             mp.rect_filled(chip, 4.0, modc(0.2));
             mp.galley(pos2(chip.left() + 4.0, chip.center().y - g.size().y / 2.0), g, t.text_normal);
@@ -2078,7 +2078,7 @@ fn packs_modal(ctx: &egui::Context, t: &Theme, d: &BoostsData, c: &BoostCtx) -> 
     let dim = modal_frame(ctx, t, "boost_packs", w, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(w, 100.0 + rows * 206.0 - 4.0 + 16.0 + foot), Sense::hover());
         let p = ui.painter();
-        line(p, pos2(r.left() + 24.0, r.top() + 24.0), 24.0, "Server Tag Badge Packs", strong(20.0), t.header_primary);
+        line(p, pos2(r.left() + 24.0, r.top() + 24.0), 24.0, "Server Tag Badge Packs", bold_font(20.0), t.header_primary);
         line(p, pos2(r.left() + 24.0, r.top() + 56.0), 20.0, "Make your Server Tag stand out with exclusive icons.", FontId::proportional(16.0), t.interactive_normal);
         close |= close_x(ui, t, Rect::from_min_size(pos2(r.right() - 8.0 - 40.0, r.top() + 8.0), vec2(40.0, 40.0)), egui::Id::new("boost_packs_close"));
         for (i, pack) in packs.iter().enumerate() {
@@ -2097,7 +2097,7 @@ fn packs_modal(ctx: &egui::Context, t: &Theme, d: &BoostsData, c: &BoostCtx) -> 
             line(&tp, pos2(cell.left() + 8.0, cell.top() + 156.0), 18.0, &pack.title, medium(14.0), t.interactive_normal);
             if d.status(pack, c.tier, c.tier_override).0 != Status::Inactive {
                 paint_icon(ui, "check", pos2(cell.left() + 8.0, cell.top() + 177.0), 16.0, POSITIVE);
-                line(&tp, pos2(cell.left() + 30.0, cell.top() + 176.0), 18.0, "Enabled", strong(14.0), t.tint_text(POSITIVE_TEXT));
+                line(&tp, pos2(cell.left() + 30.0, cell.top() + 176.0), 18.0, "Enabled", bold_font(14.0), t.tint_text(POSITIVE_TEXT));
             } else {
                 paint_icon(ui, "gem", pos2(cell.left() + 8.0, cell.top() + 176.0), 18.0, PINK);
                 line(&tp, pos2(cell.left() + 30.0, cell.top() + 176.0), 18.0, &cost_text(pack.cost, false), medium(14.0), t.interactive_normal);

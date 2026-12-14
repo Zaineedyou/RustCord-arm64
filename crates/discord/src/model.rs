@@ -118,6 +118,7 @@ pub mod permissions {
     pub const MANAGE_GUILD: u64 = 1 << 5;
     pub const VIEW_CHANNEL: u64 = 1 << 10;
     pub const SEND_MESSAGES: u64 = 1 << 11;
+    pub const EMBED_LINKS: u64 = 1 << 14;
     pub const ATTACH_FILES: u64 = 1 << 15;
     pub const USE_EXTERNAL_EMOJIS: u64 = 1 << 18;
     pub const MUTE_MEMBERS: u64 = 1 << 22;
@@ -125,6 +126,7 @@ pub mod permissions {
     pub const MOVE_MEMBERS: u64 = 1 << 24;
     pub const CHANGE_NICKNAME: u64 = 1 << 26;
     pub const MANAGE_ROLES: u64 = 1 << 28;
+    pub const USE_EXTERNAL_STICKERS: u64 = 1 << 37;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -355,11 +357,12 @@ impl GuildProfile {
     }
 }
 
-/// One result from Discord's GIF picker (Tenor behind Discord's API).
+/// One result from Discord's GIF picker (Klipy behind Discord's API, Tenor
+/// before).
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Gif {
-    /// Tenor page link: what gets sent, Discord embeds it.
+    /// The GIF's page link (klipy.com): what gets sent, Discord embeds it.
     pub url: String,
     /// The animated GIF.
     pub src: String,

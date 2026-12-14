@@ -472,7 +472,7 @@ pub(in crate::ui) fn save_bar(ui: &mut Ui, t: &Theme, saving: bool) -> (bool, bo
     ui.interact(bar, egui::Id::new("ss_access_save_bar"), Sense::click());
     ui.painter_at(bar.shrink(4.0)).text(pos2(bar.left() + 16.0, bar.center().y), Align2::LEFT_CENTER, tr("Careful — you have unsaved changes!"), super::bold_font(15.0), t.header_primary);
     let mut bui = ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(10.0, 8.0))).layout(Layout::right_to_left(Align::Center)));
-    let save = btn(&mut bui, t, Btn::Success, if saving { tr("Saving…") } else { tr("Save Changes") }, !saving).clicked();
+    let save = super::save_button(&mut bui, t, saving).clicked();
     bui.add_space(4.0);
     let reset = link(&mut bui, tr("Reset"), t.text_normal).clicked() && !saving;
     (save, reset)
@@ -813,7 +813,7 @@ impl Altair {
         if draft.trim() != saved {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if btn(ui, t, Btn::Success, if busy { tr("Saving…") } else { tr("Save Changes") }, !busy).clicked() {
+                if btn(ui, t, Btn::Positive, if busy { tr("Saving…") } else { tr("Save Changes") }, !busy).clicked() {
                     let d = draft.trim();
                     patch_guild(acts, g, json!({ "description": if d.is_empty() { Value::Null } else { json!(d) } }));
                 }
@@ -827,7 +827,7 @@ impl Altair {
         heading(ui, t, "Disable Community");
         help(ui, t, tr("Turns off Community features like Server Insights and Server Discovery. Your channels and settings stay."));
         ui.add_space(12.0);
-        if btn(ui, t, Btn::Danger, tr("Disable Community"), !busy).clicked() {
+        if btn(ui, t, Btn::Critical, tr("Disable Community"), !busy).clicked() {
             st.confirm_disable = true;
         }
         if st.confirm_disable {
@@ -847,7 +847,7 @@ impl Altair {
                     );
                 },
                 |ui| {
-                    if btn(ui, t, Btn::Danger, tr("Disable Community"), !busy).clicked() {
+                    if btn(ui, t, Btn::Critical, tr("Disable Community"), !busy).clicked() {
                         confirm = true;
                     }
                     ui.add_space(8.0);
@@ -917,19 +917,6 @@ fn setup_channel(ui: &mut Ui, t: &Theme, id: &str, value: &mut Option<Id>, optio
 
 // ---- Server Insights -------------------------------------------------------------------------------
 
-/// 12345 → "12,345".
-fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 impl Altair {
     /// What's certain without Discord's analytics endpoints (which aren't
     /// public): member and online counts, Boosts, the server's age; the
@@ -945,9 +932,9 @@ impl Altair {
         let boosts = vu64(v, "premium_subscription_count");
         let created = crate::dates::local((g.timestamp_ms() / 1000) as i64).map(|d| crate::dates::format(&d, crate::dates::Format::ShortMonthDate)).unwrap_or_default();
         let tiles = [
-            ("MEMBERS", grouped(vu64(v, "approximate_member_count"))),
-            ("ONLINE", grouped(vu64(v, "approximate_presence_count"))),
-            ("BOOSTS", trf("{boosts} (Level {level})", &[("boosts", &grouped(boosts)), ("level", &vu64(v, "premium_tier"))])),
+            ("MEMBERS", crate::ui::popups::group_digits(vu64(v, "approximate_member_count"))),
+            ("ONLINE", crate::ui::popups::group_digits(vu64(v, "approximate_presence_count"))),
+            ("BOOSTS", trf("{boosts} (Level {level})", &[("boosts", &crate::ui::popups::group_digits(boosts)), ("level", &vu64(v, "premium_tier"))])),
             ("CREATED", created),
         ];
         ui.columns(tiles.len(), |cols| {
@@ -986,10 +973,10 @@ mod tests {
 
     #[test]
     fn numbers_group_by_thousands() {
-        assert_eq!(grouped(0), "0");
-        assert_eq!(grouped(999), "999");
-        assert_eq!(grouped(1000), "1,000");
-        assert_eq!(grouped(1234567), "1,234,567");
+        assert_eq!(crate::ui::popups::group_digits(0), "0");
+        assert_eq!(crate::ui::popups::group_digits(999), "999");
+        assert_eq!(crate::ui::popups::group_digits(1000), "1,000");
+        assert_eq!(crate::ui::popups::group_digits(1234567), "1,234,567");
     }
 
     #[test]

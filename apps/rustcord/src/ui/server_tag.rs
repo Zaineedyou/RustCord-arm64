@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::i18n::{tr, trf};
-use crate::style::{medium, rgba};
+use crate::style::{bold_font, medium, rgb, rgba};
 use crate::ui::tag_badges::{self, DEFAULT_BADGES, PACKS, PRESETS};
 use crate::ui::SizedOffScreen;
 use eframe::egui::{text::LayoutJob, Galley, Painter, Pos2};
@@ -112,10 +112,6 @@ fn modc(a: f32) -> Color32 {
 
 fn border_strong() -> Color32 {
     rgba(143, 143, 153, 112)
-}
-
-fn rgb24(c: u32) -> Color32 {
-    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
 fn text_w(p: &Painter, text: &str, font: FontId) -> f32 {
@@ -690,7 +686,7 @@ impl Altair {
                             for i in 0..n {
                                 let slot = if i == 0 { &mut d.primary } else { &mut d.secondary };
                                 let value = slot.unwrap_or(if i == 0 { PRESETS[0].0 } else { PRESETS[0].1 });
-                                let mut c = rgb24(value);
+                                let mut c = rgb(value);
                                 ui.vertical(|ui| {
                                     ui.set_width(150.0);
                                     let (sw, _) = ui.allocate_exact_size(vec2(150.0, 50.0), Sense::hover());
@@ -722,7 +718,7 @@ impl Altair {
                                         .inner;
                                     if resp.changed() {
                                         if let Some(v) = tag_badges::parse_color(&tag_ui.hex[i]) {
-                                            c = rgb24(v);
+                                            c = rgb(v);
                                             changed = true;
                                         }
                                     }

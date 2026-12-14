@@ -6,36 +6,41 @@
 #![cfg(windows)]
 
 pub mod archive;
+mod ui;
 
-use std::cell::{Cell, RefCell};
+pub use ui::*;
+
 use std::path::{Path, PathBuf};
-use windows::core::{w, Interface, GUID, HRESULT, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, BOOL, ERROR_MORE_DATA, ERROR_SUCCESS, HWND, LPARAM, S_FALSE, S_OK, WPARAM};
+use windows::core::{w, Interface, GUID, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, BOOL, ERROR_MORE_DATA, ERROR_SUCCESS, HWND, LPARAM, WPARAM};
 use windows::Win32::Security::Credentials::{CredDeleteW, CRED_TYPE_GENERIC};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::RestartManager::{RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY, RM_PROCESS_INFO};
 use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-use windows::Win32::UI::Controls::{
-    TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TASKDIALOG_NOTIFICATIONS, TDE_CONTENT, TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_SHOW_PROGRESS_BAR, TDF_USE_HICON_MAIN,
-    TDF_VERIFICATION_FLAG_CHECKED, TDM_ENABLE_BUTTON, TDM_NAVIGATE_PAGE, TDM_SET_ELEMENT_TEXT, TDM_SET_PROGRESS_BAR_POS, TDM_SET_PROGRESS_BAR_RANGE, TDN_BUTTON_CLICKED, TDN_TIMER, TDN_VERIFICATION_CLICKED,
-    TD_ERROR_ICON, TD_INFORMATION_ICON, TD_WARNING_ICON,
-};
 use windows::Win32::UI::Shell::{
-    FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_RoamingAppData, FOLDERID_UserProgramFiles, FileOpenDialog, IFileOpenDialog, IShellItem, IShellLinkW, SHCreateItemFromParsingName, SHGetKnownFolderPath,
-    SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, KF_FLAG_CREATE, SIGDN_FILESYSPATH,
+    FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_RoamingAppData, FOLDERID_UserProgramFiles, FileOpenDialog, IFileOpenDialog, IShellItem, IShellLinkW, SHChangeNotify, SHCreateItemFromParsingName,
+    SHGetKnownFolderPath, ShellLink, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, KF_FLAG_CREATE, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, GetWindowThreadProcessId, LoadIconW, PostMessageW, RegisterWindowMessageW, SendMessageTimeoutW, SendMessageW, SMTO_ABORTIFHUNG, WM_CLOSE,
-};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowExW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_CLOSE};
 
 pub const APP: &str = "Altair";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const EXE: &str = "rustcord.exe";
 pub const UNINSTALLER: &str = "rustcord-uninstall.exe";
+/// Altair's home page (its repository), and what it is in one line (the
+/// repository's description): the website and comment that Installed apps
+/// and uninstaller tools show next to Altair.
+pub const WEBSITE: &str = "https://github.com/VRonGitHub/Altair";
+pub const DESCRIPTION: &str = "Lightweight native Discord client for Windows, Linux and macOS, written in Rust. No Electron, no browser engine.";
+/// Altair's font for the installer's window (gg sans, the files the app
+/// builds in from apps/altair/fonts/rrsans), packed next to the programs
+/// when the building checkout has it: `fonts/<file>` in the archive.
+pub const FONT_FILES: [&str; 4] = ["rrsans.ttf", "rrsansmedium.ttf", "rrsanssemibold.ttf", "rrsansbold.ttf"];
 const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Altair";
 /// What the installer and Altair both read: `AutoUpdate` (a DWORD, 0 = off;
 /// missing = on).
@@ -180,9 +185,7 @@ pub fn register_uninstaller(dir: &Path, size_kb: u32) -> Result<(), String> {
     let mut key = HKEY::default();
     // SAFETY: creates (or opens) a key under the user's own hive.
     unsafe {
-        RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY), 0, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
-            .ok()
-            .map_err(|e| e.to_string())?;
+        RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY), 0, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None).ok().map_err(|e| e.to_string())?;
     }
     let exe = dir.join(EXE);
     let uninstall = dir.join(UNINSTALLER);
@@ -190,6 +193,10 @@ pub fn register_uninstaller(dir: &Path, size_kb: u32) -> Result<(), String> {
         ("DisplayName", APP.to_string()),
         ("DisplayVersion", VERSION.to_string()),
         ("Publisher", "Altair".to_string()),
+        ("Comments", DESCRIPTION.to_string()),
+        ("URLInfoAbout", WEBSITE.to_string()),
+        ("HelpLink", format!("{WEBSITE}/issues")),
+        ("URLUpdateInfo", format!("{WEBSITE}/releases")),
         ("DisplayIcon", format!("{},0", exe.display())),
         ("InstallLocation", dir.display().to_string()),
         ("UninstallString", format!("\"{}\"", uninstall.display())),
@@ -224,9 +231,7 @@ pub fn auto_update() -> bool {
     let mut value = 1u32;
     let mut bytes = 4u32;
     // SAFETY: a DWORD and its size in bytes.
-    let read = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(SETTINGS_KEY), &HSTRING::from(AUTO_UPDATE), RRF_RT_REG_DWORD, None, Some((&mut value as *mut u32).cast()), Some(&mut bytes))
-    };
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(SETTINGS_KEY), &HSTRING::from(AUTO_UPDATE), RRF_RT_REG_DWORD, None, Some((&mut value as *mut u32).cast()), Some(&mut bytes)) };
     read.is_err() || value != 0
 }
 
@@ -234,9 +239,7 @@ pub fn set_auto_update(on: bool) -> Result<(), String> {
     let mut key = HKEY::default();
     // SAFETY: creates (or opens) Altair's own key under the user's hive.
     unsafe {
-        RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(SETTINGS_KEY), 0, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None)
-            .ok()
-            .map_err(|e| e.to_string())?;
+        RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(SETTINGS_KEY), 0, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, None, &mut key, None).ok().map_err(|e| e.to_string())?;
     }
     let result = set_value(key, AUTO_UPDATE, REG_DWORD, &u32::from(on).to_le_bytes());
     // SAFETY: the key opened above.
@@ -278,7 +281,9 @@ fn started_program(command: &str) -> Option<PathBuf> {
 /// Take Altair out of what Windows starts when you sign in, when its
 /// entry starts the program in `dir` (another install's entry stays).
 pub fn remove_from_startup(dir: &Path) {
-    let Some(exe) = text_value(RUN_KEY, APP).and_then(|c| started_program(&c)) else { return };
+    let Some(exe) = text_value(RUN_KEY, APP).and_then(|c| started_program(&c)) else {
+        return;
+    };
     if !same_path(&exe, &dir.join(EXE)) {
         return;
     }
@@ -319,7 +324,7 @@ pub fn older(a: &str, b: &str) -> bool {
 pub fn running_from(dir: &Path) -> Vec<u32> {
     // (One that was open during a silent update runs from the file that was
     // moved aside for it.)
-    let files: Vec<HSTRING> = [dir.join(EXE), dir.join(EXE).with_extension("old")].iter().filter(|f| f.exists()).map(|f| HSTRING::from(f.as_os_str())).collect();
+    let files: Vec<HSTRING> = [dir.join(EXE), dir.join(EXE).with_extension("old"), dir.join(EXE).with_extension("old2")].iter().filter(|f| f.exists()).map(|f| HSTRING::from(f.as_os_str())).collect();
     if files.is_empty() {
         return Vec::new();
     }
@@ -520,7 +525,9 @@ pub fn log_out_everywhere(dir: &Path) {
     if !exe.is_file() {
         return;
     }
-    let Ok(mut child) = std::process::Command::new(&exe).arg("--logout-all").spawn() else { return };
+    let Ok(mut child) = std::process::Command::new(&exe).arg("--logout-all").spawn() else {
+        return;
+    };
     for _ in 0..80 {
         if child.try_wait().ok().flatten().is_some() {
             return;
@@ -541,7 +548,9 @@ pub fn temp_uninstaller() -> PathBuf {
 /// delete its own file while it runs, so each stays until the next setup
 /// or uninstall; one still running is left alone, as it can't be deleted.)
 pub fn remove_old_uninstallers() {
-    let Ok(list) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    let Ok(list) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
     let me = std::env::current_exe().ok();
     for file in list.flatten() {
         let name = file.file_name();

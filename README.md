@@ -160,8 +160,17 @@ A copy from a package manager is updated by the package manager instead of by Al
   sudo apt install gnome-keyring libpam-gnome-keyring
   ```
 
-- **What works:** chat, voice calls, Go Live and everything else, except the camera for now. On
-  a Wayland desktop Altair runs through XWayland.
+- **What works:** chat, voice and video calls, Go Live and everything else. On a Wayland desktop
+  Altair runs through XWayland.
+- **The camera** (any Video4Linux webcam, `/dev/video*`) needs GStreamer's Good plugins:
+
+  ```sh
+  sudo apt install gstreamer1.0-plugins-good   # Ubuntu / Debian
+  sudo dnf install gstreamer1-plugins-good     # Fedora
+  sudo pacman -S gst-plugins-good              # Arch
+  ```
+
+  One app uses a webcam at a time: if it doesn't open, close the other one.
 - **Go Live** asks your desktop which screen or window to share (its screen-sharing portal, with
   PipeWire) and needs GStreamer's PipeWire plugin:
 
@@ -263,7 +272,7 @@ Measured with Altair 0.4.36 (release build) on Windows 11, logged in to a real a
 | RAM, idle in the background | **~50 MB** working set, ~250 MB private |
 | CPU, idle | **0.2–1 %** of one core |
 | Account on screen after start | **~0.35 s** |
-| Installer download | **~18 MB** |
+| Installer download | **~60 MB** (the programs are stored uncompressed, so antivirus programs see what they are) |
 
 The official app and Electron-based clients run a full Chromium browser with several processes.
 Compare them yourself in Task Manager, or open Altair's **Settings → Performance → Process Viewer**, which
@@ -537,6 +546,9 @@ native hooks at the same points instead, and popular plugins are ported to them 
 | GameActivityToggle | GameActivityToggle | A button beside Mute and Deafen that turns "Share my activity" on and off. |
 | BetterFolders | BetterFolders | An open folder's servers get a column of their own beside the server list, plus rules for when folders open and close. |
 | NoPendingCount | NoPendingCount | No count badges for incoming friend requests and message requests (each can be kept). |
+| BetterGifPicker | BetterGifPicker | The GIF picker opens on your favourite GIFs instead of the trending page. |
+| ShowHiddenChannels | ShowHiddenChannels | Channels you can't see stay in the channel list with a lock; opening one shows a lock screen. Only what Discord already sent is used, nothing is fetched. |
+| FakeNitro | FakeNitro | Server emoji and stickers you can't use go out as links to their pictures (animated stickers as a GIF made on your PC; Lottie ones can't be faked), and such links are drawn as the real thing. Every Go Live resolution and frame rate can be picked; Discord still sets the bitrate. Others see links. |
 
 Plugins are switched on and configured in **⚙ → Altair Plugins**. A plugin that crashes is
 turned off instead of taking Altair down.
@@ -636,8 +648,9 @@ It installs for your Windows account only, without administrator rights, into
 an entry in **Settings → Apps → Installed apps**. A newer installer updates Altair in place
 and keeps your settings and login; it warns before replacing a newer version with an older one.
 
-Its last page asks whether to **keep Altair up to date automatically** (ticked by default; also
-under **Settings → About**). An installed Altair then looks for a new release on GitHub a minute
+Its first page shows where it installs (**Change** picks another folder, with the space it needs
+and what is free) and has switches for the desktop shortcut and **Automatic updates** (on by
+default; also under **Settings → About**). An installed Altair then looks for a new release on GitHub a minute
 after it starts and every 6 hours, downloads its installer, checks it against the published
 SHA-256 and installs it silently for the next start; a green **Update Ready!** button in the title
 bar restarts into it.
@@ -696,9 +709,9 @@ ever sees it.
 <summary><b>Does it run on macOS or Linux?</b></summary>
 
 Both, as experimental builds (see [Downloads](#downloads)), macOS on Apple Silicon and Intel.
-Everything but the camera, and on macOS Go Live screen sharing; on macOS also no video
-attachments, desktop notifications or spell checking yet. On macOS the camera can be tried as an
-experiment (Settings → Experimental → Cameras on macOS).
+Everything but, on macOS, Go Live screen sharing, video attachments, desktop notifications and
+spell checking for now. On macOS the camera can be tried as an experiment (Settings → Experimental
+→ Cameras on macOS).
 
 </details>
 

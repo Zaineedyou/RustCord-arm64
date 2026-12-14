@@ -4,15 +4,16 @@
 //! Shop in place of the chat, and the Events popup with Discord's Create
 //! Event flow.
 
+use super::button::Look;
 use super::paint_avatar;
 use crate::app::Altair;
 use crate::store::{ScheduledEvent, Store};
-use crate::style::{icon, icon_font, overlay, Theme};
+use crate::style::{bold_font, icon, icon_font, overlay, rgb, POPOUT_SHADOW, Theme};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike, Utc};
 use discord::model::{channel_kind, permissions, Guild, Id, Role, User};
 use eframe::egui::{
     self, pos2, vec2, Align2, CentralPanel, Color32, FontId, Frame, Key, Margin, Order, Pos2, Rect, Response,
-    RichText, Rounding, ScrollArea, Sense, Shadow, Stroke, TextEdit, TopBottomPanel, Ui,
+    RichText, Rounding, ScrollArea, Sense, Stroke, TextEdit, TopBottomPanel, Ui,
 };
 use reqwest::Method;
 use serde::Deserialize;
@@ -316,18 +317,6 @@ struct EventCard {
 
 // ---- small helpers ------------------------------------------------------
 
-pub(super) fn strong(s: f32) -> FontId {
-    FontId::new(s, egui::FontFamily::Name(crate::style::BOLD.into()))
-}
-
-pub(super) fn rgb(c: u32) -> Color32 {
-    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
-
-fn shadow() -> Shadow {
-    Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) }
-}
-
 fn parse_time(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&Utc))
 }
@@ -431,17 +420,9 @@ fn paint_sparkle(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
     p.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
 }
 
-/// A flat rounded button. Returns its response.
-fn button(ui: &mut Ui, label: &str, fill: Color32, fg: Color32, size: egui::Vec2, enabled: bool) -> Response {
-    let (r, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
-    let fill = if !enabled { fill.gamma_multiply(0.5) } else if resp.hovered() { fill.lerp_to_gamma(Color32::BLACK, 0.12) } else { fill };
-    ui.painter().rect_filled(r, 8.0, fill);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::i18n::tr(label), strong(14.0), if enabled { fg } else { fg.gamma_multiply(0.6) });
-    if enabled {
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        resp
-    }
+/// Discord's medium button (40 px, a 16 px label).
+fn button(ui: &mut Ui, t: &Theme, look: Look, label: &str, enabled: bool) -> Response {
+    super::button::Button::new(look, label).enabled(enabled).show(ui, t)
 }
 
 /// Buttons and combo boxes styled as Discord's form inputs.
@@ -488,9 +469,9 @@ fn form_input(ui: &mut Ui, t: &Theme, text: &mut String, hint: &str, max: usize,
 fn field_label(ui: &mut Ui, t: &Theme, text: &str, required: bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(RichText::new(crate::i18n::tr(text)).font(strong(13.0)).color(t.header_secondary));
+        ui.label(RichText::new(crate::i18n::tr(text)).font(bold_font(13.0)).color(t.header_secondary));
         if required {
-            ui.label(RichText::new("*").font(strong(13.0)).color(t.danger));
+            ui.label(RichText::new("*").font(bold_font(13.0)).color(t.danger));
         }
     });
     ui.add_space(6.0);
@@ -513,7 +494,7 @@ fn page_header(ui: &mut Ui, t: &Theme, id: &str, title: &str, glyph: Option<&str
                     }
                     None => paint_boost_gem(ui.painter(), r.center(), 18.0, t.text_muted),
                 }
-                ui.label(RichText::new(crate::i18n::tr(title)).font(strong(16.0)).color(t.header_primary));
+                ui.label(RichText::new(crate::i18n::tr(title)).font(bold_font(16.0)).color(t.header_primary));
                 right(ui);
             });
         });
@@ -559,9 +540,9 @@ pub(super) fn paint_sidebar_banner(ui: &Ui, area: Rect, url: &str, scroll: f32) 
             )
         };
         let mut mesh = egui::Mesh::with_texture(texture.id);
-        mesh.vertices.push(egui::epaint::Vertex { pos: shown.center(), uv: uv_at(shown.center()), color: tint });
+        mesh.vertices.push(egui::epaint::Vertex::new(shown.center(), uv_at(shown.center()), tint));
         for q in &outline {
-            mesh.vertices.push(egui::epaint::Vertex { pos: *q, uv: uv_at(*q), color: tint });
+            mesh.vertices.push(egui::epaint::Vertex::new(*q, uv_at(*q), tint));
         }
         let n = outline.len() as u32;
         for i in 0..n {
@@ -626,9 +607,9 @@ fn paint_boost_bar(ui: &Ui, bar: Rect, goal: u32, boosts: u32, hovered: bool, t:
         gradient_rrect(p, fill, fill.height() / 2.0, pink(0.1), pink(0.4));
     }
     let text = t.text_normal;
-    super::paint_text_emoji(ui, p, pos2(bar.left() + 8.0, bar.center().y), &label, strong(12.0), text);
+    super::paint_text_emoji(ui, p, pos2(bar.left() + 8.0, bar.center().y), &label, bold_font(12.0), text);
     p.text(pos2(bar.right() - 14.0, bar.center().y), Align2::CENTER_CENTER, icon::CHEVRON, icon_font(9.0), text);
-    p.text(pos2(bar.right() - 22.0, bar.center().y), Align2::RIGHT_CENTER, right, strong(12.0), text);
+    p.text(pos2(bar.right() - 22.0, bar.center().y), Align2::RIGHT_CENTER, right, bold_font(12.0), text);
 }
 
 /// One fixed row under the banner (Events, Server Shop, …).
@@ -653,7 +634,7 @@ fn header_row(ui: &mut Ui, t: &Theme, glyph: Option<&str>, label: &str, selected
         }
         None => paint_boost_gem(ui.painter(), c, 20.0, fg),
     }
-    let font = if selected { strong(16.0) } else { crate::style::medium(16.0) };
+    let font = if selected { bold_font(16.0) } else { crate::style::medium(16.0) };
     ui.painter().text(pos2(inner.left() + 36.0, inner.center().y), Align2::LEFT_CENTER, crate::i18n::tr(label), font, fg);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -753,13 +734,13 @@ fn live_event_notice(ui: &mut Ui, t: &Theme, name: &str, place: &str) -> Option<
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let (r, _) = ui.allocate_exact_size(vec2(iw, 20.0), Sense::hover());
             ui.painter().circle_filled(pos2(r.left() + 4.0, r.center().y), 4.0, GREEN);
-            ui.painter().text(pos2(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Happening Now"), strong(12.0), GREEN);
+            ui.painter().text(pos2(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Happening Now"), bold_font(12.0), GREEN);
             if close_button(ui, t, pos2(r.right() - 10.0, r.center().y), "live_event_notice") {
                 out = Some(false);
             }
             ui.add_space(4.0);
             let (r, _) = ui.allocate_exact_size(vec2(iw, 22.0), Sense::hover());
-            let font = strong(16.0);
+            let font = bold_font(16.0);
             let shown = super::elide_text_emoji(ui, name, &font, iw);
             ui.painter().text(pos2(r.left(), r.center().y), Align2::LEFT_CENTER, shown, font, t.header_primary);
             if !place.is_empty() {
@@ -909,10 +890,10 @@ fn event_card(ui: &mut Ui, t: &Theme, e: &EventCard, width: f32, manage: bool, c
                     let (r, _) = ui.allocate_exact_size(vec2(iw, 20.0), Sense::hover());
                     let (text, c) = if e.live { (live_label(e.kind), GREEN) } else { (e.when.as_str(), t.text_muted) };
                     ui.painter().text(pos2(r.left() + 8.0, r.center().y), Align2::CENTER_CENTER, G_CALENDAR, icon_font(16.0), c);
-                    ui.painter().text(pos2(r.left() + 26.0, r.center().y), Align2::LEFT_CENTER, text, strong(13.0), c);
+                    ui.painter().text(pos2(r.left() + 26.0, r.center().y), Align2::LEFT_CENTER, text, bold_font(13.0), c);
                     let mut x = r.right();
                     if let Some(n) = e.interested {
-                        let g = ui.painter().layout_no_wrap(n.to_string(), strong(12.5), t.text_normal);
+                        let g = ui.painter().layout_no_wrap(n.to_string(), bold_font(12.5), t.text_normal);
                         let pill = Rect::from_min_max(pos2(x - g.size().x - 30.0, r.top()), pos2(x, r.bottom()));
                         ui.painter().rect_filled(pill, 10.0, Color32::from_black_alpha(80));
                         ui.painter().text(pos2(pill.left() + 12.0, r.center().y), Align2::CENTER_CENTER, icon::PEOPLE, icon_font(12.0), t.text_normal);
@@ -964,48 +945,20 @@ fn event_card(ui: &mut Ui, t: &Theme, e: &EventCard, width: f32, manage: bool, c
 /// Discord's "are you sure" before starting (`start`) or ending an event:
 /// Some(true) when confirmed, Some(false) when not.
 fn confirm_event(ctx: &egui::Context, t: &Theme, start: bool, name: &str) -> Option<bool> {
-    let mut out = None;
-    let screen = ctx.screen_rect();
-    let dim = egui::Area::new(egui::Id::new("event_confirm_dim")).order(Order::Tooltip).fixed_pos(screen.min).show(ctx, |ui| {
-        let (_, r) = ui.allocate_exact_size(screen.size(), Sense::click());
-        ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(120));
-        r.clicked()
-    });
-    let area = egui::Area::new(egui::Id::new("event_confirm")).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-        Frame::none()
-            .fill(t.surface_high)
-            .rounding(12.0)
-            .stroke(Stroke::new(1.0_f32, t.border_subtle))
-            .shadow(shadow())
-            .inner_margin(Margin::same(24.0))
-            .show(ui, |ui| {
-                ui.set_width(392.0);
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let title = if start { "Start Event" } else { "End Event" };
-                ui.label(RichText::new(crate::i18n::tr(title)).font(strong(20.0)).color(t.header_primary));
-                ui.add_space(8.0);
-                let body = if start { name } else { crate::i18n::tr("Are you sure you want to end the event?") };
-                ui.add(egui::Label::new(RichText::new(body).size(16.0).color(t.text_normal)).wrap());
-                ui.add_space(24.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    // Discord: a green Start Event, a red "Yes, end the event".
-                    let (label, fill) = if start { ("Start Event", GREEN) } else { ("Yes, end the event", t.danger) };
-                    let w = ui.painter().layout_no_wrap(crate::i18n::tr(label).to_string(), strong(14.0), Color32::WHITE).size().x + 32.0;
-                    if button(ui, label, fill, Color32::WHITE, vec2(w.max(96.0), 38.0), true).clicked() {
-                        out = Some(true);
-                    }
-                    if button(ui, "Cancel", overlay(0.12), t.header_primary, vec2(90.0, 38.0), true).clicked() {
-                        out = Some(false);
-                    }
-                });
-            });
-    });
-    ctx.set_sublayer(dim.response.layer_id, area.response.layer_id);
-    if out.is_none() && (dim.inner || ctx.input(|i| i.key_pressed(Key::Escape))) {
-        out = Some(false);
+    // Discord: a green Start Event, a red "Yes, end the event".
+    let (title, action, body) = if start {
+        ("Start Event", super::button::Button::new(super::button::Look::Positive, "Start Event"), name)
+    } else {
+        ("End Event", super::button::Button::critical("Yes, end the event"), crate::i18n::tr("Are you sure you want to end the event?"))
+    };
+    let answer = super::button::Alert::new("event_confirm", crate::i18n::tr(title), action).subtitle(body).order(Order::Tooltip).show(ctx, t, |_| {});
+    if answer.confirm {
+        Some(true)
+    } else if answer.cancel {
+        Some(false)
+    } else {
+        None
     }
-    out
 }
 
 /// Body of POST /guilds/{id}/members-search (see the report for what is
@@ -1108,18 +1061,23 @@ fn parse_products(v: &Value) -> Vec<Product> {
 /// its own drop-downs can still open on top. Returns whether the dim was
 /// clicked.
 pub(super) fn modal_frame(ctx: &egui::Context, t: &Theme, id: &str, width: f32, body: impl FnOnce(&mut Ui)) -> bool {
+    modal_frame_on(ctx, t, id, Order::Foreground, width, body)
+}
+
+/// [`modal_frame`] on layer level `order` (above Server Settings, say).
+pub(super) fn modal_frame_on(ctx: &egui::Context, t: &Theme, id: &str, order: Order, width: f32, body: impl FnOnce(&mut Ui)) -> bool {
     let screen = ctx.screen_rect();
-    let dim = egui::Area::new(egui::Id::new((id, "dim"))).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+    let dim = egui::Area::new(egui::Id::new((id, "dim"))).order(order).fixed_pos(screen.min).show(ctx, |ui| {
         let (_, r) = ui.allocate_exact_size(screen.size(), Sense::click());
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(170));
         r.clicked()
     });
-    let area = egui::Area::new(egui::Id::new(id)).order(Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+    let area = egui::Area::new(egui::Id::new(id)).order(order).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
         Frame::none()
             .fill(t.surface_high)
             .rounding(12.0)
             .stroke(Stroke::new(1.0_f32, t.border_subtle))
-            .shadow(shadow())
+            .shadow(POPOUT_SHADOW)
             .show(ui, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -1530,10 +1488,10 @@ impl Altair {
                     ui.allocate_ui_with_layout(vec2(full, 60.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add_space(32.0);
                         let title = if m.query.is_empty() && m.sort == 1 { "Recent Members" } else { "Members" };
-                        ui.label(RichText::new(crate::i18n::tr(title)).font(strong(16.0)).color(t.header_primary));
+                        ui.label(RichText::new(crate::i18n::tr(title)).font(bold_font(16.0)).color(t.header_primary));
                         if let Some(n) = m.total {
                             ui.add_space(6.0);
-                            ui.label(RichText::new(format!("{n}")).font(strong(13.0)).color(t.text_muted));
+                            ui.label(RichText::new(format!("{n}")).font(bold_font(13.0)).color(t.text_muted));
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.add_space(32.0);
@@ -1602,7 +1560,7 @@ impl Altair {
                     let col = |i: usize| inner_l + inner_w * fr[i];
                     let (hr, _) = ui.allocate_exact_size(vec2(full, 36.0), Sense::hover());
                     for (i, label) in ["Name", "Member Since", "Joined Discord", "Join Method", "Roles"].iter().enumerate() {
-                        ui.painter().text(pos2(col(i) + if i == 0 { 8.0 } else { 0.0 }, hr.center().y), Align2::LEFT_CENTER, crate::i18n::tr(label), strong(12.5), t.header_secondary);
+                        ui.painter().text(pos2(col(i) + if i == 0 { 8.0 } else { 0.0 }, hr.center().y), Align2::LEFT_CENTER, crate::i18n::tr(label), bold_font(12.5), t.header_secondary);
                     }
                     ui.painter().hline(inner_l..=(inner_l + inner_w), hr.bottom() - 0.5, Stroke::new(1.0_f32, t.border_subtle));
 
@@ -1616,7 +1574,7 @@ impl Altair {
                             ui.painter().text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(14.0), t.text_muted);
                         } else {
                             let text = crate::i18n::tr(if m.query.is_empty() { "No members to show." } else { "No members match that search." });
-                            ui.painter().text(r.center() - vec2(0.0, 8.0), Align2::CENTER_CENTER, text, strong(15.0), t.header_primary);
+                            ui.painter().text(r.center() - vec2(0.0, 8.0), Align2::CENTER_CENTER, text, bold_font(15.0), t.header_primary);
                             ui.painter().text(r.center() + vec2(0.0, 14.0), Align2::CENTER_CENTER, crate::i18n::tr("Search by username, display name or user ID."), FontId::proportional(13.0), t.text_muted);
                         }
                     }
@@ -1638,7 +1596,7 @@ impl Altair {
                         paint_avatar(ui, av, Some(row.user.avatar_or_default(64)), &display);
                         let color = roles.iter().filter(|r| r.color != 0 && row.roles.contains(&r.id)).max_by_key(|r| r.position).map(|r| rgb(r.color)).unwrap_or(t.header_primary);
                         let np = ui.painter_at(Rect::from_x_y_ranges((av.right() + 8.0)..=(col(1) - 10.0), r.y_range()));
-                        let nr = np.text(pos2(av.right() + 10.0, cy - 8.0), Align2::LEFT_CENTER, &display, strong(14.0), color);
+                        let nr = np.text(pos2(av.right() + 10.0, cy - 8.0), Align2::LEFT_CENTER, &display, bold_font(14.0), color);
                         super::paint_bot_badge(&np, nr.right() + 4.0, cy - 8.0, &row.user, &t);
                         np.text(pos2(av.right() + 10.0, cy + 10.0), Align2::LEFT_CENTER, &row.user.username, FontId::proportional(12.0), t.text_muted);
                         // Member since / joined Discord (full date on hover).
@@ -1681,7 +1639,7 @@ impl Altair {
                         let cp = ui.painter_at(cell);
                         let mut x = cell.left();
                         if let Some(top) = mine.first() {
-                            let g = cp.layout_no_wrap(top.name.clone(), strong(12.0), t.header_primary);
+                            let g = cp.layout_no_wrap(top.name.clone(), bold_font(12.0), t.header_primary);
                             let chip = Rect::from_min_size(pos2(x, cy - 12.0), vec2((g.size().x + 30.0).min(cell.width() - 40.0), 24.0));
                             cp.rect_filled(chip, 6.0, overlay(0.12));
                             cp.circle_filled(pos2(chip.left() + 12.0, cy), 5.0, if top.color != 0 { rgb(top.color) } else { t.interactive_muted });
@@ -1692,7 +1650,7 @@ impl Altair {
                         }
                         if mine.len() > 1 {
                             let more = format!("+{}", mine.len() - 1);
-                            let g = cp.layout_no_wrap(more, strong(12.0), t.interactive_normal);
+                            let g = cp.layout_no_wrap(more, bold_font(12.0), t.interactive_normal);
                             let chip = Rect::from_min_size(pos2(x, cy - 12.0), vec2(g.size().x + 14.0, 24.0));
                             cp.rect_filled(chip, 6.0, overlay(0.08));
                             cp.galley(pos2(chip.left() + 7.0, cy - g.size().y / 2.0), g, t.interactive_normal);
@@ -1725,7 +1683,7 @@ impl Altair {
                         });
                         ui.add_space(6.0);
                         let of = match m.total {
-                            Some(n) => crate::i18n::trf("members of {n}", &[("n", &group_digits(n))]),
+                            Some(n) => crate::i18n::trf("members of {n}", &[("n", &super::popups::group_digits(n))]),
                             None => crate::i18n::tr("members").to_string(),
                         };
                         ui.label(RichText::new(of).size(14.0).color(t.text_muted));
@@ -1739,7 +1697,7 @@ impl Altair {
                             let mut go: Option<usize> = None;
                             let nav = |ui: &mut Ui, label: &str, glyph: &str, left_glyph: bool, enabled: bool| -> bool {
                                 let label = crate::i18n::tr(label);
-                                let g = ui.painter().layout_no_wrap(label.to_string(), strong(14.0), t.header_primary);
+                                let g = ui.painter().layout_no_wrap(label.to_string(), bold_font(14.0), t.header_primary);
                                 let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 30.0, 30.0), if enabled { Sense::click() } else { Sense::hover() });
                                 let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                                 let c = if !enabled { t.interactive_muted } else if resp.hovered() { t.header_primary } else { t.interactive_normal };
@@ -1748,7 +1706,7 @@ impl Altair {
                                 }
                                 let (gx, tx) = if left_glyph { (r.left() + 9.0, r.left() + 20.0) } else { (r.right() - 9.0, r.left() + 8.0) };
                                 ui.painter().text(pos2(gx, r.center().y), Align2::CENTER_CENTER, glyph, icon_font(9.0), c);
-                                ui.painter().text(pos2(tx, r.center().y), Align2::LEFT_CENTER, label, strong(14.0), c);
+                                ui.painter().text(pos2(tx, r.center().y), Align2::LEFT_CENTER, label, bold_font(14.0), c);
                                 enabled && resp.clicked()
                             };
                             if nav(ui, "Next", icon::CHEVRON, false, m.page + 1 < pages) {
@@ -1781,7 +1739,7 @@ impl Altair {
                                         } else if resp.hovered() {
                                             ui.painter().circle_filled(r.center(), 13.0, t.bg_hover);
                                         }
-                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, (p + 1).to_string(), strong(13.5), if cur { Color32::WHITE } else { t.interactive_normal });
+                                        ui.painter().text(r.center(), Align2::CENTER_CENTER, (p + 1).to_string(), bold_font(13.5), if cur { Color32::WHITE } else { t.interactive_normal });
                                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                             go = Some(*p);
                                         }
@@ -1889,7 +1847,7 @@ impl Altair {
                     paint_sparkle(p, pos2(hero.left() + hero.width() * dx, hero.top() + hero.height() * dy), r, Color32::WHITE.gamma_multiply(0.8));
                 }
                 p.text(hero.center() - vec2(0.0, 20.0), Align2::CENTER_CENTER, icon::SHOP, icon_font(34.0), Color32::WHITE);
-                p.text(hero.center() + vec2(0.0, 22.0), Align2::CENTER_CENTER, crate::i18n::tr("Server Shop"), strong(28.0), Color32::WHITE);
+                p.text(hero.center() + vec2(0.0, 22.0), Align2::CENTER_CENTER, crate::i18n::tr("Server Shop"), bold_font(28.0), Color32::WHITE);
                 ui.add_space(16.0);
 
                 // Welcome card.
@@ -1920,7 +1878,7 @@ impl Altair {
                         crate::i18n::tr("Check back later!").to_string(),
                     ),
                 };
-                tp.text(pos2(card.left() + 88.0, card.top() + 26.0), Align2::LEFT_CENTER, title, strong(20.0), t.header_primary);
+                tp.text(pos2(card.left() + 88.0, card.top() + 26.0), Align2::LEFT_CENTER, title, bold_font(20.0), t.header_primary);
                 tp.text(pos2(card.left() + 88.0, card.top() + 52.0), Align2::LEFT_CENTER, line1, FontId::proportional(14.0), t.text_normal);
                 tp.text(pos2(card.left() + 88.0, card.top() + 72.0), Align2::LEFT_CENTER, line2, FontId::proportional(13.0), t.text_muted);
                 ui.add_space(20.0);
@@ -1948,20 +1906,20 @@ impl Altair {
                                 gradient_rrect(p, art, 8.0, Color32::from_rgb(0x4e, 0x5d, 0xe8), Color32::from_rgb(0xa8, 0x5c, 0xe6));
                                 p.text(art.center(), Align2::CENTER_CENTER, if prod.role { G_CONTACT } else { G_DOWNLOAD }, icon_font(34.0), Color32::WHITE);
                                 let kind = if prod.role { "ROLE" } else { "DOWNLOAD" };
-                                let g = p.layout_no_wrap(crate::i18n::tr(kind).to_string(), strong(10.5), Color32::WHITE);
+                                let g = p.layout_no_wrap(crate::i18n::tr(kind).to_string(), bold_font(10.5), Color32::WHITE);
                                 let chip = Rect::from_min_size(art.min + vec2(8.0, 8.0), g.size() + vec2(12.0, 6.0));
                                 p.rect_filled(chip, 4.0, Color32::from_black_alpha(110));
                                 p.galley(chip.min + vec2(6.0, 3.0), g, Color32::WHITE);
                                 let tp = ui.painter_at(r.shrink(12.0));
-                                tp.text(pos2(r.left() + 14.0, art.bottom() + 20.0), Align2::LEFT_CENTER, &prod.name, strong(16.0), t.header_primary);
+                                tp.text(pos2(r.left() + 14.0, art.bottom() + 20.0), Align2::LEFT_CENTER, &prod.name, bold_font(16.0), t.header_primary);
                                 let desc = tp.layout(prod.description.chars().take(140).collect(), FontId::proportional(13.0), t.text_muted, cw - 28.0);
                                 tp.galley(pos2(r.left() + 14.0, art.bottom() + 34.0), desc, t.text_muted);
                                 if let Some(price) = &prod.price {
-                                    tp.text(pos2(r.left() + 14.0, r.bottom() - 22.0), Align2::LEFT_CENTER, price, strong(15.0), t.header_primary);
+                                    tp.text(pos2(r.left() + 14.0, r.bottom() - 22.0), Align2::LEFT_CENTER, price, bold_font(15.0), t.header_primary);
                                 }
                                 let b = Rect::from_min_size(pos2(r.right() - 84.0, r.bottom() - 36.0), vec2(72.0, 28.0));
                                 p.rect_filled(b, 6.0, if resp.hovered() { t.accent.lerp_to_gamma(Color32::BLACK, 0.12) } else { t.accent });
-                                p.text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("View"), strong(13.0), Color32::WHITE);
+                                p.text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("View"), bold_font(13.0), Color32::WHITE);
                                 if resp.on_hover_text(crate::i18n::tr("Opens the shop on discord.com")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                     open_web = true;
                                 }
@@ -1995,7 +1953,7 @@ impl Altair {
                                 }
                                 p.text(art.center(), Align2::CENTER_CENTER, *glyph, icon_font(38.0), Color32::WHITE);
                                 let tp = ui.painter_at(r.shrink(8.0));
-                                tp.text(pos2(r.left() + 16.0, art.bottom() + 24.0), Align2::LEFT_CENTER, crate::i18n::tr(title), strong(16.0), t.header_primary);
+                                tp.text(pos2(r.left() + 16.0, art.bottom() + 24.0), Align2::LEFT_CENTER, crate::i18n::tr(title), bold_font(16.0), t.header_primary);
                                 tp.text(pos2(r.left() + 16.0, art.bottom() + 50.0), Align2::LEFT_CENTER, crate::i18n::tr(l1), FontId::proportional(13.0), t.text_muted);
                                 tp.text(pos2(r.left() + 16.0, art.bottom() + 68.0), Align2::LEFT_CENTER, crate::i18n::tr(l2), FontId::proportional(13.0), t.text_muted);
                             }
@@ -2004,7 +1962,7 @@ impl Altair {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.add_space(left - ui.max_rect().left());
-                            if button(ui, "Set Up on discord.com", t.accent, Color32::WHITE, vec2(200.0, 38.0), true).clicked() {
+                            if button(ui, &t, Look::Primary, "Set Up on discord.com", true).clicked() {
                                 open_web = true;
                             }
                         });
@@ -2100,7 +2058,7 @@ impl Altair {
                 let iw = width - 48.0;
                 // Title: the event's name; close.
                 let (bar, _) = ui.allocate_exact_size(vec2(width, 64.0), Sense::hover());
-                let font = strong(18.0);
+                let font = bold_font(18.0);
                 let name = super::elide_text_emoji(ui, &e.name, &font, iw - 40.0);
                 ui.painter().text(pos2(bar.left() + 24.0, bar.top() + 36.0), Align2::LEFT_CENTER, name, font, t.header_primary);
                 if close_button(ui, &t, pos2(bar.right() - 28.0, bar.top() + 32.0), "events_popup") {
@@ -2154,14 +2112,14 @@ impl Altair {
                                 let mut x = r.left() + 28.0;
                                 for (text, c) in [(pre, t.header_primary), (lead, GREEN), (post, t.header_primary)] {
                                     if !text.is_empty() {
-                                        x = ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, text, strong(13.0), c).right();
+                                        x = ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, text, bold_font(13.0), c).right();
                                     }
                                 }
                             } else {
-                                ui.painter().text(pos2(r.left() + 28.0, r.center().y), Align2::LEFT_CENTER, lead, strong(13.0), c);
+                                ui.painter().text(pos2(r.left() + 28.0, r.center().y), Align2::LEFT_CENTER, lead, bold_font(13.0), c);
                             }
                             ui.add_space(16.0);
-                            let g = ui.painter().layout(e.name.clone(), strong(18.0), t.header_primary, iw);
+                            let g = ui.painter().layout(e.name.clone(), bold_font(18.0), t.header_primary, iw);
                             let (r, _) = ui.allocate_exact_size(vec2(iw, g.size().y), Sense::hover());
                             ui.painter().galley(r.min, g, t.header_primary);
                             ui.add_space(11.0);
@@ -2233,7 +2191,7 @@ impl Altair {
                                 }
                                 Some(Ok(list)) if list.is_empty() => {
                                     let (r, _) = ui.allocate_exact_size(vec2(iw, 80.0), Sense::hover());
-                                    ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::i18n::tr("No one's interested in this event yet."), strong(16.0), t.header_primary);
+                                    ui.painter().text(r.center(), Align2::CENTER_CENTER, crate::i18n::tr("No one's interested in this event yet."), bold_font(16.0), t.header_primary);
                                 }
                                 Some(Ok(list)) => {
                                     ScrollArea::vertical().id_salt("event_interested").max_height(260.0).min_scrolled_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -2241,7 +2199,7 @@ impl Altair {
                                         for (u, name) in list {
                                             let (r, _) = ui.allocate_exact_size(vec2(iw, 48.0), Sense::hover());
                                             paint_avatar(ui, Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(32.0, 32.0)), Some(u.avatar_or_default(64)), name);
-                                            let g = ui.painter().text(pos2(r.left() + 44.0, r.center().y), Align2::LEFT_CENTER, name, strong(15.0), t.header_primary);
+                                            let g = ui.painter().text(pos2(r.left() + 44.0, r.center().y), Align2::LEFT_CENTER, name, bold_font(15.0), t.header_primary);
                                             ui.painter().text(pos2(g.right() + 6.0, r.center().y), Align2::LEFT_CENTER, &u.username, FontId::proportional(13.0), t.text_muted);
                                         }
                                     });
@@ -2259,14 +2217,14 @@ impl Altair {
                 // Header: "N Events" | Create Event, close.
                 let (bar, _) = ui.allocate_exact_size(vec2(width, 60.0), Sense::hover());
                 ui.painter().text(pos2(bar.left() + 28.0, bar.center().y), Align2::CENTER_CENTER, G_CALENDAR, icon_font(18.0), t.header_primary);
-                let title = ui.painter().text(pos2(bar.left() + 44.0, bar.center().y), Align2::LEFT_CENTER, header, strong(16.0), t.header_primary);
+                let title = ui.painter().text(pos2(bar.left() + 44.0, bar.center().y), Align2::LEFT_CENTER, header, bold_font(16.0), t.header_primary);
                 if can_create {
                     let x = title.right() + 14.0;
                     ui.painter().vline(x, (bar.center().y - 10.0)..=(bar.center().y + 10.0), Stroke::new(1.0_f32, t.border_subtle));
                     let b = Rect::from_min_size(pos2(x + 14.0, bar.center().y - 15.0), vec2(112.0, 30.0));
                     let br = ui.interact(b, egui::Id::new("events_create_btn"), Sense::click());
                     ui.painter().rect_filled(b, 8.0, if br.hovered() { t.accent.lerp_to_gamma(Color32::BLACK, 0.12) } else { t.accent });
-                    ui.painter().text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("Create Event"), strong(13.5), Color32::WHITE);
+                    ui.painter().text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("Create Event"), bold_font(13.5), Color32::WHITE);
                     if br.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         pop.create = default_draft;
                     }
@@ -2280,7 +2238,7 @@ impl Altair {
                     if pop.cards.is_empty() {
                         let (r, _) = ui.allocate_exact_size(vec2(width, 230.0), Sense::hover());
                         let c = r.center();
-                        ui.painter().text(c - vec2(0.0, 26.0), Align2::CENTER_CENTER, crate::i18n::tr("There are no upcoming events."), strong(20.0), t.header_primary);
+                        ui.painter().text(c - vec2(0.0, 26.0), Align2::CENTER_CENTER, crate::i18n::tr("There are no upcoming events."), bold_font(20.0), t.header_primary);
                         ui.painter().text(c + vec2(0.0, 6.0), Align2::CENTER_CENTER, crate::i18n::tr("Schedule an event for any planned activity in your server."), FontId::proportional(14.0), t.text_normal);
                         if can_roles {
                             let pre = crate::i18n::tr("You can give other people permission to create events in ");
@@ -2330,7 +2288,7 @@ impl Altair {
                     ui.set_width(width - 32.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let heading = |ui: &mut Ui, title: &str, sub: &str| {
-                        ui.label(RichText::new(crate::i18n::tr(title)).font(strong(20.0)).color(t.header_primary));
+                        ui.label(RichText::new(crate::i18n::tr(title)).font(bold_font(20.0)).color(t.header_primary));
                         ui.add_space(4.0);
                         ui.label(RichText::new(crate::i18n::tr(sub)).size(14.0).color(t.text_muted));
                         ui.add_space(18.0);
@@ -2360,7 +2318,7 @@ impl Altair {
                                 }
                                 let fg = if enabled { t.header_primary } else { t.interactive_muted };
                                 ui.painter().text(pos2(row.left() + 46.0, c.y), Align2::CENTER_CENTER, glyph, icon_font(15.0), fg);
-                                ui.painter().text(pos2(row.left() + 60.0, c.y), Align2::LEFT_CENTER, crate::i18n::tr(title), strong(15.0), fg);
+                                ui.painter().text(pos2(row.left() + 60.0, c.y), Align2::LEFT_CENTER, crate::i18n::tr(title), bold_font(15.0), fg);
                                 let desc = crate::i18n::tr(if enabled { desc } else { "There are no available channels." });
                                 ui.painter_at(row).text(pos2(row.left() + 38.0, c.y + 21.0), Align2::LEFT_CENTER, desc, FontId::proportional(13.0), t.text_muted);
                                 if enabled && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && d.kind != k {
@@ -2463,14 +2421,14 @@ impl Altair {
                     }
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        if d.step > 0 && button(ui, "Back", overlay(0.12), t.header_primary, vec2(80.0, 38.0), !creating).clicked() {
+                        if d.step > 0 && button(ui, &t, Look::Secondary, "Back", !creating).clicked() {
                             d.step -= 1;
                             d.error = None;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let last = d.step == 2;
                             let label = if last && creating { "Creating…" } else if last { "Create Event" } else { "Next" };
-                            if button(ui, label, t.accent, Color32::WHITE, vec2(if last { 130.0 } else { 96.0 }, 38.0), problem.is_none() && !creating).clicked() {
+                            if button(ui, &t, Look::Primary, label, problem.is_none() && !creating).clicked() {
                                 if last {
                                     d.error = None;
                                     submit = d.body();
@@ -2478,7 +2436,7 @@ impl Altair {
                                     d.step += 1;
                                 }
                             }
-                            if button(ui, "Cancel", overlay(0.12), t.header_primary, vec2(90.0, 38.0), true).clicked() {
+                            if button(ui, &t, Look::Secondary, "Cancel", true).clicked() {
                                 close = true;
                             }
                         });
@@ -2593,15 +2551,3 @@ impl Altair {
     }
 }
 
-/// 1024 → "1,024".
-fn group_digits(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}

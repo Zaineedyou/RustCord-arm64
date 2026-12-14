@@ -6,8 +6,8 @@
 //
 // Altair changes: screen capture on Windows and Linux (macOS capture removed; other
 // platforms report that sharing is unsupported; Linux capture is in `screen/*_linux.rs`,
-// adapted from a later Serein); cameras on Windows and, experimentally, macOS; Altair's
-// quality presets and Discord-like bitrates; a
+// adapted from a later Serein); cameras on Windows, Linux and, experimentally, macOS;
+// Altair's quality presets and Discord-like bitrates; a
 // downscaled (1280 wide), demand-driven preview instead of a full-size one; raw frame
 // buffers recycled between capture and encoder; 5 s keyframe interval; statistics.
 // Pacing, keyframe handling, bitrate adaptation and the encoder fallback follow Serein.
@@ -29,6 +29,9 @@ mod audio_linux;
 pub(crate) mod camera;
 #[cfg(target_os = "macos")]
 #[path = "screen/camera_macos.rs"]
+pub(crate) mod camera;
+#[cfg(target_os = "linux")]
+#[path = "screen/camera_linux.rs"]
 pub(crate) mod camera;
 #[cfg(target_os = "windows")]
 #[path = "screen/camera_dshow_windows.rs"]
@@ -85,7 +88,8 @@ pub(crate) const MAX_SHARE_HEIGHT: u32 = 2160;
 pub(crate) enum SourceId {
     Display(u64),
     Window(u64),
-    /// Altair: a webcam (see `screen/camera_windows.rs` and `screen/camera_macos.rs`).
+    /// Altair: a webcam (see `screen/camera_windows.rs`, `screen/camera_macos.rs` and
+    /// `screen/camera_linux.rs`).
     Camera(u64),
     /// Linux: the desktop's screen-sharing portal asks which screen or window once the
     /// share starts, so the picture is sized after that pick ([`Settings::fitted_to`]).
@@ -122,7 +126,7 @@ impl SourceId {
 
 /// A camera's id from the system's stable name for it (FNV-1a; never zero, which is "no
 /// source").
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 pub(crate) fn camera_id(link: &str) -> u64 {
     link.bytes()
         .fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
@@ -774,11 +778,9 @@ impl Worker {
         preview: VideoSink,
         preview_wanted: Arc<AtomicBool>,
     ) -> Result<(Self, Video), &'static str> {
-        // macOS: cameras only (experimental), no screens. Linux: screens only.
-        let camera = matches!(settings.source, SourceId::Camera(_));
-        let supported = cfg!(target_os = "windows")
-            || (cfg!(target_os = "linux") && !camera)
-            || (cfg!(target_os = "macos") && camera);
+        // macOS: cameras only (experimental), no screens.
+        let supported = cfg!(any(target_os = "windows", target_os = "linux"))
+            || (cfg!(target_os = "macos") && matches!(settings.source, SourceId::Camera(_)));
         if !settings.valid() || !supported {
             return Err("Screen sharing is unavailable for these settings or this platform");
         }
@@ -824,6 +826,8 @@ impl Worker {
                 shared.ready.store(false, Ordering::Release);
                 if let Err(reason) = result {
                     let _ = worker_failure.set(reason);
+                    // No picture will wake the application any more: this tells it to look.
+                    (shared.preview.wake)();
                 }
                 // Closing the frame queue tells the transport capture ended.
                 drop(send);
@@ -1945,6 +1949,10 @@ pub(crate) fn encoder(
         .usage_type(UsageType::ScreenContentRealTime)
         .rate_control_mode(RateControlMode::Bitrate)
         .complexity(Complexity::Low)
+        // RustCord: under a tight bitrate (Discord caps streams without Nitro near 4 Mbit/s)
+        // OpenH264 kept the picture sharp by skipping frames, so 1080p60 fell to about 17 fps.
+        // The frame rate asked for is kept; the picture is coarser instead.
+        .skip_frames(false)
         .num_threads(encoder_threads())
         .intra_frame_period(IntraFramePeriod::from_num_frames(
             settings.fps * KEYFRAME_SECONDS,

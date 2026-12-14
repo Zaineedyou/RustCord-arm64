@@ -105,10 +105,6 @@ pub fn keys_in_text(text: &str) -> Vec<String> {
     keys
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
-}
-
 impl Altair {
     /// You used these emoji (sent them, or reacted with them): count them
     /// now, and tell Discord after a while.
@@ -116,7 +112,7 @@ impl Altair {
         if keys.is_empty() {
             return;
         }
-        let at = now_ms();
+        let at = crate::app::now_ms();
         for key in keys {
             if let Some(f) = self.compose.frecency.as_mut() {
                 let map = if reaction { &mut f.reaction_emoji } else { &mut f.emoji };
@@ -222,7 +218,7 @@ impl Altair {
     /// local list.
     pub fn quick_reactions(&self, n: usize) -> Vec<String> {
         if let Some(f) = &self.compose.frecency {
-            let list: Vec<String> = f.frequent_reactions(now_ms()).iter().filter_map(|k| unicode_from_key(k)).take(n).collect();
+            let list: Vec<String> = f.frequent_reactions(crate::app::now_ms()).iter().filter_map(|k| unicode_from_key(k)).take(n).collect();
             if list.len() >= n {
                 return list;
             }

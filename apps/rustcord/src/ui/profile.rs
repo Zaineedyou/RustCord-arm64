@@ -10,7 +10,7 @@ use super::profile_theme as theme;
 use super::{paint_avatar, paint_status_dot, status_label, SizedOffScreen};
 use crate::app::Altair;
 use crate::store::ChannelRow;
-use crate::style::{bold, icon, icon_font, overlay};
+use crate::style::{bold, bold_font, icon, icon_font, overlay, rgb, POPOUT_SHADOW};
 use discord::model::{channel_kind, Id, Message, User};
 use discord::settings_proto::CustomStatus;
 use eframe::egui::{
@@ -111,10 +111,6 @@ pub const TAB_BIO: u8 = 4;
 /// when they have one, else Activity).
 pub const TAB_FIRST: u8 = u8::MAX;
 
-fn rgb(c: u32) -> Color32 {
-    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
-
 /// Discord's plain dark / light theme, for the text on themed profiles.
 fn plain_theme(dark: bool) -> &'static crate::style::Theme {
     static THEMES: std::sync::OnceLock<[crate::style::Theme; 2]> = std::sync::OnceLock::new();
@@ -137,10 +133,6 @@ pub(super) fn surface_highest(t: &crate::style::Theme) -> Color32 {
 /// the next full profile opened under its own backdrop, a grey screen.
 fn above_backdrop(ui: &Ui) {
     ui.ctx().set_sublayer(egui::LayerId::new(Order::Foreground, egui::Id::new("full_profile_bg")), ui.layer_id());
-}
-
-fn shadow() -> Shadow {
-    Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) }
 }
 
 /// A rounded rect filled with Discord's profile gradient: `top` down to
@@ -190,7 +182,7 @@ fn paint_backdrop(ui: &Ui, rect: Rect, r: f32, banner: &str, alpha: f32) {
     let shade = |y: f32| crate::style::rgba(255, 255, 255, (alpha * (1.0 - y / depth) * 255.0) as u8);
     let mut mesh = egui::Mesh::with_texture(texture.id);
     // A point `y` down from the top, as the picture covers it there.
-    let vertex = |x: f32, y: f32| egui::epaint::Vertex { pos: pos2(x, rect.top() + y), uv: pos2((x - rect.left()) / rect.width(), (y / full_h).min(1.0)), color: shade(y) };
+    let vertex = |x: f32, y: f32| egui::epaint::Vertex::new(pos2(x, rect.top() + y), pos2((x - rect.left()) / rect.width(), (y / full_h).min(1.0)), shade(y));
     // The band between the rounded corners, then the full width below them.
     for (x0, x1, y0, y1) in [(rect.left() + r, rect.right() - r, 0.0, r), (rect.left(), rect.right(), r, depth)] {
         let at = mesh.vertices.len() as u32;
@@ -235,11 +227,7 @@ fn paint_return_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
 /// Card background with its drop shadow underneath (a Frame's own shadow
 /// would be painted over a background Altair sets afterwards).
 fn with_shadow(card: egui::Shape, rect: Rect) -> egui::Shape {
-    egui::Shape::Vec(vec![egui::Shape::Rect(shadow().as_shape(rect, Rounding::same(12.0))), card])
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    egui::Shape::Vec(vec![egui::Shape::Rect(POPOUT_SHADOW.as_shape(rect, Rounding::same(12.0))), card])
 }
 
 /// "01:06", like Discord's song timer (hours only when needed).
@@ -514,7 +502,7 @@ fn connection_row(ui: &mut Ui, t: &crate::style::Theme, a: &discord::model::Conn
     // except in an item.
     y += 4.0;
     let small = FontId::proportional(10.0);
-    let semibold = FontId::new(10.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+    let semibold = bold_font(10.0);
     let mid = y + facts_h / 2.0 + 2.0;
     let mut cx = x;
     for f in &facts {
@@ -962,7 +950,7 @@ impl Altair {
                 }
             });
             ui.add_space(6.0);
-            let now = now_ms();
+            let now = crate::app::now_ms();
             let span = a.timestamps.as_ref().and_then(|ts| Some((ts.start?, ts.end?))).filter(|(s, e)| e > s);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
@@ -1120,7 +1108,7 @@ impl Altair {
         }
         let Some(a) = self.spotify_of(user) else { return };
         let Some(track) = a.sync_id.clone() else { return };
-        let position_ms = a.timestamps.as_ref().and_then(|ts| ts.start).map(|s| now_ms().saturating_sub(s)).unwrap_or(0);
+        let position_ms = a.timestamps.as_ref().and_then(|ts| ts.start).map(|s| crate::app::now_ms().saturating_sub(s)).unwrap_or(0);
         self.backend.send(crate::backend::Command::SpotifyPlay { track: track.clone(), position_ms });
         self.listen_along = Some((user, track));
     }
@@ -1146,7 +1134,7 @@ impl Altair {
             }
             Some(a) if a.sync_id.as_deref() != Some(last.as_str()) => {
                 let track = a.sync_id.clone().unwrap_or_default();
-                let position_ms = a.timestamps.as_ref().and_then(|ts| ts.start).map(|s| now_ms().saturating_sub(s)).unwrap_or(0);
+                let position_ms = a.timestamps.as_ref().and_then(|ts| ts.start).map(|s| crate::app::now_ms().saturating_sub(s)).unwrap_or(0);
                 self.backend.send(crate::backend::Command::SpotifyPlay { track: track.clone(), position_ms });
                 self.listen_along = Some((user, track));
             }
@@ -1396,7 +1384,7 @@ impl Altair {
                 _ => 24.0,
             };
             let (name_rect, _) = ui.allocate_exact_size(vec2(w - pad_l - pad_r, name_h), Sense::hover());
-            let name_font = FontId::new(if expandable { 20.0 } else { 24.0 }, egui::FontFamily::Name(crate::style::BOLD.into()));
+            let name_font = bold_font(if expandable { 20.0 } else { 24.0 });
             // (A pixel above centre on the small cards: where Chrome sets a
             // 20 px line of gg sans in its 24 px box.)
             let lift = if expandable && kind != CardKind::Account { 1.0 } else { 0.0 };
@@ -1802,7 +1790,7 @@ impl Altair {
                 if !commands.is_empty() {
                     ui.add_space(12.0);
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
-                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Commands", FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, "Commands", bold_font(12.0), t.header_primary);
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -1823,7 +1811,7 @@ impl Altair {
             if kind == CardKind::Panel {
                 ui.add_space(20.0);
                 let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
-                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Member Since"), FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Member Since"), bold_font(12.0), t.header_primary);
                 ui.add_space(8.0);
                 value(ui, t, &short_date(user.id.timestamp_ms()));
             }
@@ -1853,7 +1841,7 @@ impl Altair {
                                 let rest: Vec<String> = games[shown..].iter().map(|g| self.apps.get(g).map(|a| a.name.clone()).unwrap_or_default()).collect();
                                 let (r, resp) = ui.allocate_exact_size(vec2(icon_px, icon_px), Sense::hover());
                                 ui.painter().rect_filled(r, 6.0, overlay(0.2));
-                                ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("+{}", games.len() - shown), FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+                                ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("+{}", games.len() - shown), bold_font(12.0), t.header_primary);
                                 resp.on_hover_text(rest.join("\n"));
                             }
                             // Right-to-left: draw the first ones in reverse so they read left→right.
@@ -2432,7 +2420,7 @@ impl Altair {
         cancel |= super::guild_pages::modal_frame(ctx, &t, "remove_friend", W, |ui| {
             // "Are you sure you want to remove **name** from your friends?"
             let plain = egui::TextFormat { font_id: FontId::proportional(16.0), color: t.header_secondary, line_height: Some(20.0), ..Default::default() };
-            let strong = egui::TextFormat { font_id: FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into())), ..plain.clone() };
+            let strong = egui::TextFormat { font_id: bold_font(16.0), ..plain.clone() };
             let mut job = egui::text::LayoutJob::default();
             job.append(crate::i18n::tr("Are you sure you want to remove "), 0.0, plain.clone());
             job.append(&name, 0.0, strong);
@@ -2723,7 +2711,7 @@ impl Altair {
 
     /// "Invite to Server": make an invite to `server` (Discord's defaults:
     /// seven days, no limit) and send it to them once it exists.
-    fn invite_from_profile(&mut self, user: Id, server: Id) {
+    pub(super) fn invite_from_profile(&mut self, user: Id, server: Id) {
         let Some(channel) = self.store.first_text_channel(Some(server)) else { return };
         self.profile_invites.push((channel, user));
         self.backend.send(crate::backend::Command::CreateInvite { channel, max_age: 604_800, max_uses: 0, temporary: false });
@@ -2750,7 +2738,7 @@ impl Altair {
         let (anchor, opened, mut status_open, mut switch_open) = (menu.pos, menu.opened_frame, menu.status_open, menu.switch_open);
         let bg = self.popout_background(me.id, None);
         let current = if self.store.my_status.is_empty() { "online".to_string() } else { self.store.my_status.clone() };
-        let bold14 = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+        let bold14 = bold_font(14.0);
         let label14 = crate::style::medium(14.0);
         let subtle = if t.light { t.header_secondary } else { Color32::from_rgb(0xb5, 0xba, 0xc1) };
         let mut orbs_open = menu.orbs_open;
@@ -2865,7 +2853,7 @@ impl Altair {
                                 // Discord's "560 Orbs" row: your balance; its flyout is the wallet.
                                 if let Some(n) = orbs {
                                     divider(ui);
-                                    let r = row(ui, Some(icon::ORBS), None, &crate::i18n::trf("{n} Orbs", &[("n", &group_thousands(n))]), true, subtle);
+                                    let r = row(ui, Some(icon::ORBS), None, &crate::i18n::trf("{n} Orbs", &[("n", &super::popups::group_digits(n))]), true, subtle);
                                     if r.hovered() || r.clicked() {
                                         orbs_open = true;
                                         status_open = false;
@@ -2930,7 +2918,7 @@ impl Altair {
                         .fill(t.surface_high)
                         .rounding(8.0)
                         .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                        .shadow(shadow())
+                        .shadow(POPOUT_SHADOW)
                         .inner_margin(Margin::same(16.0))
                         .show(ui, |ui| {
                             ui.set_width(308.0);
@@ -2940,7 +2928,7 @@ impl Altair {
                                 let (orb, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
                                 super::paint_icon(ui.painter(), orb, icon::ORBS, t.header_primary);
                                 ui.add_space(12.0);
-                                ui.label(RichText::new(group_thousands(n)).font(FontId::new(32.0, egui::FontFamily::Name(crate::style::STRONG.into()))).color(t.header_primary));
+                                ui.label(RichText::new(super::popups::group_digits(n)).font(FontId::new(32.0, egui::FontFamily::Name(crate::style::STRONG.into()))).color(t.header_primary));
                             });
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
@@ -2971,7 +2959,7 @@ impl Altair {
                         .fill(t.bg_floating)
                         .rounding(8.0)
                         .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                        .shadow(shadow())
+                        .shadow(POPOUT_SHADOW)
                         .inner_margin(if switch_open { 8.0 } else { 6.0 })
                         .show(ui, |ui| {
                             ui.set_width(if switch_open { super::switch_accounts::FLYOUT_W - 18.0 } else { 250.0 });
@@ -3081,12 +3069,8 @@ impl Altair {
         let t = self.theme.clone();
         let emoji = self.my_status_emoji();
         let name = self.store.me.as_ref().map(|u| u.display_name().to_string()).unwrap_or_default();
-        let screen = ctx.screen_rect();
         // The dimmed app takes the pointer: a click off the dialog stops here.
-        egui::Area::new(egui::Id::new("status_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(150));
-        });
+        crate::style::backdrop(ctx, "status_dim", Order::Foreground, 150);
         // (Escape with the "Clear after" list open closes just the list.)
         let escape = ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.memory(|m| m.any_popup_open());
         let (mut save, mut cancel, mut clear) = (false, escape, false);
@@ -3109,7 +3093,7 @@ impl Altair {
                     .fill(t.bg_floating)
                     .rounding(12.0)
                     .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                    .shadow(shadow())
+                    .shadow(POPOUT_SHADOW)
                     .inner_margin(Margin::symmetric(20.0, 18.0))
                     .show(ui, |ui| {
                         ui.set_width(400.0);
@@ -3158,8 +3142,9 @@ impl Altair {
                                     }
                                 });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                save |= ui.add(Button::new(bold(crate::i18n::tr("Save")).size(14.0).color(Color32::WHITE)).fill(t.accent).rounding(8.0).min_size(vec2(96.0, 36.0))).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-                                cancel |= ui.add(Button::new(RichText::new(crate::i18n::tr("Cancel")).size(14.0).color(t.header_primary)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                                ui.spacing_mut().item_spacing.x = 16.0;
+                                save |= super::button::Button::primary("Save").show(ui, &t).clicked();
+                                cancel |= super::button::text_button(ui, "Cancel", 14.0, t.header_primary).clicked();
                             });
                         });
                     });
@@ -3220,11 +3205,7 @@ impl Altair {
         let t = self.theme.clone();
         let screen = ctx.screen_rect();
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
-        egui::Area::new(egui::Id::new("full_profile_bg")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(184));
-            close |= resp.clicked() && ctx.cumulative_pass_nr() > opened + 1;
-        });
+        close |= crate::style::backdrop(ctx, "full_profile_bg", Order::Foreground, 184).clicked() && ctx.cumulative_pass_nr() > opened + 1;
         // Discord's sizes (its modal-v2 CSS, read 2026-11-23): the whole window
         // below 929 px wide / 785 px tall, else 962 wide (48 px clear each
         // side) and up to 800 tall (48 px clear above and below); 16 px corners
@@ -3267,7 +3248,7 @@ impl Altair {
             // theme the theme's own window colour, darkest at the top (the
             // 60 % overlay at 80 % strength, 20 % from 300 px down) with the
             // banner faintly behind it.
-            ui.painter().add(egui::Shape::Rect(shadow().as_shape(modal, Rounding::same(corner))));
+            ui.painter().add(egui::Shape::Rect(POPOUT_SHADOW.as_shape(modal, Rounding::same(corner))));
             match self.theme_colors(user.id, guild) {
                 Some((primary, secondary)) => {
                     let dark = theme::is_dark(primary);
@@ -3385,7 +3366,7 @@ impl Altair {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 for (kind, label) in labels.iter() {
                     let selected = tab == *kind;
-                    let g = ui.painter().layout_no_wrap(label.clone(), FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::PLACEHOLDER);
+                    let g = ui.painter().layout_no_wrap(label.clone(), bold_font(14.0), Color32::PLACEHOLDER);
                     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x, 30.0), Sense::click());
                     // Discord: the selected tab in the strong text colour, over
                     // a 2 px bar that also shows under the pointer; its 14 px
@@ -3832,11 +3813,7 @@ impl Altair {
         let t = self.theme.clone();
         let screen = ctx.screen_rect();
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
-        egui::Area::new(egui::Id::new("full_profile_bg")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(184));
-            close |= resp.clicked() && ctx.cumulative_pass_nr() > opened + 1;
-        });
+        close |= crate::style::backdrop(ctx, "full_profile_bg", Order::Foreground, 184).clicked() && ctx.cumulative_pass_nr() > opened + 1;
         let data = self.profiles.get(&(user.id, guild));
         let profile = data.and_then(|r| r.as_ref().ok()).cloned();
         let loading = data.is_none();
@@ -3900,7 +3877,7 @@ impl Altair {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let display = profile.as_ref().and_then(|p| p.guild_member.as_ref()).and_then(|m| m.nick.clone()).unwrap_or_else(|| u.display_name().to_string());
-                ui.label(RichText::new(display).font(FontId::new(24.0, egui::FontFamily::Name(crate::style::BOLD.into()))).color(t.header_primary));
+                ui.label(RichText::new(display).font(bold_font(24.0)).color(t.header_primary));
                 super::bot_badge(ui, &t, &u);
             });
             let handle = match u.discriminator.as_deref().filter(|d| *d != "0" && !d.is_empty()) {
@@ -3916,7 +3893,7 @@ impl Altair {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 for (kind, label) in labels.iter() {
                     let selected = tab == *kind;
-                    let g = ui.painter().layout_no_wrap(label.clone(), FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::PLACEHOLDER);
+                    let g = ui.painter().layout_no_wrap(label.clone(), bold_font(14.0), Color32::PLACEHOLDER);
                     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x, 26.0), Sense::click());
                     let fg = if selected || resp.hovered() { t.header_primary } else { t.interactive_normal };
                     ui.painter().galley(pos2(r.left(), r.top()), g, fg);
@@ -4069,7 +4046,7 @@ impl Altair {
         let search_id = egui::Id::new("tag_picker_search");
         let mut search: String = ctx.data(|d| d.get_temp(search_id)).unwrap_or_default();
         let area = egui::Area::new(egui::Id::new("tag_picker")).order(Order::Tooltip).fixed_pos(at).constrain(true).show(ctx, |ui| {
-            Frame::none().fill(t.bg_floating).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).shadow(shadow()).inner_margin(6.0).show(ui, |ui| {
+            Frame::none().fill(t.bg_floating).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).shadow(POPOUT_SHADOW).inner_margin(6.0).show(ui, |ui| {
                 ui.set_width(260.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 Frame::none().fill(Color32::from_black_alpha(31)).stroke(Stroke::new(1.0_f32, t.accent)).rounding(8.0).inner_margin(Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
@@ -4194,7 +4171,8 @@ impl Altair {
             items.push((g.guild.name.clone(), "Server".into(), g.guild.icon_url(64), SwitchTo::Guild(*gid)));
             for row in self.store.channel_rows(*gid) {
                 if let ChannelRow::Channel { id, name, kind, .. } = row {
-                    if channel_kind::is_text(kind) {
+                    // (Not a channel ShowHiddenChannels lists locked.)
+                    if channel_kind::is_text(kind) && self.store.channels.get(&id).is_some_and(|c| !self.store.is_hidden(c)) {
                         items.push((format!("#{name}"), g.guild.name.clone(), None, SwitchTo::Channel(id)));
                     }
                 }
@@ -4298,19 +4276,6 @@ impl Altair {
 
 /// Where the quick switcher keeps its highlighted result.
 const SWITCHER_SEL: &str = "switcher_sel";
-
-/// 58020 -> "58,020" (Discord's en-GB number format).
-fn group_thousands(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
 
 /// A user's avatar colour as Discord picks it for a banner-less profile
 /// (see `palette`); asks for the picture until it's decoded.
@@ -4463,7 +4428,7 @@ impl Altair {
             let clip = ui.painter().with_clip_rect(Rect::from_min_max(pos2(x, card.top()), pos2(card.right() - 36.0, card.bottom())));
             let block = 18.0 + if under.is_some() { 16.0 } else { 0.0 } + 4.0 + 16.0;
             let mut y = art.center().y - block / 2.0;
-            let title_rect = clip.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, &title, FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.text_normal);
+            let title_rect = clip.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, &title, bold_font(14.0), t.text_normal);
             if let Some((track, _, _)) = &spotify {
                 link(ui, title_rect.intersect(clip.clip_rect()), track.as_ref(), "track", Some(t.text_normal));
             }

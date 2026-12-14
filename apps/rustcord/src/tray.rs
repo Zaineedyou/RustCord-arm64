@@ -43,7 +43,7 @@ pub enum TrayAction {
 }
 
 #[cfg(windows)]
-pub use win::{ask_others_to_quit, cloak, flash_taskbar, from_tray, has_taskbar_button, is_foreground, notify, others_running, remove, round_corners, set_badge, set_tray_state, taskbar_restarted, set_window_icons, start, start_minimized, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
+pub use win::{ask_other_to_show, ask_others_to_quit, cloak, flash_taskbar, from_tray, has_taskbar_button, is_foreground, notify, others_running, remove, round_corners, set_badge, set_quitting, set_tray_state, taskbar_restarted, set_window_icons, start, start_minimized, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 #[cfg(target_os = "linux")]
 pub use linux::{remove, start};
 
@@ -69,6 +69,8 @@ pub fn is_foreground(_: isize) -> Option<bool> {
 }
 #[cfg(not(windows))]
 pub fn take_keyboard_focus(_: isize) {}
+#[cfg(not(windows))]
+pub fn set_quitting() {}
 #[cfg(not(windows))]
 pub fn set_window_icons(_: isize) {}
 #[cfg(not(windows))]
@@ -377,8 +379,16 @@ mod win {
     /// and once it's there it doesn't reach it at all. (The setup sends it
     /// too: apps/setup/src/lib.rs.)
     const QUIT_MESSAGE: &str = "AltairQuit";
+    /// What a second launch sends this window to have Altair show its
+    /// window, as clicking the tray icon does, instead of being replaced
+    /// (#343); the answer 1 means it will. One that is quitting answers 0, so
+    /// a restart's or an update's new Altair isn't sent back to it, and
+    /// versions before this message answer 0 too: the launch replaces them.
+    const SHOW_MESSAGE: &str = "AltairShow";
     const CLASS: &str = "AltairTrayWindow";
     static QUIT: AtomicIsize = AtomicIsize::new(0);
+    static SHOW: AtomicIsize = AtomicIsize::new(0);
+    static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     /// The window's extended style from before it went to the tray.
     static EX_STYLE: AtomicIsize = AtomicIsize::new(0);
 
@@ -434,6 +444,27 @@ mod win {
             quitting += usize::from(answer == 1);
         }
         quitting
+    }
+
+    /// Ask a Altair already running to show its window (a second launch).
+    /// Whether one will. It is let take the foreground first: Windows only
+    /// lets the program the user just started hand that over.
+    pub fn ask_other_to_show() -> bool {
+        let name = wide(SHOW_MESSAGE);
+        let show = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+        other_tray_windows().into_iter().any(|(window, pid)| {
+            let mut answer = 0;
+            unsafe {
+                AllowSetForegroundWindow(pid);
+                SendMessageTimeoutW(window, show, 0, 0, SMTO_ABORTIFHUNG, 1000, &mut answer);
+            }
+            answer == 1
+        })
+    }
+
+    /// Altair is quitting: a launch from now on starts as usual.
+    pub fn set_quitting() {
+        QUITTING.store(true, Ordering::Release);
     }
 
     /// Whether another Altair is still running (its tray window goes away
@@ -1142,8 +1173,19 @@ mod win {
                 0
             }
             m if m != 0 && m as isize == QUIT.load(Ordering::Relaxed) => {
+                set_quitting();
                 send(TrayAction::Quit);
                 1
+            }
+            m if m != 0 && m as isize == SHOW.load(Ordering::Relaxed) => {
+                // (A demo, test window or developer build isn't the user's
+                // RustCord: the launch starts and replaces it, as before.)
+                if QUITTING.load(Ordering::Acquire) || !crate::app::single_instance() {
+                    0
+                } else {
+                    send(TrayAction::Open);
+                    1
+                }
             }
             // Explorer restarted: the icon has to be added again, and the badge set again.
             m if m != 0 && m as isize == TASKBAR_CREATED.load(Ordering::Relaxed) => {
@@ -1200,6 +1242,8 @@ mod win {
         TASKBAR_CREATED.store(RegisterWindowMessageW(tc.as_ptr()) as isize, Ordering::Relaxed);
         let quit = wide(QUIT_MESSAGE);
         QUIT.store(RegisterWindowMessageW(quit.as_ptr()) as isize, Ordering::Relaxed);
+        let show = wide(SHOW_MESSAGE);
+        SHOW.store(RegisterWindowMessageW(show.as_ptr()) as isize, Ordering::Relaxed);
         add_icon(hwnd);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {

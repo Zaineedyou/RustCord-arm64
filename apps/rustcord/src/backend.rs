@@ -28,6 +28,10 @@ pub enum Command {
     /// the token is worth nothing afterwards. `done` hears when Discord has
     /// answered (or couldn't be reached), for a caller about to close the app.
     Logout { done: Option<std::sync::mpsc::Sender<()>> },
+    /// Discord's gateway ended the login (4004): what ran for it stops
+    /// (presence, the registry's hellos) without a logout call, which would
+    /// only be refused.
+    SessionOver,
     /// End another saved account's session at Discord (it logged out from
     /// Manage Accounts while not the active one).
     EndSession { token: String, done: Option<std::sync::mpsc::Sender<()>> },
@@ -81,6 +85,10 @@ pub enum Command {
     /// "Add a Server": create one or join one by invite (with a solved
     /// captcha when Discord asked for one). Answered as `Event::AddServer`.
     AddServer { request: crate::features::AddServerRequest, captcha: Option<discord::model::CaptchaAnswer> },
+    /// Look up the invite under `key` (`invites::lookup_path`), once, for a
+    /// message's card (`card`: not sent while the route is held) or a
+    /// clicked link. Answered as `Event::InviteLookedUp`.
+    LookupInvite { key: String, path: String, card: bool },
     /// An invite to a channel: expiry in seconds (0 = never), uses (0 = no
     /// limit), and "Invite a Guest" (temporary membership).
     CreateInvite { channel: Id, max_age: u32, max_uses: u32, temporary: bool },
@@ -119,8 +127,6 @@ pub enum Command {
     /// Accept a quest (with its sealed traffic metadata), then refresh.
     EnrollQuest { quest: Id, sealed: Option<String> },
     FetchShop,
-    /// Nitro subscriptions (for Nitro Home).
-    FetchNitro,
     /// Ask the gateway to put you in (or take you out of: `channel` None) a
     /// voice channel: op 4.
     VoiceState { guild: Option<Id>, channel: Option<Id>, mute: bool, deaf: bool },
@@ -156,6 +162,10 @@ pub enum Command {
     /// Any REST call (settings screens use this): the answer comes back as
     /// `Event::Api` with the same `tag`.
     Api { tag: String, method: reqwest::Method, path: String, body: Option<serde_json::Value> },
+    /// "Mark as Read": Discord's bulk acks (each `read_states` list up to 100),
+    /// sent one after another so the rate limiter can pace them; answered as
+    /// `Api` with the tag "gm:ack".
+    AckBulk(Vec<serde_json::Value>),
     /// GETs of (tag, path) one after another, 50–250 ms apart, as Discord web
     /// asks for a server's event counts; each answer comes back as `Event::Api`.
     ApiGetsPaced(Vec<(String, String)>),
@@ -256,7 +266,10 @@ pub enum Event {
     SendCaptcha { msg: Box<discord::model::OutgoingMessage>, challenge: crate::captcha_view::Challenge },
     /// "Add a Server" answered: the server's ID, or why not (with the
     /// captcha Discord wants solved first, if that's why).
-    AddServer { request: crate::features::AddServerRequest, result: Result<Id, String>, captcha: Option<crate::captcha_view::Challenge> },
+    /// `code`: Discord's error code, when it refused.
+    AddServer { request: crate::features::AddServerRequest, result: Result<Id, String>, captcha: Option<crate::captcha_view::Challenge>, code: Option<u64> },
+    /// What looking up an invite came to.
+    InviteLookedUp { key: String, answer: crate::invites::Answer },
     /// The Spotify controller: what your Spotify is doing (and your devices
     /// when nothing is playing).
     SpotifyPlayer(Result<(Option<discord::spotify::Player>, Vec<discord::spotify::Device>), String>),
@@ -305,7 +318,6 @@ pub enum Event {
     /// Quests and the Orbs balance (None if that call failed).
     Quests(Result<(discord::commerce::QuestList, Option<u64>), String>),
     Shop(Result<discord::commerce::Shop, String>),
-    Nitro(Result<Vec<discord::commerce::Subscription>, String>),
     /// Answer to `Command::Api`.
     Api { tag: String, result: Result<serde_json::Value, String> },
     /// Something happened in the voice call (with its `VoiceConnect` generation).
@@ -359,7 +371,7 @@ pub fn guild_subscription(guild: Id) -> serde_json::Value {
 }
 
 /// Sends events to the app. Events of a session carry its number
-/// (see `Command::Login`); the rest (Rich Presence, the friend queue) none.
+/// (see `Command::Login`); the rest (Rich Presence) none.
 #[derive(Clone)]
 pub struct Emitter {
     tx: std::sync::mpsc::Sender<(Option<u64>, Event)>,
@@ -478,6 +490,10 @@ impl Backend {
 /// One friend-list change waiting its turn in [`relationship_queue`].
 struct RelJob {
     http: Http,
+    /// The emitter of the session that asked: what Discord answers (a
+    /// stranger's request to confirm, a captcha) is that account's, and the
+    /// app drops it once another account has taken over.
+    em: Emitter,
     user: Id,
     op: RelOp,
     /// Where it was clicked (None: a follow-up of an earlier change for the
@@ -508,7 +524,7 @@ const REL_BACKOFF: std::time::Duration = std::time::Duration::from_secs(30);
 /// in a burst (each its own parallel request, none saying where it was
 /// clicked) got an account locked by Discord until its password was reset.
 /// A captcha or an account error drops the rest of the queue.
-async fn relationship_queue(mut rx: UnboundedReceiver<RelJob>, em: Emitter) {
+async fn relationship_queue(mut rx: UnboundedReceiver<RelJob>) {
     use std::time::Instant;
     let mut recent: VecDeque<Instant> = VecDeque::new();
     let mut last: Option<Instant> = None;
@@ -532,7 +548,7 @@ async fn relationship_queue(mut rx: UnboundedReceiver<RelJob>, em: Emitter) {
             tokio::time::sleep_until(tokio::time::Instant::from_std(ready)).await;
         }
 
-        let RelJob { http, user, op, location } = job;
+        let RelJob { http, em, user, op, location } = job;
         let location = match location {
             Some(l) => {
                 locations.insert(user, l);
@@ -595,7 +611,7 @@ async fn relationship_queue(mut rx: UnboundedReceiver<RelJob>, em: Emitter) {
             let mut dropped = 0;
             while let Ok(j) = rx.try_recv() {
                 dropped += 1;
-                em.emit(Event::RelationshipDone { user: j.user, ok: false });
+                j.em.emit(Event::RelationshipDone { user: j.user, ok: false });
             }
             if dropped > 0 {
                 log::warn!("friends: {why}; dropped {dropped} queued friend-list changes");
@@ -831,6 +847,9 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
     let spotify_now: std::sync::Arc<std::sync::Mutex<Option<serde_json::Value>>> = Default::default();
     let spotify_token: std::sync::Arc<std::sync::Mutex<Option<(Option<String>, std::time::Instant)>>> = Default::default();
     let spotify_busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Bumped by every login: a look started under the last account doesn't
+    // put its token or its track into the next one's.
+    let spotify_login = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let rpc_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     /// How many games' names are looked up (see `Command::RpcActivities`).
     const MAX_RPC_APPS: usize = 32;
@@ -849,7 +868,7 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
     // Friend-list changes, one at a time and paced (see `relationship_queue`).
     let rel_queue = {
         let (tx, rx) = unbounded_channel::<RelJob>();
-        tokio::spawn(relationship_queue(rx, em.clone()));
+        tokio::spawn(relationship_queue(rx));
         tx
     };
     // Messages, one at a time and in order (see `send_queue`).
@@ -872,6 +891,16 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 }
                 em = base.for_session(session);
                 http = Http::new(Some(token.clone()));
+                // The last account's Spotify token and track aren't this one's,
+                // nor are the games' activities still being looked up for it.
+                spotify_login.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                rpc_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if let Ok(mut c) = spotify_token.lock() {
+                    *c = None;
+                }
+                if let Ok(mut s) = spotify_now.lock() {
+                    *s = None;
+                }
                 // Discord refusing the login on a request ends the session
                 // here as its gateway refusing it does (#153).
                 let refused = em.clone();
@@ -1018,15 +1047,42 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 let (http, em) = (http.clone(), em.clone());
                 tokio::spawn(async move {
                     use crate::features::AddServerRequest as R;
+                    // Discord's error code, and the error as text.
+                    let refused = |e| (discord::http::ApiError::code_of(&e), format!("{e:#}"));
                     let result = match &request {
-                        R::Create(body) => http.create_guild(body, captcha.as_ref()).await,
-                        R::Join { code, input, session } => http.join_invite(code, input, session.as_deref(), captcha.as_ref()).await,
+                        R::Create(body) => http.create_guild(body, captcha.as_ref()).await.map_err(refused),
+                        R::Join { code, input, session } => http.join_invite(code, input, session.as_deref(), captcha.as_ref()).await.map_err(refused),
+                        R::Accept { key, session, instance, context } => {
+                            let context: Vec<(&str, serde_json::Value)> = context.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+                            let id = |v: &serde_json::Value| v.as_str().and_then(|s| s.parse().ok()).map(Id);
+                            // The server joined, or (a group DM's invite) the channel.
+                            http.accept_invite(crate::invites::base_code(key), session.as_deref(), instance.as_deref(), &context, captcha.as_ref())
+                                .await
+                                .map_err(refused)
+                                .and_then(|v| id(&v["guild"]["id"]).or_else(|| id(&v["guild_id"])).or_else(|| id(&v["channel"]["id"])).ok_or((None, "Discord didn't say what was joined".to_string())))
+                        }
                     };
-                    let result = result.map_err(|e| format!("{e:#}"));
+                    let code = result.as_ref().err().and_then(|(code, _)| *code);
+                    let result = result.map_err(|(_, e)| e);
                     let captcha = result.as_ref().err().and_then(|e| crate::captcha_view::Challenge::from_error(e));
                     // Discord's own words, without "Discord returned 400:".
                     let result = result.map_err(|e| e.split_once(": ").filter(|(head, _)| head.starts_with("Discord returned")).map_or(e.clone(), |(_, why)| why.to_string()));
-                    em.emit(Event::AddServer { request, result, captcha });
+                    em.emit(Event::AddServer { request, result, captcha, code });
+                });
+            }
+            Command::LookupInvite { key, path, card } => {
+                let (http, em) = (http.clone(), em.clone());
+                tokio::spawn(async move {
+                    use crate::invites::Answer;
+                    let answer = match http.lookup_invite(&path, card).await {
+                        Ok(discord::http::InviteLookup::Answered { status, body }) => {
+                            let retry_after = body["retry_after"].as_f64();
+                            Answer::Status { status, body, retry_after }
+                        }
+                        Ok(discord::http::InviteLookup::Held(_)) => Answer::Held,
+                        Err(e) => Answer::Failed(format!("{e:#}")),
+                    };
+                    em.emit(Event::InviteLookedUp { key, answer });
                 });
             }
             Command::CreateInvite { channel, max_age, max_uses, temporary } => {
@@ -1176,7 +1232,17 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 // A call still running here was moved to another voice server: the
                 // streams being watched keep playing through the new one.
                 let handle = match call.take() {
-                    Some(old) => old.reconnect(cfg, rt, on_event),
+                    Some(old) => {
+                        // The camera's pictures went to the old call: it stops,
+                        // rather than show as on while nothing is sent.
+                        if std::mem::take(&mut video_on) {
+                            em.emit(Event::Camera(Ok(None)));
+                            if let (Some(g), Some((guild, channel, mute, deaf))) = (&gateway, &voice_where) {
+                                let _ = g.send(GatewayCommand::Send(voice_state(*guild, Some(*channel), *mute, *deaf, false)));
+                            }
+                        }
+                        old.reconnect(cfg, rt, on_event)
+                    }
                     None => voice::VoiceHandle::connect(cfg, rt, on_event),
                 };
                 if let Some((_, _, mute, deaf)) = voice_where {
@@ -1275,11 +1341,13 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                         }
                         out.push(crate::rpc::to_gateway(client_id, &name, activity, &map));
                     }
-                    if gen_now.load(std::sync::atomic::Ordering::SeqCst) != gen {
-                        return;
-                    }
-                    log::info!("rpc: {} game activit{} in presence", out.len(), if out.len() == 1 { "y" } else { "ies" });
+                    // (Checked under the lock a login's fresh presence takes: a
+                    // newer list, or another account, has taken over.)
                     if let Ok(mut p) = presence.lock() {
+                        if gen_now.load(std::sync::atomic::Ordering::SeqCst) != gen {
+                            return;
+                        }
+                        log::info!("rpc: {} game activit{} in presence", out.len(), if out.len() == 1 { "y" } else { "ies" });
                         p.set_games(out);
                     }
                 });
@@ -1327,6 +1395,8 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 }
                 let (http, presence, busy) = (http.clone(), presence.clone(), spotify_busy.clone());
                 let (slot, cache) = (spotify_now.clone(), spotify_token.clone());
+                let (login, started) = (spotify_login.clone(), spotify_login.load(SeqCst));
+                let same_login = move || login.load(SeqCst) == started;
                 tokio::spawn(async move {
                     let now = async {
                         if !share {
@@ -1352,7 +1422,9 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                                     }
                                 };
                                 if let Ok(mut c) = cache.lock() {
-                                    *c = Some((token.clone(), std::time::Instant::now()));
+                                    if same_login() {
+                                        *c = Some((token.clone(), std::time::Instant::now()));
+                                    }
                                 }
                                 token
                             }
@@ -1378,6 +1450,8 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     }
                     .await;
                     let changed = match slot.lock() {
+                        // Another account logged in meanwhile: not its track.
+                        Ok(_) if !same_login() => false,
                         Ok(mut s) => {
                             let changed = !crate::rpc::spotify_same(s.as_ref(), now.as_ref());
                             if changed {
@@ -1392,8 +1466,11 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                             Some(a) => log::info!("spotify: listening to a track ({} ms long) in presence", a["timestamps"]["end"].as_u64().unwrap_or(0).saturating_sub(a["timestamps"]["start"].as_u64().unwrap_or(0))),
                             None => log::info!("spotify: nothing playing; removed from presence"),
                         }
+                        // (Checked again under the lock a login's fresh presence takes.)
                         if let Ok(mut p) = presence.lock() {
-                            p.set_spotify(now);
+                            if same_login() {
+                                p.set_spotify(now);
+                            }
                         }
                     }
                     busy.store(false, SeqCst);
@@ -1542,6 +1619,21 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     em.emit(Event::Api { tag, result });
                 });
             }
+            Command::AckBulk(lists) => {
+                let (http, em) = (http.clone(), em.clone());
+                tokio::spawn(async move {
+                    // (All at once, Discord answered "too many requests" to the later ones.)
+                    for read_states in lists {
+                        let body = serde_json::json!({ "read_states": read_states });
+                        let result = http.request(reqwest::Method::POST, "/read-states/ack-bulk", Some(body)).await.map_err(|e| format!("{e:#}"));
+                        let failed = result.is_err();
+                        em.emit(Event::Api { tag: "gm:ack".into(), result });
+                        if failed {
+                            break;
+                        }
+                    }
+                });
+            }
             Command::ApiReason { tag, method, path, body, reason } => {
                 let (http, em) = (http.clone(), em.clone());
                 tokio::spawn(async move {
@@ -1596,12 +1688,6 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                 });
             }
 
-            Command::FetchNitro => {
-                let (http, em) = (http.clone(), em.clone());
-                tokio::spawn(async move {
-                    em.emit(Event::Nitro(http.subscriptions().await.map_err(|e| format!("{e:#}"))));
-                });
-            }
             Command::LeaveGuild(guild) => {
                 let (http, em) = (http.clone(), em.clone());
                 tokio::spawn(async move {
@@ -1716,13 +1802,13 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
             }
             Command::Relationship { user, add, location } => {
                 let op = if add { RelOp::Add } else { RelOp::Remove };
-                let _ = rel_queue.send(RelJob { http: http.clone(), user, op, location: Some(location) });
+                let _ = rel_queue.send(RelJob { http: http.clone(), em: em.clone(), user, op, location: Some(location) });
             }
             Command::AcceptStranger { user } => {
-                let _ = rel_queue.send(RelJob { http: http.clone(), user, op: RelOp::AcceptStranger, location: None });
+                let _ = rel_queue.send(RelJob { http: http.clone(), em: em.clone(), user, op: RelOp::AcceptStranger, location: None });
             }
             Command::AddFriendSolved { user, captcha, stranger } => {
-                let _ = rel_queue.send(RelJob { http: http.clone(), user, op: RelOp::Solved { captcha, stranger }, location: None });
+                let _ = rel_queue.send(RelJob { http: http.clone(), em: em.clone(), user, op: RelOp::Solved { captcha, stranger }, location: None });
             }
             Command::PageRequest { request, wanted, reply } => page_request(request, wanted, reply),
             Command::Logout { done } => {
@@ -1733,6 +1819,18 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     p.stop();
                 }
                 tokio::spawn(end_session(std::mem::replace(&mut http, Http::new(None)), done));
+                if let Some(h) = registry.take() {
+                    h.abort();
+                }
+            }
+            Command::SessionOver => {
+                if let Some(g) = gateway.take() {
+                    let _ = g.send(GatewayCommand::Shutdown);
+                }
+                if let Ok(mut p) = presence.lock() {
+                    p.stop();
+                }
+                http = Http::new(None);
                 if let Some(h) = registry.take() {
                     h.abort();
                 }

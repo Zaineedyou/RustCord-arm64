@@ -4,7 +4,7 @@ use super::guild_menu::{draw_menu, item, mute_until_label, Row, MUTE_TIMES};
 use super::{acronym, paint_avatar, paint_status_dot};
 use crate::app::{ConnState, RailDrag, Altair};
 use crate::store::{ChannelRow, Store};
-use crate::style::{bold, icon, icon_font, overlay, Theme};
+use crate::style::{bold, bold_font, icon, icon_font, overlay, Theme};
 use discord::model::{channel_kind, Id};
 use eframe::egui::{
     self, pos2, scroll_area::ScrollBarVisibility, vec2, Align2, CentralPanel, Color32, FontId, Frame, Label, Margin,
@@ -97,7 +97,7 @@ fn tip_row(ui: &mut Ui, t: &Theme, bg: Color32, row: &TipRow) {
     let shown = if n <= row.max { n } else { row.max - 1 };
     let more = (n > shown).then(|| {
         let text = format!("+{}", (n - shown).min(99));
-        ui.painter().layout_no_wrap(text, FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.text_normal)
+        ui.painter().layout_no_wrap(text, bold_font(12.0), t.text_normal)
     });
     let pill_w = more.as_ref().map_or(0.0, |g| (g.size().x + 16.0).max(AV));
     let avatars_w = if more.is_some() { shown as f32 * STEP + pill_w } else { (shown as f32 * STEP + 6.0).max(0.0) };
@@ -217,7 +217,7 @@ fn drag_scroll(ui: &Ui, pos: egui::Pos2) {
 
 /// The name of what's being dragged, following the pointer.
 fn drag_label(layer: &egui::Painter, t: &Theme, pos: egui::Pos2, label: String) {
-    let g = layer.layout_no_wrap(label, FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+    let g = layer.layout_no_wrap(label, bold_font(14.0), t.header_primary);
     let bubble = Rect::from_min_size(pos + vec2(14.0, 6.0), g.size() + vec2(16.0, 8.0));
     layer.rect(bubble, 6.0, t.bg_floating, Stroke::new(1.0_f32, t.border_subtle));
     layer.galley(bubble.min + vec2(8.0, 4.0), g, t.header_primary);
@@ -248,7 +248,7 @@ pub fn mention_badge(ui: &Ui, anchor: egui::Pos2, count: u32) {
         return;
     }
     let text = if count > 99 { "99+".to_string() } else { count.to_string() };
-    let galley = ui.painter().layout_no_wrap(text, FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+    let galley = ui.painter().layout_no_wrap(text, bold_font(12.0), Color32::WHITE);
     let w = (galley.size().x + 8.0).max(16.0);
     let r = Rect::from_center_size(anchor, vec2(w, 16.0));
     // (In lists Discord's badge has no ring.)
@@ -267,6 +267,8 @@ enum RailDrop {
 }
 
 struct IconArgs<'a> {
+    /// Home: RustCord's logo (see `home_button.rs`).
+    home: bool,
     selected: bool,
     unread: bool,
     mentions: u32,
@@ -276,7 +278,7 @@ struct IconArgs<'a> {
     voice: bool,
 }
 
-/// Discord's grey tile behind Home, Favourites and icon-less servers.
+/// Discord's grey tile behind Favourites and icon-less servers (Home has its own, see `home_button.rs`).
 fn rail_tile() -> Color32 {
     crate::style::rgba(150, 150, 160, 51)
 }
@@ -320,7 +322,7 @@ fn rail_badge(ui: &Ui, t: &Theme, icon: Rect, count: u32) {
         return;
     }
     let text = if count > 99 { "99+".to_string() } else { count.to_string() };
-    let galley = ui.painter().layout_no_wrap(text, FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+    let galley = ui.painter().layout_no_wrap(text, bold_font(12.0), Color32::WHITE);
     let w = (galley.size().x + 8.0).max(16.0);
     let r = Rect::from_min_max(pos2(icon.right() - w, icon.bottom() - 16.0), icon.right_bottom());
     let ring = super::theme_surface_color(ui.ctx(), r.center(), super::surface::FRAME, t, t.bg_tertiary);
@@ -357,15 +359,14 @@ fn server_icon(ui: &mut Ui, t: &Theme, a: IconArgs) -> Response {
     let drawn = a.url.as_deref().is_some_and(|url| paint_rail_picture(ui, icon_rect, url));
     if !drawn {
         super::dock::scaled(ui, rest, icon_rect, |ui| {
+            if a.home {
+                super::home_button::paint(ui, t, rest, icon_rect.width() / rest.width(), hot);
+                return;
+            }
             super::fill_squircle(ui.painter(), rest, if hot { t.accent } else { rail_tile() });
             let color = if hot { Color32::WHITE } else { t.text_normal };
             if a.url.is_some() {
                 // Still loading: just the tile.
-            } else if a.label == icon::MESSAGE {
-                // Home: Discord's logo.
-                let c = color;
-                let rgb = (c.r() as u32) << 16 | (c.g() as u32) << 8 | c.b() as u32;
-                egui::Image::new(super::brand_icons::discord_logo(rgb)).paint_at(ui, Rect::from_center_size(rest.center(), vec2(24.0, 24.0)));
             } else {
                 // Icon-font glyphs (private use area) for things like Favourites.
                 let is_glyph = a.label.chars().next().is_some_and(|c| ('\u{E000}'..='\u{F8FF}').contains(&c));
@@ -581,7 +582,7 @@ fn channel_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool
         painter.text(pos2(inner.left() + 10.0, inner.center().y), Align2::LEFT_CENTER, icon_text, FontId::proportional(16.0), icon_c);
     }
     let font = if unread && !muted {
-        FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into()))
+        bold_font(16.0)
     } else {
         crate::style::medium(16.0)
     };
@@ -699,7 +700,7 @@ fn thread_row(ui: &mut Ui, t: &Theme, selected: bool, unread: bool, muted: bool,
     } else {
         t.channel_default
     };
-    let font = if unread && !muted { FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into())) } else { crate::style::medium(16.0) };
+    let font = if unread && !muted { bold_font(16.0) } else { crate::style::medium(16.0) };
     let name_x = inner.left() + 8.0;
     let max_x = inner.right() - if mentions > 0 { 30.0 } else { 4.0 };
     let name = super::elide_text_emoji(ui, name, &font, max_x - name_x);
@@ -804,11 +805,12 @@ impl Altair {
                     ui,
                     &t,
                     IconArgs {
+                        home: true,
                         selected: self.current_guild.is_none() && self.discover.is_none(),
                         unread: false,
                         mentions: home_badge,
                         url: None,
-                        label: icon::MESSAGE,
+                        label: "",
                         voice: false,
                     },
                 );
@@ -823,6 +825,7 @@ impl Altair {
                         ui,
                         &t,
                         IconArgs {
+                            home: false,
                             selected: false,
                             unread: false,
                             mentions: self.store.mentions(id),
@@ -850,6 +853,7 @@ impl Altair {
                         ui,
                         &t,
                         IconArgs {
+                            home: false,
                             selected: self.current_guild == Some(crate::app::FAVORITES),
                             unread: favs.iter().any(|c| self.store.is_unread(*c)),
                             mentions: favs.iter().map(|c| self.store.mentions(*c)).sum(),
@@ -909,6 +913,7 @@ impl Altair {
                                 ui,
                                 &t,
                                 IconArgs {
+                                    home: false,
                                     selected: self.current_guild == Some(*g),
                                     unread: shown && self.store.guild_unread(*g),
                                     mentions,
@@ -984,6 +989,7 @@ impl Altair {
                                 ui,
                                 &t,
                                 IconArgs {
+                                    home: false,
                                     selected: self.current_guild == Some(*g),
                                     unread: shown && self.store.guild_unread(*g),
                                     mentions,
@@ -1077,7 +1083,7 @@ impl Altair {
             let p = ui.painter();
             p.add(egui::Shape::rect_filled(pill.translate(vec2(0.0, 4.0)).expand(2.0), 14.0, Color32::from_black_alpha(26)));
             p.rect(pill, 12.0, Color32::from_rgb(210, 45, 57), Stroke::new(1.0_f32, t.border_subtle));
-            p.text(pill.center(), Align2::CENTER_CENTER, "NEW", FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+            p.text(pill.center(), Align2::CENTER_CENTER, "NEW", bold_font(12.0), Color32::WHITE);
             if resp.clicked() {
                 // Bring the icon to the middle of the list.
                 jump = Some(y - view.center().y + 20.0);
@@ -1195,6 +1201,7 @@ impl Altair {
                             ui,
                             &t,
                             IconArgs {
+                                home: false,
                                 selected: self.current_guild == Some(*g),
                                 unread: self.store.guild_unread(*g),
                                 mentions,
@@ -1434,7 +1441,8 @@ impl Altair {
         }
         let banner_shown = banner.as_ref().map_or(0.0, |_| super::guild_pages::banner_visibility(scroll_y));
         let glass = if banner.is_some() { (scroll_y / 14.67).clamp(0.0, 1.0) } else { 1.0 };
-        let guild_badge = real_guild.and_then(|g| self.store.guilds.get(&g)).and_then(|g| super::guild_badge(&g.guild));
+        let badge_traits = real_guild.and_then(|g| self.store.guilds.get(&g)).map(|g| super::guild_badge::Traits::of(&g.guild));
+        let guild_badge = badge_traits.and_then(|b| b.badge());
         let header = TopBottomPanel::top("sidebar_header")
             .exact_height(48.0)
             .show_separator_line(false)
@@ -1466,7 +1474,7 @@ impl Altair {
                     if home && self.discover.is_some() {
                         // Discord's "Discover", 20 px bold, in the header.
                         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(32.0)), Sense::hover());
-                        ui.painter().text(pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Discover"), super::guild_pages::strong(20.0), t.header_primary);
+                        ui.painter().text(pos2(r.left() + 8.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Discover"), bold_font(20.0), t.header_primary);
                     } else if home {
                         // Discord's grey button, label centred in 14 px medium.
                         let (r, b) = ui.allocate_exact_size(vec2(ui.available_width(), super::dense(32.0)), Sense::click());
@@ -1483,7 +1491,7 @@ impl Altair {
                         // Discord: 16 px semibold, the chevron 2 px after it; over a
                         // banner white with a soft drop shadow. A server badge
                         // (verified / partnered / community) comes first.
-                        let font = FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+                        let font = bold_font(16.0);
                         let name_w = ui.painter().layout_no_wrap(title.clone(), font.clone(), t.header_primary).size().x;
                         let badge_w = if guild_badge.is_some() { 28.0 } else { 0.0 };
                         let full = ui.available_width();
@@ -1494,8 +1502,14 @@ impl Altair {
                         }
                         let fg = if banner_shown > 0.0 { Color32::WHITE } else { t.header_primary };
                         let shadow = Color32::from_black_alpha((150.0 * banner_shown) as u8);
-                        if let Some(badge) = guild_badge {
-                            super::paint_guild_badge(ui.painter(), pos2(r.left() + 18.0, r.center().y), badge);
+                        if let (Some(badge), Some(traits)) = (guild_badge, badge_traits) {
+                            let at = pos2(r.left() + 18.0, r.center().y);
+                            super::guild_badge::paint(ui.painter(), &t, at, badge, banner_shown > 0.5);
+                            // Discord's tooltip on the badge (below it).
+                            let spot = Rect::from_center_size(at, vec2(super::guild_badge::SIZE, super::guild_badge::SIZE));
+                            if b.hovered() && ui.ctx().pointer_hover_pos().is_some_and(|p| spot.contains(p)) {
+                                super::guild_badge::tooltip_below(ui, spot, &t, &traits, badge);
+                            }
                         }
                         let painter = ui.painter_at(r.with_max_x(r.right() - 24.0));
                         let name_pos = pos2(r.left() + 8.0 + badge_w, r.center().y);
@@ -1537,7 +1551,7 @@ impl Altair {
             let target = self.current_channel.filter(|c| self.store.channels.get(c).is_some_and(|ch| ch.guild_id == real_guild)).or_else(|| {
                 real_guild.and_then(|g| {
                     self.store.channel_rows(g).iter().find_map(|r| match r {
-                        ChannelRow::Channel { id, .. } => Some(*id),
+                        ChannelRow::Channel { id, .. } if self.store.channels.get(id).is_some_and(|c| !self.store.is_hidden(c)) => Some(*id),
                         _ => None,
                     })
                 })
@@ -1568,6 +1582,14 @@ impl Altair {
                             self.favorites_list(ui, &t)
                         }
                         Some(g) => {
+                            // Right-click on the list's empty space (registered
+                            // first, so every row and button above it wins).
+                            let empty = ui.interact(ui.clip_rect(), egui::Id::new(("channel_list_empty", g)), Sense::click());
+                            if empty.secondary_clicked() && !self.store.lurking.contains(&g) {
+                                if let Some(p) = empty.interact_pointer_pos() {
+                                    self.open_channel_list_menu(g, p);
+                                }
+                            }
                             // Discord: 12 px, then rows exactly 34 px apart.
                             ui.add_space(12.0);
                             ui.spacing_mut().item_spacing.y = 0.0;
@@ -1648,7 +1670,7 @@ impl Altair {
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             let c = if resp.hovered() { t.interactive_hover } else { t.text_muted };
             let painter = ui.painter_at(r);
-            let font = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+            let font = bold_font(14.0);
             let name = cat.nickname.clone().unwrap_or_else(|| crate::i18n::tr("Favourites").into());
             let text = super::paint_text_emoji(ui, &painter, pos2(r.left() + 16.0, r.center().y), &name, font, c);
             painter.text(pos2(text.right() + 10.0, r.center().y), Align2::CENTER_CENTER, if collapsed { icon::CHEVRON } else { icon::CHEVRON_DOWN }, icon_font(8.0), c);
@@ -1983,7 +2005,9 @@ impl Altair {
                     // Altair's BetterNsfwTag: a badge after an age-restricted channel's name.
                     let nsfw_tag = ch.is_some_and(|c| c.nsfw) && self.rencord.enabled("BetterNsfwTag").is_some();
                     let ex = RowExtras {
-                        private: ch.is_some_and(|c| self.store.is_private(c)),
+                        // Lock icon on anything hidden, not only what a
+                        // @everyone deny overwrite locks (ShowHiddenChannels).
+                        private: ch.is_some_and(|c| self.store.is_private(c) || self.store.is_hidden(c)),
                         can_invite,
                         can_edit: can_manage,
                         users,
@@ -2008,6 +2032,10 @@ impl Altair {
                         invite = Some(*id);
                     } else if out.edit {
                         edit = Some(*id);
+                    } else if out.resp.clicked() && channel_kind::is_voice(*kind) && ch.is_some_and(|c| self.store.is_hidden(c)) {
+                        // A hidden voice channel (ShowHiddenChannels port):
+                        // selecting it shows the lock screen; never connect.
+                        select = Some(*id);
                     } else if out.resp.clicked() && channel_kind::is_voice(*kind) {
                         join_voice = Some(*id);
                     } else if out.resp.clicked() {
@@ -2019,7 +2047,7 @@ impl Altair {
                     if nsfw_tag {
                         let tag = Rect::from_min_size(pos2(marks.left() + 4.0, marks.center().y - 8.0), vec2(NSFW_TAG_W - 6.0, 16.0));
                         ui.painter().rect_filled(tag, 4.0, t.danger.gamma_multiply(0.2));
-                        ui.painter().text(tag.center(), Align2::CENTER_CENTER, "NSFW", FontId::new(9.5, egui::FontFamily::Name(crate::style::BOLD.into())), t.danger);
+                        ui.painter().text(tag.center(), Align2::CENTER_CENTER, "NSFW", bold_font(9.5), t.danger);
                         marks.min.x += NSFW_TAG_W;
                     }
                     if let Some((tip, ends)) = typing {
@@ -2116,7 +2144,7 @@ impl Altair {
                                 right -= 20.0;
                             }
                             if flags.streaming {
-                                let g = ui.painter().layout_no_wrap("LIVE".into(), FontId::new(10.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+                                let g = ui.painter().layout_no_wrap("LIVE".into(), bold_font(10.0), Color32::WHITE);
                                 let pill = Rect::from_min_max(pos2(right - g.size().x - 10.0, r.center().y - 8.0), pos2(right, r.center().y + 8.0));
                                 ui.painter().rect_filled(pill, 8.0, t.danger);
                                 ui.painter().galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
@@ -2244,13 +2272,15 @@ impl Altair {
             // Home (and the next start) comes back to Friends, as in Discord.
             self.last_channel.remove(&None);
         }
-        // Message Requests, Nitro Home, Shop and Quests: in-app pages.
+        // Message Requests, Nitro, Shop and Quests: in-app pages. (Discord
+        // calls Nitro "Nitro Home" for those who have it, not Basic.)
         use crate::features::StorePage;
         let requests = self.pending_message_request_badge();
+        let nitro = if self.has_tier2() { "Nitro Home" } else { "Nitro" };
         let mut open: Option<Option<StorePage>> = None;
         for (glyph, label, page, badge) in [
             (icon::MAIL, crate::i18n::tr("Message Requests"), None, requests),
-            (icon::NITRO, crate::i18n::tr("Nitro Home"), Some(StorePage::Nitro), 0),
+            (icon::NITRO, crate::i18n::tr(nitro), Some(StorePage::Nitro), 0),
             (icon::SHOP, crate::i18n::tr("Shop"), Some(StorePage::Shop), 0),
             (icon::QUESTS, crate::i18n::tr("Quests"), Some(StorePage::Quests), 0),
         ] {
@@ -2267,7 +2297,11 @@ impl Altair {
             }
             let fg = if selected { t.text_normal } else if resp.hovered() { t.interactive_hover } else { t.text_muted };
             ui.painter().text(pos2(inner.left() + 18.0, inner.center().y), Align2::CENTER_CENTER, glyph, icon_font(20.0), fg);
-            ui.painter().text(pos2(inner.left() + 40.0, inner.center().y), Align2::LEFT_CENTER, label, crate::style::medium(16.0), fg);
+            // Discord cuts the label with "…" before the badge (room for "99+") or the row's end.
+            let font = crate::style::medium(16.0);
+            let end = if badge > 0 { inner.right() - 44.0 } else { inner.right() - 8.0 };
+            let label = super::elide_text_emoji(ui, label, &font, end - (inner.left() + 40.0));
+            ui.painter().text(pos2(inner.left() + 40.0, inner.center().y), Align2::LEFT_CENTER, label, font, fg);
             mention_badge(ui, pos2(inner.right() - 24.0, inner.center().y), badge);
             if resp.clicked() {
                 open = Some(page);
@@ -2350,7 +2384,7 @@ impl Altair {
                 egui::Image::new(deco).paint_at(ui, av.expand(av.width() * 0.1));
             }
             if let Some(u) = recipient {
-                paint_status_dot(ui, av.right_bottom() - vec2(4.0, 4.0), 5.0, self.store.dot_status(u.id), if selected { t.bg_selected } else { t.bg_secondary });
+                paint_status_dot(ui, av.right_bottom() - vec2(4.0, 4.0), 5.0, self.store.dot_status(u.id), super::over(t.bg_secondary, bg));
             }
             // Discord: 16 px medium at 52 px (12 past the avatar), white when
             // hovered, selected or unread.
@@ -2376,7 +2410,7 @@ impl Altair {
             };
             let painter = ui.painter_at(inner.with_max_x(inner.right() - right_pad));
             let name_font = if unread {
-                FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into()))
+                bold_font(16.0)
             } else {
                 crate::style::medium(16.0)
             };
@@ -2489,6 +2523,7 @@ impl Altair {
         self.server_menu = None;
         self.guild_menu = None;
         self.channel_menu = None;
+        self.channel_list_menu = None;
         self.ctx.data_mut(|d| d.remove::<Vec<usize>>(super::guild_menu::sub_path_id()));
         self.folder_menu = None;
         self.dm_menu = Some((channel, at, self.ctx.cumulative_pass_nr()));

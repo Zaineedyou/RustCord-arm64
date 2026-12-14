@@ -2,7 +2,7 @@
 //! under the title bar, with a notice bar above it when there is something to say.
 
 use crate::app::Altair;
-use eframe::egui::{self, vec2, Align2, Button, CentralPanel, Color32, Frame, Rect, RichText, Sense, Stroke, UiBuilder};
+use eframe::egui::{self, vec2, Align2, CentralPanel, Color32, Frame, Rect, RichText, Sense, Stroke, UiBuilder};
 
 /// Discord's notice bar: 36 px, 14 px medium text, centred.
 const NOTICE: f32 = 36.0;
@@ -48,8 +48,7 @@ impl Altair {
                             ui.add_space(8.0);
                             ui.label(RichText::new(err).size(14.0).color(t.header_secondary));
                             ui.add_space(16.0);
-                            let retry = Button::new(RichText::new(crate::i18n::tr("Try Again")).font(crate::style::medium(14.0)).color(Color32::WHITE)).fill(t.accent).min_size(vec2(120.0, 38.0));
-                            if ui.add(retry).clicked() {
+                            if super::button::Button::primary("Try Again").show(ui, &t).clicked() {
                                 self.login.open_error = None;
                             }
                         });

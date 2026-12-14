@@ -13,10 +13,10 @@ use super::{
 };
 use crate::app::Altair;
 use crate::i18n::{tr, trf};
-use crate::style::{bold, icon, icon_font, overlay};
+use crate::style::{bold, icon, icon_font, overlay, POPOUT_SHADOW};
 use discord::model::{channel_kind, Id, User};
 use eframe::egui::{
-    self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Key, LayerId, Layout,
+    self, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontId, Frame, Key, LayerId, Layout,
     Margin, Order, Rect, Response, RichText, Rounding, Sense, Stroke, TextFormat, Ui, WidgetText,
 };
 use reqwest::Method;
@@ -149,7 +149,7 @@ pub(super) fn dialog(ui: &Ui, t: &Theme, key: &str, width: f32, body: impl FnOnc
             .fill(t.bg_primary)
             .rounding(12.0)
             .stroke(Stroke::new(1.0_f32, t.border_subtle))
-            .shadow(Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+            .shadow(POPOUT_SHADOW)
             .show(ui, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -1494,13 +1494,13 @@ impl Altair {
             if let Some(id) = d.id {
                 if st.confirm_delete {
                     ui.label(RichText::new(tr("Delete this rule?")).size(14.0).color(t.text_normal));
-                    if btn(ui, t, Btn::Danger, tr("Delete"), !saving).clicked() {
+                    if btn(ui, t, Btn::Critical, tr("Delete"), !saving).clicked() {
                         acts.push(run(move |app| app.api(&tag_automod_delete(g), Method::DELETE, format!("/guilds/{g}/auto-moderation/rules/{id}"), None)));
                     }
                     if link(ui, tr("Keep"), t.text_normal).clicked() {
                         st.confirm_delete = false;
                     }
-                } else if btn(ui, t, Btn::Danger, tr("Delete Rule"), !saving).clicked() {
+                } else if btn(ui, t, Btn::Critical, tr("Delete Rule"), !saving).clicked() {
                     st.confirm_delete = true;
                 }
             }

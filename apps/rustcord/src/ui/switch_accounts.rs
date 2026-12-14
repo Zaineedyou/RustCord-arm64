@@ -6,9 +6,9 @@ use super::guild_pages::{close_button, modal_frame};
 use super::paint_avatar;
 use crate::accounts::Account;
 use crate::app::Altair;
-use crate::style::{icon, overlay, Theme};
+use crate::style::{bold_font, icon, overlay, Theme};
 use discord::model::Id;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Frame, Margin, Order, Pos2, Rect, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Frame, Margin, Order, Pos2, Rect, Sense, Stroke, Ui};
 
 /// --text-feedback-positive ("Active account").
 const POSITIVE_TEXT: Color32 = Color32::from_rgb(94, 180, 121);
@@ -27,10 +27,6 @@ pub struct ManageAccounts {
 pub enum FlyoutPick {
     Switch(Id),
     Manage,
-}
-
-fn semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
 }
 
 /// Discord's "active" check: a white tick in a brand circle, 18 px.
@@ -113,7 +109,7 @@ impl Altair {
             Frame::none().inner_margin(Margin { left: 24.0, right: 24.0, top: 16.0, bottom: 8.0 }).show(ui, |ui| {
                 ui.set_width(WINDOW_W - 48.0);
                 let (r, _) = ui.allocate_exact_size(vec2(WINDOW_W - 48.0, 52.0), Sense::hover());
-                ui.painter().text(pos2(r.left(), r.top() + 12.0), Align2::LEFT_CENTER, crate::i18n::tr("Manage Accounts"), semibold(20.0), t.header_primary);
+                ui.painter().text(pos2(r.left(), r.top() + 12.0), Align2::LEFT_CENTER, crate::i18n::tr("Manage Accounts"), bold_font(20.0), t.header_primary);
                 ui.painter().text(pos2(r.left(), r.top() + 42.0), Align2::LEFT_CENTER, crate::i18n::tr("Switch accounts, sign in, sign out, go wild."), FontId::proportional(16.0), t.header_secondary);
             });
             let right = ui.max_rect().right();
@@ -144,10 +140,10 @@ impl Altair {
                         paint_avatar(ui, av, Some(user.avatar_or_default(80)), user.display_name());
                         let x = av.right() + 8.0;
                         if is_active {
-                            ui.painter().text(pos2(x, r.center().y - 9.0), Align2::LEFT_CENTER, &a.username, semibold(16.0), t.header_primary);
-                            ui.painter().text(pos2(x, r.center().y + 10.0), Align2::LEFT_CENTER, crate::i18n::tr("Active account"), semibold(14.0), POSITIVE_TEXT);
+                            ui.painter().text(pos2(x, r.center().y - 9.0), Align2::LEFT_CENTER, &a.username, bold_font(16.0), t.header_primary);
+                            ui.painter().text(pos2(x, r.center().y + 10.0), Align2::LEFT_CENTER, crate::i18n::tr("Active account"), bold_font(14.0), POSITIVE_TEXT);
                         } else {
-                            ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, &a.username, semibold(16.0), t.header_primary);
+                            ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, &a.username, bold_font(16.0), t.header_primary);
                         }
                         if more_resp.hovered() || menu.is_some_and(|(id, _)| id == a.id) {
                             ui.painter().rect_filled(more, 8.0, overlay(0.12));

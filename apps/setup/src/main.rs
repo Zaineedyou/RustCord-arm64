@@ -1,8 +1,8 @@
 //! AltairSetup.exe: installs Altair for the current user.
 //!
-//! Double-click it for a window that asks where to install and whether to add
-//! a desktop shortcut, shows its progress, asks whether Altair should keep
-//! itself up to date and offers to start it; or run it from a script:
+//! Double-click it for a window that asks where to install, whether to add a
+//! desktop shortcut and whether Altair should keep itself up to date, shows
+//! its progress and offers to start it; or run it from a script:
 //!   AltairSetup.exe /S [--dir <folder>] [--no-desktop] [--no-launch]
 //!                        [--auto-update | --no-auto-update]
 //! Running it again over an existing install updates it. The window closes a
@@ -33,6 +33,8 @@ mod setup {
         file: PathBuf,
         rustcord: archive::Entry,
         uninstaller: archive::Entry,
+        /// RustCord's font for this window, when it was packed too.
+        fonts: Vec<archive::Entry>,
     }
 
     impl Payload {
@@ -43,7 +45,17 @@ mod setup {
             let (Some(rustcord), Some(uninstaller)) = (find(EXE), find(UNINSTALLER)) else {
                 return Err("This installer has no Altair inside it. Build it with build-installer.cmd, which packs Altair and the uninstaller into it.".into());
             };
-            Ok(Self { file, rustcord, uninstaller })
+            let fonts = FONT_FILES.iter().filter_map(|f| find(&format!("fonts/{f}"))).collect();
+            Ok(Self { file, rustcord, uninstaller, fonts })
+        }
+
+        /// The packed fonts' files (none if any is missing or damaged).
+        fn font_files(&self) -> Vec<Vec<u8>> {
+            let read = |entry: &archive::Entry| {
+                let mut data = Vec::with_capacity(entry.size.min(4 << 20) as usize);
+                archive::Reader::open(&self.file, entry).and_then(|mut r| r.read_to_end(&mut data)).ok().map(|_| data)
+            };
+            self.fonts.iter().map(read).collect::<Option<Vec<_>>>().unwrap_or_default()
         }
 
         /// The programs' size once installed, in bytes.
@@ -71,7 +83,8 @@ mod setup {
     /// The file is written next to `path` first and swapped in when complete,
     /// so a failure leaves the installed one as it was. A file that is in use
     /// (Altair is running) can't be replaced but can be renamed: it is moved
-    /// aside as `.old` and cleaned up by a later install.
+    /// aside as `.old` (`.old2` if that one is in use too) and cleaned up by a
+    /// later install; one that can't be moved in puts the old one back.
     fn unpack(archive: &Path, entry: &archive::Entry, path: &Path, job: &Job, (from, to): (u32, u32), cancellable: bool) -> Result<(), Failure> {
         let failed = |e: std::io::Error| Failure::Error(format!("Couldn't write {}: {e}", path.display()));
         let damaged = |e: std::io::Error| Failure::Error(format!("This installer is damaged ({e}). Download it again."));
@@ -97,13 +110,45 @@ mod setup {
             }
             file.flush().map_err(failed)
         };
+        // The installed file is moved aside rather than deleted, so it can go
+        // back if the new one can't be moved in (an antivirus holding it):
+        // never no program at all.
         let swap = || -> std::io::Result<()> {
-            let old = path.with_extension("old");
-            let _ = std::fs::remove_file(&old);
-            if path.exists() && std::fs::remove_file(path).is_err() {
-                std::fs::rename(path, &old)?;
+            // `.old2` for when `.old` is still in use itself (by a RustCord
+            // updated earlier and not restarted since).
+            let asides = [path.with_extension("old"), path.with_extension("old2")];
+            for old in &asides {
+                let _ = std::fs::remove_file(old);
             }
-            std::fs::rename(&new, path)
+            let mut aside = None;
+            if path.exists() {
+                for old in &asides {
+                    if std::fs::rename(path, old).is_ok() {
+                        aside = Some(old);
+                        break;
+                    }
+                }
+                if aside.is_none() {
+                    return Err(std::io::Error::other("the installed program couldn't be moved aside"));
+                }
+            }
+            match std::fs::rename(&new, path) {
+                Ok(()) => {
+                    // (Still running, it stays until a later install or start.)
+                    if let Some(old) = aside {
+                        let _ = std::fs::remove_file(old);
+                    }
+                    Ok(())
+                }
+                Err(e) => {
+                    if let Some(old) = aside {
+                        if let Err(back) = std::fs::rename(old, path) {
+                            return Err(std::io::Error::other(format!("{e}; the installed program stays as {} ({back})", old.display())));
+                        }
+                    }
+                    Err(e)
+                }
+            }
         };
         let result = write().and_then(|()| swap().map_err(failed));
         if result.is_err() {
@@ -159,6 +204,8 @@ mod setup {
     const FINISH: i32 = 102;
     const CLOSE: i32 = 103;
     const LAUNCH: i32 = 104;
+    const DESKTOP: i32 = 110;
+    const AUTO_UPDATE: i32 = 111;
 
     enum Stage {
         Asking,
@@ -168,11 +215,13 @@ mod setup {
     }
 
     struct Wizard {
-        payload: Payload,
+        /// None only in a debug build's preview (`RUSTCORD_SETUP_PREVIEW`),
+        /// which goes through the pages without installing anything.
+        payload: Option<Payload>,
         dir: PathBuf,
         updating: bool,
         desktop: bool,
-        /// Altair updates itself (asked on the last page).
+        /// Altair updates itself.
         auto_update: bool,
         /// Offer to start Altair at the end.
         offer_launch: bool,
@@ -181,38 +230,47 @@ mod setup {
 
     impl Wizard {
         fn asking(&self) -> Page {
-            let mb = self.payload.size().div_ceil(1024 * 1024);
-            let folder = format!("Folder: {}", self.dir.display());
             let (heading, text, go) = if self.updating {
                 let running = if running_from(&self.dir).is_empty() { "" } else { "\n\nAltair is open: it is closed first." };
                 let kept = "Your settings and login are kept.";
                 // What is there now decides what this is: an update, the same
                 // version again, or (worth a warning) a step back.
                 let (heading, about, go) = match installed_version(&self.dir) {
-                    Some(old) if older(&old, VERSION) => (format!("Update {APP} to version {VERSION}"), format!("Version {old} is installed here. {kept}"), "Update"),
+                    Some(old) if older(&old, VERSION) => (format!("Update {APP} to {VERSION}"), format!("Version {old} is installed. {kept}"), "Update"),
                     Some(old) if older(VERSION, &old) => {
-                        (format!("Go back to {APP} {VERSION}?"), format!("A newer version, {old}, is installed here. This setup replaces it with the older {VERSION}. {kept}"), "Replace")
+                        (format!("Go back to {APP} {VERSION}?"), format!("A newer version, {old}, is installed. This replaces it with the older {VERSION}. {kept}"), "Replace")
                     }
-                    Some(_) => (format!("Reinstall {APP} {VERSION}"), format!("This version is already installed here; its files are replaced. {kept}"), "Reinstall"),
-                    None => (format!("Update {APP} to version {VERSION}"), format!("{APP} is already installed here. {kept}"), "Update"),
+                    Some(_) => (format!("Reinstall {APP} {VERSION}"), format!("This version is already installed; its files are replaced. {kept}"), "Reinstall"),
+                    None => (format!("Update {APP} to {VERSION}"), format!("{APP} is already installed here. {kept}"), "Update"),
                 };
-                (heading, format!("{about}\n\n{folder}{running}"), go)
+                let running = if running_from(&self.dir).is_empty() { String::new() } else { format!("\n\n{APP} is open and will be closed first.") };
+                (heading, format!("{about}{running}"), go)
             } else {
-                (
-                    format!("Install {APP} {VERSION}"),
-                    format!("{APP} is installed for your Windows account only, so no administrator rights are needed. It takes {mb} MB.\n\n{folder}"),
-                    "Install",
-                )
+                (format!("Install {APP}"), format!("{APP} installs for your Windows account only, so it doesn't need administrator rights."), "Install")
             };
-            Page::new(Icon::App, heading, text).button(INSTALL, go).button(BROWSE, "Change folder…").button(CANCEL, "Cancel").checkbox("Add a desktop shortcut", self.desktop)
+            let size = self.payload.as_ref().map_or(0, Payload::size);
+            let mut note = format!("Needs {}", amount(size.max(1024 * 1024)));
+            if let Some((free, drive)) = free_space(&self.dir) {
+                note += &format!(" · {} free on {drive}", amount(free));
+            }
+            Page::new(Icon::App, heading, text)
+                .step(0)
+                .folder(self.dir.display().to_string(), note, BROWSE)
+                .toggle(DESKTOP, "Desktop shortcut", &format!("Put {APP} on your desktop"), self.desktop)
+                .toggle(AUTO_UPDATE, "Automatic updates", &format!("Get new versions of {APP} as they come out"), self.auto_update)
+                .button(INSTALL, go)
+                .button(CANCEL, "Cancel")
         }
 
         fn finished(&self) -> Page {
-            let heading = format!("{APP} {VERSION} is installed");
+            let heading = if self.updating { format!("{APP} is up to date") } else { format!("{APP} is installed") };
             let text = if self.desktop { "You'll find it in the Start menu and on your desktop." } else { "You'll find it in the Start menu." };
-            let page = Page::new(Icon::App, heading, text);
-            let page = if self.offer_launch { page.button(LAUNCH, &format!("Start {APP}")).button(FINISH, "Close") } else { page.button(FINISH, "Finish") };
-            page.checkbox(&format!("Keep {APP} up to date automatically"), self.auto_update)
+            let page = Page::new(Icon::Done, heading, text).step(2);
+            if self.offer_launch {
+                page.button(LAUNCH, &format!("Start {APP}")).button(FINISH, "Close")
+            } else {
+                page.button(FINISH, "Finish")
+            }
         }
     }
 
@@ -224,12 +282,15 @@ mod setup {
                     let (payload, dir, desktop, worker) = (self.payload.clone(), self.dir.clone(), self.desktop, job.clone());
                     std::thread::spawn(move || {
                         init_com();
-                        let result = install(&payload, &dir, desktop, true, &worker);
+                        let result = match payload {
+                            Some(payload) => install(&payload, &dir, desktop, true, &worker),
+                            None => pretend(&worker),
+                        };
                         *worker.result.lock().unwrap() = Some(result);
                     });
                     self.stage = Stage::Installing(job);
                     let heading = if self.updating { format!("Updating {APP}…") } else { format!("Installing {APP}…") };
-                    ui.navigate(Page::new(Icon::App, heading, format!("Copying files to {}", self.dir.display())).progress().button(CANCEL, "Cancel"));
+                    ui.navigate(Page::new(Icon::App, heading, format!("Copying files to {}", short_path(&self.dir))).step(1).progress().button(CANCEL, "Cancel"));
                     false
                 }
                 (Stage::Asking, BROWSE) => {
@@ -256,18 +317,22 @@ mod setup {
             }
         }
 
-        fn checkbox(&mut self, ticked: bool) {
-            match self.stage {
-                Stage::Asking => self.desktop = ticked,
-                Stage::Done => self.auto_update = ticked,
+        fn toggled(&mut self, id: i32, on: bool) {
+            match id {
+                DESKTOP => self.desktop = on,
+                AUTO_UPDATE => self.auto_update = on,
                 _ => {}
             }
         }
 
         fn tick(&mut self, ui: &Ui) {
-            let Stage::Installing(job) = &self.stage else { return };
+            let Stage::Installing(job) = &self.stage else {
+                return;
+            };
             ui.set_progress(job.progress.load(Ordering::Relaxed));
-            let Some(result) = job.result.lock().unwrap().take() else { return };
+            let Some(result) = job.result.lock().unwrap().take() else {
+                return;
+            };
             let not_done = if self.updating { format!("{APP} wasn't updated") } else { format!("{APP} wasn't installed") };
             match result {
                 Ok(()) => {
@@ -287,13 +352,66 @@ mod setup {
         }
     }
 
+    /// The preview's install: progress over two seconds, nothing written.
+    fn pretend(job: &Job) -> Result<(), Failure> {
+        for i in 0..=40 {
+            if job.cancel.load(Ordering::Relaxed) {
+                return Err(Failure::Cancelled);
+            }
+            job.progress.store(i * 25, Ordering::Relaxed);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        Ok(())
+    }
+
+    /// A long folder path with its middle left out: "C:\…\Programs\RustCord".
+    fn short_path(dir: &Path) -> String {
+        let full = dir.display().to_string();
+        let parts: Vec<&str> = full.split('\\').collect();
+        if full.chars().count() <= 48 || parts.len() <= 3 {
+            return full;
+        }
+        format!("{}\\…\\{}", parts[0], parts[parts.len() - 2..].join("\\"))
+    }
+
+    /// "41 MB", "812 GB", "1.8 TB".
+    fn amount(bytes: u64) -> String {
+        let mb = bytes as f64 / (1024.0 * 1024.0);
+        match mb {
+            mb if mb < 1024.0 => format!("{} MB", mb.ceil() as u64),
+            mb if mb < 1024.0 * 1024.0 => format!("{} GB", (mb / 1024.0).floor() as u64),
+            mb => format!("{:.1} TB", mb / (1024.0 * 1024.0)),
+        }
+    }
+
+    /// The space free on the drive `dir` is on, and the drive's name ("C:").
+    fn free_space(dir: &Path) -> Option<(u64, String)> {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let existing = dir.ancestors().find(|p| p.is_dir())?;
+        let mut free = 0u64;
+        // SAFETY: a plain call with a path string and an out value.
+        unsafe { GetDiskFreeSpaceExW(&HSTRING::from(existing.as_os_str()), Some(&mut free), None, None).ok()? };
+        let drive = match existing.components().next() {
+            Some(std::path::Component::Prefix(prefix)) => prefix.as_os_str().to_string_lossy().trim_start_matches(r"\\?\").to_string(),
+            _ => existing.display().to_string(),
+        };
+        Some((free, drive))
+    }
+
     pub fn main() {
         system_dlls_only();
         let opts = Options::from_args();
         init_com();
-        remove_old_uninstallers();
+        set_header(&format!("Setup · Version {VERSION}"), &["Options", "Install", "Done"]);
+        // A debug build can show its pages without anything packed into it.
+        let preview = cfg!(debug_assertions) && std::env::var_os("RUSTCORD_SETUP_PREVIEW").is_some();
+        if !preview {
+            remove_old_uninstallers();
+        }
         let payload = match Payload::open() {
-            Ok(payload) => payload,
+            Ok(payload) => Some(payload),
+            Err(_) if preview => None,
             Err(e) => {
                 if !opts.silent {
                     error(&format!("{APP} can't be installed"), &e);
@@ -313,6 +431,7 @@ mod setup {
         // An update doesn't bring back a desktop shortcut that was deleted.
         let desktop = !opts.no_desktop && (!updating || desktop_link().is_some_and(|l| l.exists()));
         if opts.silent {
+            let Some(payload) = payload else { std::process::exit(2) };
             // (Altair's own updates come this way: what was chosen before is kept.)
             let installed = install(&payload, &dir, desktop, false, &Job::default());
             if let (Ok(()), Some(on)) = (&installed, opts.auto_update) {
@@ -320,12 +439,15 @@ mod setup {
             }
             std::process::exit(if installed.is_ok() { 0 } else { 1 });
         }
+        if let Some(payload) = &payload {
+            set_fonts(payload.font_files());
+        }
         let auto_update = opts.auto_update.unwrap_or_else(auto_update);
         let mut wizard = Wizard { payload, dir, updating, desktop, auto_update, offer_launch: !opts.no_launch, stage: Stage::Asking };
         let first = wizard.asking();
         let (button, _) = run(first, &mut wizard);
         match wizard.stage {
-            Stage::Done => {
+            Stage::Done if !preview => {
                 // Saved before Altair starts: it reads this as it opens.
                 let _ = set_auto_update(wizard.auto_update);
                 if button == LAUNCH {

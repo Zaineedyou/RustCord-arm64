@@ -4,15 +4,16 @@
 //! Channel). State lives in egui's temp memory; Discord calls go through
 //! `Altair::api` (tags "ss:*").
 
+use super::button::Look as Btn;
 use super::toggle_switch;
 use crate::i18n::{tr, trf};
 use crate::app::Altair;
 use crate::store::Store;
-use crate::style::{bold, icon, icon_font, overlay, Theme};
+use crate::style::{bold, bold_font, icon, icon_font, medium, overlay, rgb, POPOUT_SHADOW, Theme};
 use discord::model::permissions::{MANAGE_CHANNELS, MANAGE_GUILD, MANAGE_ROLES, VIEW_CHANNEL};
 use discord::model::{channel_kind, GuildEmoji, Id, PermissionOverwrite, User};
 use eframe::egui::{
-    self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon, FontFamily,
+    self, epaint::Shadow, pos2, text::LayoutJob, vec2, Align, Align2, Color32, CursorIcon,
     FontId, Frame, Key, Label, Layout, Margin, Order, Rect, Response, RichText, Rounding, ScrollArea, Sense, Stroke,
     TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetText,
 };
@@ -266,7 +267,6 @@ pub(super) const ROLE_COLORS: [u32; 20] = [
 const DEFAULT_ROLE_COLOR: u32 = 0x99aab5;
 
 const GREEN: Color32 = Color32::from_rgb(0x24, 0x80, 0x46);
-const GREEN_HOVER: Color32 = Color32::from_rgb(0x1a, 0x63, 0x34);
 
 pub(super) const IMAGE_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
@@ -963,10 +963,17 @@ impl Altair {
     /// Draws whichever settings screen is open (called every frame).
     pub fn server_settings_ui(&mut self, ctx: &egui::Context) {
         let Some(mut st) = ctx.data(|d| d.get_temp::<Ss>(state_id())) else {
+            if std::mem::take(&mut self.server_settings_shown) {
+                // Just closed: the audit log's pages (and the people they
+                // name) go with it; it loads afresh when opened anyway.
+                self.api_results.retain(|tag, _| !tag.starts_with("ss:audit"));
+                self.api_pending.retain(|tag| !tag.starts_with("ss:audit"));
+            }
             // Closed with a page's dialog up: drop its Esc guard (see `expression_pages::dialog`).
             expression_pages::release_dialog_ctx(ctx);
             return;
         };
+        self.server_settings_shown = true;
         // Logged out, or the server / channel is gone.
         if self.store.me.is_none() || !self.ss_target_alive(st.target) {
             ctx.data_mut(|d| d.remove::<Ss>(state_id()));
@@ -1159,6 +1166,7 @@ impl Altair {
         let emojis: Vec<GuildEmoji> = list.iter().filter_map(|v| GuildEmoji::deserialize(v).ok()).collect();
         if let Some(gs) = self.store.guilds.get_mut(&g) {
             gs.guild.emojis = emojis;
+            self.store.emoji_rev += 1;
         }
     }
 
@@ -2534,7 +2542,7 @@ impl Altair {
                     ui.add_enabled_ui(editable, |ui| display_tab(ui, t, &mut edit.cur, hex));
                     if editable {
                         divider(ui, t);
-                        if btn(ui, t, Btn::Danger, "Delete Role", true).clicked() {
+                        if btn(ui, t, Btn::Critical, "Delete Role", true).clicked() {
                             *modal = Some(Modal::DeleteRole { id: sel, name: role.name.clone() });
                         }
                     }
@@ -3218,13 +3226,8 @@ impl Altair {
                 .unwrap_or_default(),
             Target::Server(_) => (String::new(), false),
         };
-        let screen = ctx.screen_rect();
         let mut close = false;
-        egui::Area::new(egui::Id::new("ss_modal_dim")).order(Order::Tooltip).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(170));
-            close |= resp.clicked();
-        });
+        close |= crate::style::backdrop(ctx, "ss_modal_dim", Order::Tooltip, 170).clicked();
         let Some(modal) = st.modal.as_mut() else { return };
         egui::Area::new(egui::Id::new("ss_modal")).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             ui.ctx().move_to_top(ui.layer_id());
@@ -3232,7 +3235,7 @@ impl Altair {
                 .fill(t.bg_primary)
                 .rounding(12.0)
                 .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                .shadow(Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+                .shadow(POPOUT_SHADOW)
                 .show(ui, |ui| {
                     ui.set_width(440.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -3298,7 +3301,7 @@ impl Altair {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let kind = if danger { Btn::Danger } else { Btn::Primary };
+                                let kind = if danger { Btn::Critical } else { Btn::Primary };
                                 if btn(ui, t, kind, button, enabled).clicked() {
                                     match &*modal {
                                         Modal::DeleteRole { id, .. } => confirm = Some(Act::DeleteRole(*id)),
@@ -3331,14 +3334,6 @@ impl Altair {
 }
 
 // ---- widgets -------------------------------------------------------------------------------------
-
-fn bold_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
-}
-
-fn rgb(c: u32) -> Color32 {
-    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
 
 fn role_color(c: u32) -> Color32 {
     rgb(if c == 0 { DEFAULT_ROLE_COLOR } else { c })
@@ -3420,67 +3415,21 @@ fn input(ui: &mut Ui, t: &Theme, id: egui::Id, text: &mut String, hint: &str, ro
     out.inner
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Btn {
-    Primary,
-    Secondary,
-    Danger,
-    Success,
+/// The save bar's "Save Changes": Discord's small green button, as its own
+/// save bar has ("Saving…" meanwhile).
+fn save_button(ui: &mut Ui, t: &Theme, saving: bool) -> Response {
+    super::button::Button::new(Btn::Positive, if saving { "Saving…" } else { "Save Changes" }).size(super::button::Size::Sm).enabled(!saving).show(ui, t)
 }
 
-/// Discord's button: filled, 8px corners, bold label.
+/// Discord's medium button (40 px, a 16 px label).
 fn btn(ui: &mut Ui, t: &Theme, kind: Btn, text: &str, enabled: bool) -> Response {
-    let text = tr(text);
-    let fg = match kind {
-        Btn::Secondary => t.header_primary,
-        _ => Color32::WHITE,
-    };
-    let fg = if enabled { fg } else { fg.gamma_multiply(0.5) };
-    let galley = ui.painter().layout_no_wrap(text.to_string(), bold_font(14.0), fg);
-    let size = vec2((galley.size().x + 32.0).max(64.0), 36.0);
-    let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if ui.is_rect_visible(rect) {
-        let hot = enabled && resp.hovered();
-        let fill = match kind {
-            Btn::Primary => {
-                if hot {
-                    darken(t.accent, 0.82)
-                } else {
-                    t.accent
-                }
-            }
-            Btn::Secondary => overlay(if hot { 0.2 } else { 0.12 }),
-            Btn::Danger => {
-                if hot {
-                    darken(t.danger, 0.75)
-                } else {
-                    t.danger
-                }
-            }
-            Btn::Success => {
-                if hot {
-                    GREEN_HOVER
-                } else {
-                    GREEN
-                }
-            }
-        };
-        let fill = if enabled { fill } else { fill.gamma_multiply(0.5) };
-        ui.painter().rect_filled(rect, 8.0, fill);
-        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, fg);
-    }
-    if enabled {
-        resp.on_hover_cursor(CursorIcon::PointingHand)
-    } else {
-        resp
-    }
+    super::button::Button::new(kind, text).enabled(enabled).show(ui, t)
 }
 
 /// Text button that underlines on hover ("Reset", "Cancel", "Remove").
 fn link(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let text = tr(text);
-    let galley = ui.painter().layout_no_wrap(text.to_string(), bold_font(14.0), color);
+    let galley = ui.painter().layout_no_wrap(text.to_string(), medium(14.0), color);
     let gsize = galley.size();
     let (rect, resp) = ui.allocate_exact_size(gsize + vec2(8.0, 12.0), Sense::click());
     let pos = rect.center() - gsize / 2.0;
@@ -3921,7 +3870,7 @@ fn save_bar(ui: &mut Ui, t: &Theme, st: &mut Ss, acts: &mut Vec<Act>, area: Rect
     );
     let mut bui = ui.new_child(UiBuilder::new().max_rect(bar.shrink2(vec2(10.0, 8.0))).layout(Layout::right_to_left(Align::Center)));
     let saving = st.saving();
-    if btn(&mut bui, t, Btn::Success, if saving { "Saving…" } else { "Save Changes" }, !saving).clicked() {
+    if save_button(&mut bui, t, saving).clicked() {
         acts.push(Act::Save);
     }
     bui.add_space(4.0);

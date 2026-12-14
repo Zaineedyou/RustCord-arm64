@@ -18,10 +18,10 @@
 //!   the overlay is on screen.
 
 use crate::app::RustCord;
-use crate::style::{icon, icon_font, medium, BOLD};
+use crate::style::{bold_font, icon, icon_font, medium};
 use crate::voice_call::{OverlayNames, HANG_UP, VOICE_GREEN};
 use discord::model::{Id, User};
-use eframe::egui::{self, Color32, FontFamily, FontId, Galley};
+use eframe::egui::{self, Color32, FontId, Galley};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -402,10 +402,6 @@ fn round_avatar(bytes: &[u8], size: u32) -> Option<tiny_skia::Pixmap> {
     Some(px)
 }
 
-fn bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(BOLD.into()))
-}
-
 /// Text to copy onto the picture once every shape is drawn: galley, top
 /// left (points) and where it's cut off on the right.
 struct Text {
@@ -446,10 +442,10 @@ fn render(ctx: &egui::Context, view: &View, avatars: &HashMap<Id, Avatar>) -> Op
         };
         let initial = avatar_of(&row.id).is_none().then(|| {
             let c = row.name.chars().next().map_or_else(|| "?".to_string(), |c| c.to_uppercase().to_string());
-            layout(c, bold(if view.large { 13.5 } else { 11.5 }), Color32::WHITE)
+            layout(c, bold_font(if view.large { 13.5 } else { 11.5 }), Color32::WHITE)
         });
         let mark = (row.muted || row.deafened).then(|| layout((if row.deafened { icon::DEAFENED } else { icon::MIC_OFF }).into(), icon_font(12.0), RED));
-        let live = row.streaming.then(|| layout(live_text.clone(), bold(9.5), Color32::WHITE));
+        let live = row.streaming.then(|| layout(live_text.clone(), bold_font(9.5), Color32::WHITE));
         let name = (show_name && !row.name.is_empty()).then(|| layout(row.name.clone(), medium(font_size), if row.speaking { Color32::WHITE } else { Color32::from_rgb(0xdc, 0xdd, 0xde) }));
         let marks_w = mark.as_ref().map_or(0.0, |g| g.size().x + 6.0) + live.as_ref().map_or(0.0, |g| g.size().x + 16.0);
         let pill_w = match (&name, marks_w > 0.0) {
@@ -503,7 +499,7 @@ fn render(ctx: &egui::Context, view: &View, avatars: &HashMap<Id, Avatar>) -> Op
             texts.push(Text { x: x + (size - g.size().x) / 2.0, y: by + (size - g.size().y) / 2.0, galley: g, clip: None });
             x -= size + 4.0;
         }
-        let title = layout(view.title.clone(), bold(12.5), Color32::WHITE);
+        let title = layout(view.title.clone(), bold_font(12.5), Color32::WHITE);
         texts.push(Text { x: PAD + 10.0, y: y + (HEADER_H - title.size().y) / 2.0, galley: title, clip: Some(x + size - 6.0) });
         y += header_h;
     }

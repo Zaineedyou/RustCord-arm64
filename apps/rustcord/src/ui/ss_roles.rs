@@ -336,14 +336,14 @@ impl RustCord {
         let Some((g, role)) = self.store.view_as.filter(|(g, _)| self.current_guild == Some(*g)) else { return };
         let name = self.store.role_name(Some(g), role).unwrap_or_else(|| "@everyone".into());
         let (bg, fg) = self.theme.notice_positive;
+        let hover = self.theme.bg_hover;
         let mut leave = false;
         TopBottomPanel::top("view_as_notice").exact_height(36.0).show_separator_line(false).frame(Frame::none().fill(bg)).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.add_space(12.0);
                 ui.label(egui::RichText::new(trf("You are currently viewing the server as the role {name}", &[("name", &name)])).color(fg));
                 ui.add_space(10.0);
-                let label = egui::RichText::new(tr("Stop Viewing")).color(fg);
-                leave = ui.add(egui::Button::new(label).fill(egui::Color32::TRANSPARENT).stroke(Stroke::new(1.0_f32, fg))).clicked();
+                leave = crate::ui::button::notice_button(ui, "Stop Viewing", fg, hover).clicked();
             });
         });
         if leave {

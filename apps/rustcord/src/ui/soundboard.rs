@@ -6,7 +6,7 @@
 
 use super::SizedOffScreen;
 use crate::app::Altair;
-use crate::style::{icon, icon_font, overlay, Theme};
+use crate::style::{bold_font, icon, icon_font, overlay, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Order, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui};
 use serde_json::Value;
@@ -212,7 +212,10 @@ impl Altair {
         guilds.sort_by(|a, b| (Some(a.0) != call_guild).cmp(&(Some(b.0) != call_guild)).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
         let query = self.soundboard.search.trim().to_lowercase();
         let matches = |s: &Sound| query.is_empty() || s.name.to_lowercase().contains(&query);
-        let usable = |s: &Sound| s.available && (s.guild.is_none() || s.guild == call_guild || nitro);
+        // FakeNitro makes every sound available, as Vencord's does (other
+        // servers' still need Nitro: Discord plays them, not RustCord).
+        let all_available = self.fake_nitro().is_some();
+        let usable = |s: &Sound| (s.available || all_available) && (s.guild.is_none() || s.guild == call_guild || nitro);
         let mut all: HashMap<Id, Sound> = HashMap::new();
         for s in self.soundboard.guild_sounds.values().flatten().chain(defaults.iter()) {
             all.insert(s.id, s.clone());
@@ -282,7 +285,7 @@ impl Altair {
                     if volume_open {
                         ui.add_space(6.0);
                         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-                        ui.painter().text(pos2(row.left() + 4.0, row.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Soundboard Volume"), FontId::new(13.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.text_normal);
+                        ui.painter().text(pos2(row.left() + 4.0, row.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Soundboard Volume"), bold_font(13.0), t.text_normal);
                         let track = Rect::from_min_max(pos2(row.left() + 150.0, row.top() + 3.0), pos2(row.right() - 8.0, row.bottom() - 3.0));
                         let (_, done) = super::voice_menu::paint_slider(ui, &t, egui::Id::new("soundboard_volume_slider"), track, &mut volume, 100.0);
                         volume_done = done;
@@ -306,7 +309,7 @@ impl Altair {
                                 x += 22.0;
                             }
                             let clip = ui.painter_at(h);
-                            super::paint_text_emoji(ui, &clip, pos2(x, h.center().y), crate::i18n::tr(title), FontId::new(13.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.text_muted);
+                            super::paint_text_emoji(ui, &clip, pos2(x, h.center().y), crate::i18n::tr(title), bold_font(13.0), t.text_muted);
                             let cols = 3;
                             let gap = 8.0;
                             let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
@@ -334,7 +337,7 @@ impl Altair {
                                     }
                                     let preview_w = if over && ok { 26.0 } else { 0.0 };
                                     let clip = ui.painter_at(Rect::from_min_max(r.min, pos2(r.right() - 6.0 - preview_w, r.bottom())));
-                                    super::paint_text_emoji(ui, &clip, pos2(x, r.center().y), &s.name, FontId::new(13.5, egui::FontFamily::Name(crate::style::BOLD.into())), fg);
+                                    super::paint_text_emoji(ui, &clip, pos2(x, r.center().y), &s.name, bold_font(13.5), fg);
                                     // Preview: hear it yourself without playing it to the call.
                                     let mut previewed = false;
                                     if preview_w > 0.0 {

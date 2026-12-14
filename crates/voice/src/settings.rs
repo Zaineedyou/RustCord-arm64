@@ -232,7 +232,7 @@ pub fn set_macos_cameras(on: bool) {
 }
 
 /// Whether cameras may be listed and opened on this system.
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 pub(crate) fn cameras_enabled() -> bool {
     !cfg!(target_os = "macos") || MACOS_CAMERAS.load(Ordering::Acquire)
 }

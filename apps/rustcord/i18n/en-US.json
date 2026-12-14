@@ -108,5 +108,6 @@
   "wow, this looks so cool": "wow this looks so cool",
   "your mate": "your pal",
   "{a}, {b} and {c}": "{a}, {b}, and {c}",
-  "{name} doesn’t have any activity to share here": "{name} doesn't have any activity to share here"
+  "{name} doesn’t have any activity to share here": "{name} doesn't have any activity to share here",
+  "{n} Members": {"plural": "n", "one": "{n} Member", "other": "{n} Members"}
 }

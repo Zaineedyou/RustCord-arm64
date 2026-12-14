@@ -5,11 +5,15 @@
 
 use crate::app::Altair;
 use discord::guard::{Kind, Warning};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Order, RichText, Sense, Shape, Stroke};
+use super::button::{Button, Size};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Order, RichText, Shape, Stroke};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-const AMBER: Color32 = Color32::from_rgb(0xf0, 0xb2, 0x32);
+/// Discord's yellow (--yellow-new-50 is hsl(39.4, 100%, 48.6%)), and its
+/// warning icons' --yellow-new-53.
+const YELLOW: Color32 = Color32::from_rgb(248, 163, 0);
+const ICON: Color32 = Color32::from_rgb(234, 152, 0);
 /// A card goes by itself after this long.
 const STAYS: Duration = Duration::from_secs(60);
 
@@ -52,36 +56,45 @@ impl Altair {
         let t = self.theme.clone();
         let mut dismiss: Option<Kind> = None;
         let mut mute: Option<Kind> = None;
+        // Discord's warning notice (its InlineNotice, CSS 354320): 8 px
+        // corners, 12 px in, a 16 px icon 16 px from the text, the title in
+        // 14 px semibold and the text in 14 px, both in the strong colour, a
+        // small secondary button. Its yellow wash is laid on the floating
+        // surface, as this card floats over the app.
+        let fill = t.bg_floating.lerp_to_gamma(YELLOW, 0.08);
+        // The border is the yellow already mixed into the card, not a see-through
+        // yellow: egui centres a frame's stroke on its edge, so half of it lies
+        // outside the fill, and a see-through one let whatever is behind the card
+        // (the letters of a channel topic) show through it.
+        let border = fill.lerp_to_gamma(YELLOW, 0.32);
         egui::Area::new(egui::Id::new("spam_warnings")).order(Order::Tooltip).anchor(Align2::CENTER_TOP, vec2(0.0, 52.0)).show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             for (w, _) in &sw.shown {
                 egui::Frame::none()
-                    .fill(t.bg_floating)
+                    .fill(fill)
                     .rounding(8.0)
-                    .stroke(Stroke::new(1.0_f32, AMBER.gamma_multiply(0.6)))
+                    .stroke(Stroke::new(1.0_f32, border))
                     .shadow(egui::epaint::Shadow { offset: vec2(0.0, 6.0), blur: 18.0, spread: 0.0, color: Color32::from_black_alpha(120) })
-                    .inner_margin(egui::Margin { left: 48.0, right: 16.0, top: 12.0, bottom: 12.0 })
+                    .inner_margin(egui::Margin { left: 12.0 + 16.0 + 16.0, right: 12.0, top: 12.0, bottom: 12.0 })
                     .show(ui, |ui| {
                         ui.set_width(400.0);
-                        // A warning triangle in the margin.
-                        let top = ui.min_rect().left_top() + vec2(-32.0, 2.0);
-                        let tri = vec![pos2(top.x + 10.0, top.y), pos2(top.x + 20.0, top.y + 18.0), pos2(top.x, top.y + 18.0)];
-                        ui.painter().add(Shape::convex_polygon(tri, AMBER, Stroke::NONE));
-                        ui.painter().text(pos2(top.x + 10.0, top.y + 11.0), Align2::CENTER_CENTER, "!", FontId::new(12.0, FontFamily::Name(crate::style::BOLD.into())), Color32::BLACK);
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        // The warning triangle in the margin, on the title's line.
+                        let top = ui.min_rect().left_top() + vec2(-32.0, 1.0);
+                        let tri = vec![pos2(top.x + 8.0, top.y), pos2(top.x + 16.0, top.y + 15.0), pos2(top.x, top.y + 15.0)];
+                        ui.painter().add(Shape::convex_polygon(tri, ICON, Stroke::NONE));
+                        ui.painter().text(pos2(top.x + 8.0, top.y + 9.5), Align2::CENTER_CENTER, "!", crate::style::bold_font(10.0), Color32::BLACK);
 
-                        ui.label(RichText::new(w.title).font(FontId::new(15.0, FontFamily::Name(crate::style::BOLD.into()))).color(t.header_primary));
-                        ui.add_space(2.0);
-                        ui.add(egui::Label::new(RichText::new(&w.text).size(13.0).color(t.text_normal)).wrap());
-                        ui.add_space(4.0);
+                        ui.label(RichText::new(w.title).font(crate::style::bold_font(14.0)).color(t.header_primary));
+                        ui.add(egui::Label::new(RichText::new(&w.text).size(14.0).color(t.header_primary)).wrap());
+                        ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            let got = egui::Button::new(RichText::new(crate::i18n::tr("Got it")).font(crate::style::medium(13.0)).color(Color32::BLACK)).fill(AMBER).rounding(6.0);
-                            if ui.add(got).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            ui.spacing_mut().item_spacing.x = 16.0;
+                            if Button::secondary("Got it").size(Size::Sm).show(ui, &t).clicked() {
                                 dismiss = Some(w.kind);
                             }
-                            let quiet = ui
-                                .add(egui::Label::new(RichText::new(crate::i18n::tr("Don't warn me about this again")).size(12.0).color(t.text_muted)).sense(Sense::click()))
-                                .on_hover_text(crate::i18n::tr("For the rest of this session. Spam Warnings can be switched off in Settings → Experimental."))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let quiet = super::button::text_button(ui, "Don't warn me about this again", 14.0, t.header_primary)
+                                .on_hover_text(crate::i18n::tr("For the rest of this session. Spam Warnings can be switched off in Settings → Experimental."));
                             if quiet.clicked() {
                                 mute = Some(w.kind);
                             }

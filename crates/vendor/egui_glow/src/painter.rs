@@ -32,6 +32,11 @@ pub static TEXT_LCD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::
 /// with it off.
 pub static TEXT_GRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// RustCord: while set when the painter is made, every shape's edges are built
+/// on the CPU, as egui does, instead of in the fragment shader (see
+/// `epaint::GpuShape`). For comparisons.
+pub static CPU_SHAPES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// RustCord: what has been painted since start, for the perf log.
 pub static PAINTED: PaintCounts = PaintCounts::new();
 
@@ -43,12 +48,31 @@ pub struct PaintCounts {
     pub draws: std::sync::atomic::AtomicU64,
     /// Vertices sent to the GPU.
     pub vertices: std::sync::atomic::AtomicU64,
+    /// Microseconds the UI thread spent, by step: comparing a frame with the
+    /// one on screen, tessellating, painting (uploads + GL calls), presenting.
+    pub check_us: std::sync::atomic::AtomicU64,
+    pub tessellate_us: std::sync::atomic::AtomicU64,
+    pub paint_us: std::sync::atomic::AtomicU64,
+    pub swap_us: std::sync::atomic::AtomicU64,
 }
 
 impl PaintCounts {
     const fn new() -> Self {
         use std::sync::atomic::AtomicU64;
-        Self { frames: AtomicU64::new(0), draws: AtomicU64::new(0), vertices: AtomicU64::new(0) }
+        Self {
+            frames: AtomicU64::new(0),
+            draws: AtomicU64::new(0),
+            vertices: AtomicU64::new(0),
+            check_us: AtomicU64::new(0),
+            tessellate_us: AtomicU64::new(0),
+            paint_us: AtomicU64::new(0),
+            swap_us: AtomicU64::new(0),
+        }
+    }
+
+    /// Adds the time since `start` to one of the step counters.
+    pub fn add_time(counter: &std::sync::atomic::AtomicU64, start: std::time::Instant) {
+        counter.fetch_add(start.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -121,6 +145,8 @@ pub struct Painter {
     /// Altair: see the fragment shader.
     u_font: Option<glow::UniformLocation>,
     u_font_texel: Option<glow::UniformLocation>,
+    /// Altair: physical pixels per point, for [`egui::epaint::GpuShape`] edges.
+    u_pixels_per_point: Option<glow::UniformLocation>,
     /// Altair: OpenGL 3.3's dual-source blending, for LCD text.
     dual_source: bool,
     /// Altair: the font texture's size in texels.
@@ -273,15 +299,19 @@ impl Painter {
             let u_sampler = gl.get_uniform_location(program, "u_sampler").unwrap();
             let u_font = gl.get_uniform_location(program, "u_font");
             let u_font_texel = gl.get_uniform_location(program, "u_font_texel");
+            let u_pixels_per_point = gl.get_uniform_location(program, "u_pixels_per_point");
 
             let vbo = gl.create_buffer()?;
 
             let a_pos_loc = gl.get_attrib_location(program, "a_pos").unwrap();
             let a_tc_loc = gl.get_attrib_location(program, "a_tc").unwrap();
             let a_srgba_loc = gl.get_attrib_location(program, "a_srgba").unwrap();
+            // RustCord: the GpuShape attributes.
+            let a_extent_loc = gl.get_attrib_location(program, "a_extent");
+            let a_shape_loc = gl.get_attrib_location(program, "a_shape");
 
             let stride = std::mem::size_of::<Vertex>() as i32;
-            let buffer_infos = vec![
+            let mut buffer_infos = vec![
                 vao::BufferInfo {
                     location: a_pos_loc,
                     vector_size: 2,
@@ -307,6 +337,29 @@ impl Painter {
                     offset: offset_of!(Vertex, color) as i32,
                 },
             ];
+            // RustCord: with both attributes and the uniform there, the
+            // tessellator hands rounded rectangles and shadows to the shader.
+            if let (Some(a_extent_loc), Some(a_shape_loc), Some(_)) = (a_extent_loc, a_shape_loc, &u_pixels_per_point) {
+                use egui::epaint::GpuShape;
+                let shape = offset_of!(Vertex, shape);
+                buffer_infos.push(vao::BufferInfo {
+                    location: a_extent_loc,
+                    vector_size: 2,
+                    data_type: glow::FLOAT,
+                    normalized: false,
+                    stride,
+                    offset: (shape + offset_of!(GpuShape, extent)) as i32,
+                });
+                buffer_infos.push(vao::BufferInfo {
+                    location: a_shape_loc,
+                    vector_size: 2,
+                    data_type: glow::UNSIGNED_SHORT,
+                    normalized: false,
+                    stride,
+                    offset: (shape + offset_of!(GpuShape, radius)) as i32,
+                });
+                egui::epaint::tessellator::GPU_SHAPES.store(!CPU_SHAPES.load(std::sync::atomic::Ordering::Relaxed), std::sync::atomic::Ordering::Relaxed);
+            }
             let vao = crate::vao::VertexArrayObject::new(&gl, vbo, buffer_infos);
 
             let element_array_buffer = gl.create_buffer()?;
@@ -321,6 +374,7 @@ impl Painter {
                 u_sampler,
                 u_font,
                 u_font_texel,
+                u_pixels_per_point,
                 dual_source,
                 font_tex_size: [1, 1],
                 is_webgl_1,
@@ -411,6 +465,7 @@ impl Painter {
             self.gl
                 .uniform_2_f32(Some(&self.u_screen_size), width_in_points, height_in_points);
             self.gl.uniform_1_i32(Some(&self.u_sampler), 0);
+            self.gl.uniform_1_f32(self.u_pixels_per_point.as_ref(), pixels_per_point);
             self.gl.active_texture(glow::TEXTURE0);
 
             self.vao.bind(&self.gl);

@@ -21,6 +21,7 @@ fn main() {
     system_dlls_only();
     let opts = Options::from_args();
     init_com();
+    set_header(&format!("Uninstall · Version {VERSION}"), &[]);
     let Ok(me) = std::env::current_exe() else { std::process::exit(1) };
 
     let Some(dir) = opts.remove.clone() else {
@@ -28,16 +29,22 @@ fn main() {
         let Some(dir) = me.parent().map(|p| p.to_path_buf()) else { std::process::exit(1) };
         let mut delete_data = opts.delete_data;
         if !opts.silent {
-            let running = if running_from(&dir).is_empty() { "" } else { "\n\nAltair is open: it is closed first." };
+            let running = if running_from(&dir).is_empty() { String::new() } else { format!("\n\n{APP} is open and will be closed first.") };
             let page = Page::new(Icon::App, format!("Remove {APP}?"), format!("This removes {APP} and its shortcuts from this computer.{running}"))
+                .toggle(1, "Also delete my data", "Settings, cache and saved logins, which are logged out too", delete_data)
                 .button(REMOVE, "Remove")
                 .button(CANCEL, "Cancel")
-                .checkbox("Also delete my settings, cache and saved login", delete_data);
-            let (button, ticked) = show(page);
+                .danger();
+            let (button, toggles) = show(page);
             if button != REMOVE {
                 return;
             }
-            delete_data = ticked;
+            delete_data = toggles.first().copied().unwrap_or(false);
+            // A debug build can show its windows without removing anything.
+            if cfg!(debug_assertions) && std::env::var_os("RUSTCORD_SETUP_PREVIEW").is_some() {
+                info(&format!("{APP} was removed"), "Your settings and login are kept, in case you install it again.");
+                return;
+            }
         }
         // Deleting the saved login also ends those sessions at Discord, while
         // Altair is still here to do it: a token left anywhere stops working.
@@ -73,7 +80,7 @@ fn main() {
         std::process::exit(1);
     }
     close_running(&dir);
-    let files: Vec<_> = [EXE, UNINSTALLER].iter().flat_map(|name| ["exe", "old", "new"].map(|ext| dir.join(name).with_extension(ext))).collect();
+    let files: Vec<_> = [EXE, UNINSTALLER].iter().flat_map(|name| ["exe", "old", "old2", "new"].map(|ext| dir.join(name).with_extension(ext))).collect();
     let mut removed = false;
     for attempt in 0..40 {
         // (The first stage needs a moment to exit and let go of its file.)

@@ -6,10 +6,11 @@
 // RustCord changes: RustCord's 5 s keyframe interval; a preview at most 1280 wide and 15
 // pictures a second, delivered as RGBA; the software encoder receives I420 from GStreamer
 // instead of BGRA; GStreamer older than 1.22 (no `videoconvertscale`) scales, then converts;
-// stream statistics name the encoder.
+// stream statistics name the encoder; cameras (`camera_linux.rs`) as a source.
 //! Bounded capture/scale/encode pipeline; also exercised with an offline video source.
 use super::{
-    KEYFRAME_SECONDS, MAX_ENCODED_BYTES, MAX_RAW_BYTES, PREVIEW_WIDTH, Settings, preview_size,
+    KEYFRAME_SECONDS, MAX_ENCODED_BYTES, MAX_RAW_BYTES, PREVIEW_WIDTH, Settings, SourceId,
+    preview_size,
 };
 use crate::stats::Engine;
 use ::gstreamer as gst;
@@ -113,6 +114,11 @@ impl Mode {
     pub(super) fn shares_gl_frames(self) -> bool {
         self == Self::Nvidia
     }
+    /// Whether this mode takes a camera's pictures: those are in ordinary memory and small,
+    /// so they are scaled and converted on the CPU whatever encodes them.
+    pub(super) fn takes_cameras(self) -> bool {
+        !matches!(self, Self::Va | Self::Nvidia)
+    }
     /// Whether the scaler applies PipeWire's crop rectangle: vapostproc always does,
     /// videoconvertscale only after GStreamer 1.29.2, and the GL mixer never does.
     pub(super) fn applies_crop(self) -> bool {
@@ -141,6 +147,7 @@ pub(super) struct Capture {
     pub frames: app::AppSink,
     pub preview: app::AppSink,
     failed: Arc<AtomicBool>,
+    source_failed: Arc<AtomicBool>,
     changed: Arc<tokio::sync::Notify>,
     preview_gate: gst::Element,
     visible: Arc<AtomicU64>,
@@ -153,7 +160,8 @@ impl Drop for Capture {
     }
 }
 impl Capture {
-    /// `source` is either the approved PipeWire node, an X11 desktop or a test source.
+    /// `source` is either the approved PipeWire node, an X11 desktop, a camera or a test
+    /// source.
     /// `has_capacity` is asked for every picture that would be encoded; while it says no,
     /// pictures are dropped before the encoder, which then never references a lost one.
     #[allow(clippy::too_many_arguments)] // One pipeline and its existing media gates.
@@ -183,6 +191,18 @@ impl Capture {
             PREVIEW_WIDTH,
         );
         let preview_size = format!("width={preview_width},height={preview_height}");
+        // Cameras come in several colour ranges and matrices (Motion JPEG is full range), and
+        // viewers assume WebRTC's: limited-range BT.601. By way of RGB, because GStreamer
+        // leaves the range as it is between two YUV pictures with the same matrix.
+        let yuv = |format: &str| {
+            if matches!(settings.source, SourceId::Camera(_)) {
+                format!(
+                    "video/x-raw,format=BGRx,{size} ! videoconvert ! video/x-raw,format={format},{size},colorimetry=bt601"
+                )
+            } else {
+                format!("video/x-raw,format={format},{size}")
+            }
+        };
         let convert_scale = convert_scale();
         let (scale, preview_scale) = match mode {
             Mode::Va => (
@@ -205,7 +225,7 @@ impl Capture {
             ),
             // CPU scaling avoids mixing VAMemory and legacy VASurface buffers.
             Mode::VaCopy | Mode::VaLegacy => (
-                format!("{convert_scale} ! video/x-raw,format=NV12,{size}"),
+                format!("{convert_scale} ! {}", yuv("NV12")),
                 format!("{convert_scale} ! video/x-raw,format=RGBA,{preview_size}"),
             ),
             Mode::NvidiaCopy => (
@@ -214,7 +234,7 @@ impl Capture {
             ),
             // OpenH264 takes I420: GStreamer's conversion replaces a pass over BGRA in Rust.
             Mode::Software => (
-                format!("{convert_scale} ! video/x-raw,format=I420,{size}"),
+                format!("{convert_scale} ! {}", yuv("I420")),
                 format!("{convert_scale} ! video/x-raw,format=RGBA,{preview_size}"),
             ),
         };
@@ -261,12 +281,24 @@ impl Capture {
         // so GstBaseSrc would hold every live picture after the first.
         pipeline.use_clock(Some(&gst::SystemClock::obtain()));
         let failed = Arc::new(AtomicBool::new(false));
+        let source_failed = Arc::new(AtomicBool::new(false));
         let changed = Arc::new(tokio::sync::Notify::new());
         let bus = pipeline.bus().ok_or(UNAVAILABLE)?;
         bus.set_sync_handler({
             let failed = failed.clone();
+            let source_failed = source_failed.clone();
+            let source = source.downgrade();
             let changed = changed.clone();
             move |_, message| {
+                // A source also reports an encoder that refused its pictures, but not as a
+                // resource error: those are its own (busy, unplugged).
+                if let gst::MessageView::Error(error) = message.view()
+                    && error.error().is::<gst::ResourceError>()
+                    && let (Some(from), Some(source)) = (message.src(), source.upgrade())
+                    && (from == source.upcast_ref::<gst::Object>() || from.has_as_ancestor(&source))
+                {
+                    source_failed.store(true, Ordering::Release);
+                }
                 if matches!(
                     message.view(),
                     gst::MessageView::Error(_) | gst::MessageView::Eos(_)
@@ -355,6 +387,7 @@ impl Capture {
             frames,
             preview,
             failed,
+            source_failed,
             changed,
             preview_gate,
             visible,
@@ -391,6 +424,10 @@ impl Capture {
     }
     pub(super) fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
+    }
+    /// Whether it was the source itself that failed, not what encodes its pictures.
+    pub(super) fn source_failed(&self) -> bool {
+        self.source_failed.load(Ordering::Acquire)
     }
     /// The shown size of this pipeline's latest source buffer, in modes that apply crops.
     /// `None` until a buffer arrives, so raw caps never resize a cropped window cast.

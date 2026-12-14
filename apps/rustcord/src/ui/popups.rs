@@ -3,10 +3,10 @@
 use super::{expression, paint_avatar};
 use crate::app::Altair;
 use crate::features::PickerTarget;
-use crate::style::{bold, icon_font};
+use crate::style::{bold, bold_font, icon_font};
 use discord::model::{channel_kind, Id};
 use eframe::egui::{
-    self, epaint::Shadow, pos2, vec2, Align, Align2, Button, Color32, FontId, Frame, Key, Label, Layout, Margin,
+    self, epaint::Shadow, pos2, vec2, Align, Align2, Color32, FontId, Frame, Key, Label, Layout, Margin,
     Order, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
 };
 
@@ -160,6 +160,15 @@ impl Altair {
         // just above the tag dialog).
         let order = if matches!(picker.target, PickerTarget::Settings { .. } | PickerTarget::ProfileBio) { Order::Tooltip } else { Order::Foreground };
         let channel = picker.target.channel(self.compose.poll.as_ref());
+        // (FakeNitro unlocks what goes into a message, not reactions. A
+        // forum's settings take Unicode emoji and the server's own, animated
+        // ones too: other servers' aren't shown, as in Discord's picker for
+        // community content.)
+        let rules = match picker.target {
+            PickerTarget::Insert { .. } => self.message_emoji_rules(channel),
+            PickerTarget::Settings { .. } => crate::features::EmojiRules { nitro: true, external: false, ..self.emoji_rules(channel) },
+            _ => self.emoji_rules(channel),
+        };
         // Its lists: your frecency settings and the server's top emoji.
         let guild = channel.and_then(|c| self.store.channels.get(&c)).and_then(|c| c.guild_id);
         self.want_frecency();
@@ -189,9 +198,12 @@ impl Altair {
                         let rects = expression::panel_rects(full, false, true);
                         ui.painter().hline(full.x_range(), rects.body().top(), Stroke::new(1.0_f32, t.border_subtle));
                         let hint = if reacting { crate::i18n::tr("Find the perfect reaction") } else { crate::i18n::tr("Find the perfect emoji") };
-                        picked = self.emoji_panel(ui, &t, &rects, "react", channel, &mut search, &mut shown, hint, first_frame);
+                        picked = self.emoji_panel(ui, &t, &rects, "react", rules, reacting, &mut search, &mut shown, hint, first_frame);
                     });
             });
+        // (Enter belongs to the picker's search box while it's open: a
+        // dialog underneath, such as a forum tag's, mustn't take it too.)
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
 
         if let Some(p) = self.emoji_picker.as_mut() {
             p.search = search;
@@ -238,7 +250,8 @@ impl Altair {
             let Some(g) = self.store.guilds.get(gid) else { continue };
             for row in self.store.channel_rows(*gid) {
                 if let crate::store::ChannelRow::Channel { id, name, kind, .. } = row {
-                    if channel_kind::is_text(kind) {
+                    // (Not a channel ShowHiddenChannels lists locked.)
+                    if channel_kind::is_text(kind) && self.store.channels.get(&id).is_some_and(|c| !self.store.is_hidden(c)) {
                         dests.push((id, format!("#{name}"), g.guild.name.clone(), None, false));
                     }
                 }
@@ -314,12 +327,9 @@ impl Altair {
                 ui.add_space(12.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let can_send = f.target.is_some();
-                    let send_btn = ui.add_enabled(
-                        can_send,
-                        Button::new(RichText::new(crate::i18n::tr("Send")).color(Color32::WHITE)).fill(t.accent).min_size(vec2(90.0, 36.0)),
-                    );
-                    send |= send_btn.clicked();
-                    cancel |= ui.add(Button::new(crate::i18n::tr("Cancel")).frame(false).min_size(vec2(70.0, 36.0))).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    send |= super::button::Button::primary("Send").enabled(can_send).show(ui, &t).clicked();
+                    cancel |= super::button::text_button(ui, "Cancel", 14.0, t.header_primary).clicked();
                 });
             });
         // Clicking off the dialog closes it, unless a message is typed in.
@@ -515,11 +525,7 @@ impl Altair {
                             }
                             if member {
                                 ui.add_space(4.0);
-                                let b = ui.add_sized(
-                                    [ui.available_width(), 36.0],
-                                    Button::new(bold(crate::i18n::tr("Go to Server")).size(14.0).color(Color32::WHITE)).fill(Color32::from_rgb(0x24, 0x80, 0x46)).rounding(8.0),
-                                );
-                                go = b.clicked();
+                                go = super::button::Button::new(super::button::Look::Positive, "Go to Server").width(ui.available_width()).show(ui, &t).clicked();
                             }
                         });
                     });
@@ -580,7 +586,7 @@ impl Altair {
     /// from discovery).
     pub fn sticker_popout_ui(&mut self, ctx: &egui::Context) {
         let Some(p) = self.sticker_popout.as_ref() else { return };
-        let (item, channel, opened, show_more) = (p.sticker.clone(), p.channel, p.opened, p.show_more);
+        let (item, channel, opened, show_more, fake) = (p.sticker.clone(), p.channel, p.opened, p.show_more, p.fake);
         // Follow the sticker as the chat scrolls; out of view: close.
         let frame = ctx.cumulative_pass_nr();
         let anchor = match ctx.data(|d| d.get_temp::<(Rect, u64)>(egui::Id::new("sticker_popout_anchor"))) {
@@ -640,10 +646,11 @@ impl Altair {
         const W: f32 = 288.0;
         const PAD: f32 = 16.0;
         const INNER: f32 = W - 2.0 * PAD;
-        let semibold = |size: f32| FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()));
         let (mut view_pack, mut get_nitro, mut go_guild, mut toggle_more) = (false, false, None, false);
-        // Discord's 48 px row: the sticker, then its name over a line of text.
+        // Discord's 48 px row: the sticker, then its name over a line of text
+        // (FakeNitro's notice after it, as Vencord adds it).
         let header = |ui: &mut Ui, text: &str| {
+            let text = if fake { format!("{text} {}", crate::i18n::tr(super::fake_nitro::STICKER_NOTICE)) } else { text.to_string() };
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 let (r, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
@@ -651,7 +658,7 @@ impl Altair {
                 ui.vertical(|ui| {
                     ui.set_width(INNER - 58.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.add(Label::new(RichText::new(&item.name).font(semibold(16.0)).color(t.header_primary)).truncate());
+                    ui.add(Label::new(RichText::new(&item.name).font(bold_font(16.0)).color(t.header_primary)).truncate());
                     ui.label(RichText::new(text).size(14.0).color(t.text_normal));
                 });
             });
@@ -691,7 +698,7 @@ impl Altair {
                         StickerKind::Pack(pack) => {
                             Frame::none().inner_margin(PAD).show(ui, |ui| {
                                 ui.set_width(INNER);
-                                ui.label(RichText::new(&item.name).font(semibold(16.0)).color(t.header_primary));
+                                ui.label(RichText::new(&item.name).font(bold_font(16.0)).color(t.header_primary));
                                 ui.add_space(2.0);
                                 let pack_name = pack.as_ref().and_then(|p| p["name"].as_str()).unwrap_or("Discord");
                                 let line = match pack {
@@ -762,7 +769,7 @@ impl Altair {
                                     }
                                     ui.vertical(|ui| {
                                         ui.spacing_mut().item_spacing.y = 0.0;
-                                        let name_resp = ui.add(Label::new(RichText::new(&name).font(semibold(16.0)).color(t.header_primary)).truncate().sense(Sense::click()));
+                                        let name_resp = ui.add(Label::new(RichText::new(&name).font(bold_font(16.0)).color(t.header_primary)).truncate().sense(Sense::click()));
                                         // One of yours: the icon and name go to it.
                                         if *joined {
                                             let a = icon_resp.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -800,7 +807,7 @@ impl Altair {
                                 toggle_more = ui
                                     .horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 4.0;
-                                        let l = ui.add(Label::new(RichText::new(crate::i18n::tr("Show More Stickers")).font(semibold(12.0)).color(t.interactive_normal)).sense(Sense::click()));
+                                        let l = ui.add(Label::new(RichText::new(crate::i18n::tr("Show More Stickers")).font(bold_font(12.0)).color(t.interactive_normal)).sense(Sense::click()));
                                         // Chevron down when open, right when closed.
                                         let chevron = if show_more { "\u{E70D}" } else { "\u{E76C}" };
                                         let c = ui.add(Label::new(RichText::new(chevron).font(icon_font(12.0)).color(t.interactive_normal)).sense(Sense::click()));

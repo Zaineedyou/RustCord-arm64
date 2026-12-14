@@ -6,7 +6,7 @@
 
 use crate::app::Altair;
 use crate::backend::Command;
-use crate::style::{icon_font, rgba, Theme};
+use crate::style::{bold_font, icon_font, rgba, Theme};
 use crate::ui::SizedOffScreen;
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Frame, Margin, Order, Rect, RichText, Sense, Stroke, Ui};
@@ -1002,9 +1002,16 @@ impl Altair {
         }
         let Some(user) = self.store.me_id() else { return };
         self.spotify_at = Some(Instant::now());
-        let share = self.discord_setting("show_current_game", true);
+        let share = self.sharing_activity();
         let fresh = std::mem::take(&mut self.spotify_fresh);
         self.backend.send(Command::SpotifyPoll { share, user, fresh });
+    }
+
+    /// Discord's "Share my activity" is on, as far as is known: not until the
+    /// account's settings have arrived (READY doesn't carry them), so a game
+    /// already running at start-up isn't shown while the answer is on its way.
+    pub fn sharing_activity(&self) -> bool {
+        matches!(self.api_results.get("us:settings"), Some(Ok(_))) && self.discord_setting("show_current_game", true)
     }
 
     /// Put the games' Rich Presence in your presence, unless "Share your detected
@@ -1021,7 +1028,7 @@ impl Altair {
         const RPC_WINDOW: Duration = Duration::from_secs(20);
         const MAX_GAMES: usize = 4;
         self.sync_detected_game();
-        let share = self.discord_setting("show_current_game", true);
+        let share = self.sharing_activity();
         let mut now: Vec<(String, serde_json::Value)> = if share { self.rpc_activities.values().rev().take(MAX_GAMES).cloned().collect() } else { Vec::new() };
         now.reverse();
         if self.rpc_sent.as_ref() == Some(&now) {
@@ -1053,6 +1060,11 @@ impl Altair {
     pub fn rpc_tick(&mut self) {
         if self.rpc_due.is_some_and(|due| due <= Instant::now()) {
             self.sync_rpc_presence();
+        }
+        // Your settings didn't load (see `sharing_activity`): ask again. (The
+        // answer sets the next try, or clears it.)
+        if self.conn == crate::app::ConnState::Online && self.settings_retry.is_some_and(|(at, _)| at <= Instant::now()) && !self.api_busy("us:settings") {
+            self.api("us:settings", reqwest::Method::GET, "/users/@me/settings", None);
         }
     }
 
@@ -1092,6 +1104,7 @@ impl Altair {
         if !self.voice_ui.prefs.disabled_videos.remove(&user.0) {
             self.voice_ui.prefs.disabled_videos.insert(user.0);
         }
+        self.camera.set_hidden(&self.voice_ui.prefs.disabled_videos);
         self.voice_ui.changed();
     }
 
@@ -1176,7 +1189,7 @@ impl Altair {
     /// suppresses noise with RNNoise. Closes on a click outside or Esc.
     fn noise_suppression_popout(&mut self, ctx: &egui::Context, button: Rect) {
         let t = self.theme.clone();
-        let strong = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+        let strong = bold_font(14.0);
         let mut on = self.voice_ui.prefs.voice_isolation;
         // Like Discord's, a test in the call deafens you. Undeafening ends
         // the test; a test that ends by itself undeafens you.
@@ -1206,12 +1219,7 @@ impl Altair {
                     ui.label(RichText::new(crate::i18n::tr(NOISE_TEXT)).size(14.0).color(t.text_normal));
                     ui.label(RichText::new(crate::i18n::tr("Mic Test")).font(strong.clone()).color(t.header_primary));
                     ui.horizontal(|ui| {
-                        let label = crate::i18n::tr(if testing { "Stop" } else { "Test" });
-                        let b = egui::Button::new(RichText::new(label).font(crate::style::medium(14.0)).color(t.header_primary))
-                            .fill(crate::style::overlay(0.12))
-                            .rounding(8.0)
-                            .min_size(vec2(60.0, 32.0));
-                        let mut r = ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let mut r = crate::ui::button::Button::secondary(if testing { "Stop" } else { "Test" }).size(crate::ui::button::Size::Sm).show(ui, &t);
                         if !testing && self.voice.is_some() {
                             r = r.on_hover_text(crate::i18n::tr("You'll be muted and deafened in your voice session during Mic Testing."));
                         }
@@ -1692,7 +1700,7 @@ impl Altair {
         } else {
             (crate::i18n::tr("RTC Connecting…"), VOICE_YELLOW)
         };
-        let bold = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+        let bold = bold_font(14.0);
         let label_w = ui.painter().layout_no_wrap(label.into(), bold.clone(), color).size().x;
         let status = Rect::from_min_size(pos2(rect.left(), rect.top() + 1.0), vec2(label_w + 30.0, 22.0));
         let sresp = ui.interact(status, egui::Id::new("voice_status"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1869,7 +1877,7 @@ impl Altair {
                         ping_graph(ui, t, &pings);
                         ui.add_space(10.0);
                         let title = server.unwrap_or_else(|| crate::i18n::tr("Voice server").into());
-                        ui.label(RichText::new(title).font(FontId::new(15.0, egui::FontFamily::Name(crate::style::BOLD.into()))).color(t.header_primary));
+                        ui.label(RichText::new(title).font(bold_font(15.0)).color(t.header_primary));
                         ui.add_space(2.0);
                         let ms = |v: Option<u64>| v.map_or_else(|| "–".to_string(), |v| format!("{v} ms"));
                         for (name, value) in [(crate::i18n::tr("Average ping"), ms(average)), (crate::i18n::tr("Last ping"), ms(last.map(u64::from)))] {

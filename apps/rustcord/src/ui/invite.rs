@@ -6,9 +6,9 @@
 
 use crate::app::Altair;
 use crate::backend::Command;
-use crate::style::{icon, icon_font, medium, rgba, Theme, BOLD};
+use crate::style::{bold_font, icon, icon_font, medium, rgba, Theme};
 use discord::model::{channel_kind, Id, User};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Key, Order, Rect, ScrollArea, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Key, Order, Rect, ScrollArea, Sense, Stroke, Ui};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
@@ -61,10 +61,6 @@ pub struct InviteModal {
 struct Pick {
     user: User,
     dm: Option<Id>,
-}
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(BOLD.into()))
 }
 
 /// One line of text cut with "…" to `max_w`.
@@ -227,7 +223,7 @@ impl Altair {
             }
 
             // Header: title, then "Recipients will land in <icon> channel".
-            line(&p, pos2(left, rect.top() + 25.0), Align2::LEFT_TOP, &crate::i18n::trf("Invite friends to {place}", &[("place", &place)]), strong(20.0), t.header_primary, 394.0);
+            line(&p, pos2(left, rect.top() + 25.0), Align2::LEFT_TOP, &crate::i18n::trf("Invite friends to {place}", &[("place", &place)]), bold_font(20.0), t.header_primary, 394.0);
             let sub_y = rect.top() + 67.0;
             let lead = p.text(pos2(left, sub_y), Align2::LEFT_CENTER, crate::i18n::tr("Recipients will land in"), FontId::proportional(16.0), t.interactive_normal);
             if let Some(c) = &channel {
@@ -293,7 +289,7 @@ impl Altair {
                             super::paint_avatar(ui, av, Some(super::avatar_uri(&pick.user, 64, resp.hovered())), pick.user.display_name());
                             let btn = Rect::from_min_size(pos2(row.right() - 8.0 - 60.0, r.top() + 8.0), vec2(60.0, 32.0));
                             let text_w = btn.left() - 12.0 - (av.right() + 10.0);
-                            line(ui.painter(), pos2(av.right() + 10.0, r.top() + 6.0), Align2::LEFT_TOP, pick.user.display_name(), strong(16.0), t.text_normal, text_w);
+                            line(ui.painter(), pos2(av.right() + 10.0, r.top() + 6.0), Align2::LEFT_TOP, pick.user.display_name(), bold_font(16.0), t.text_normal, text_w);
                             line(ui.painter(), pos2(av.right() + 10.0, r.top() + 27.0), Align2::LEFT_TOP, &pick.user.username, FontId::proportional(12.0), t.text_muted, text_w);
                             let state = m.sent.get(&pick.user.id).copied();
                             let br = ui.interact(btn, egui::Id::new(("invite_send", pick.user.id)), if state.is_none() { Sense::click() } else { Sense::hover() });
@@ -410,7 +406,7 @@ impl Altair {
 #[allow(clippy::too_many_arguments)]
 fn settings_view(ui: &mut Ui, p: &egui::Painter, rect: Rect, left: f32, inner_w: f32, draft: &mut (u32, u32, bool), dropdown: &mut Option<u8>, t: &Theme) -> Option<bool> {
     let mut result = None;
-    p.text(pos2(left, rect.top() + 37.0), Align2::LEFT_CENTER, crate::i18n::tr("Server invite link settings"), strong(20.0), t.header_primary);
+    p.text(pos2(left, rect.top() + 37.0), Align2::LEFT_CENTER, crate::i18n::tr("Server invite link settings"), bold_font(20.0), t.header_primary);
     let mut fields: Vec<(u8, Rect)> = Vec::new();
     for (k, (label, y)) in [("Expire After", 73.0), ("Max Number of Uses", 161.0)].into_iter().enumerate() {
         let k = k as u8;

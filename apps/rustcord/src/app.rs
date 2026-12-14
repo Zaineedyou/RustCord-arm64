@@ -3,7 +3,7 @@
 
 use crate::backend::{Backend, Command, Event};
 use crate::store::Store;
-use crate::style::{self, Theme};
+use crate::style::{bold_font, self, Theme};
 use discord::gateway::GatewayEvent;
 use discord::model::{
     AllowedMentions, Id, LocalMeta, Message, MessageReference, OutgoingMessage, ReactionEmoji,
@@ -30,6 +30,9 @@ pub enum ConnState {
     Reconnecting(String),
     Failed(String),
 }
+
+/// Fetched profiles kept at once (see `App::trim_profiles`).
+const PROFILES_KEPT: usize = 300;
 
 #[derive(Default)]
 pub struct LoginState {
@@ -86,6 +89,21 @@ pub struct EditState {
 
 /// Stand-in "server" ID for the Favourites server (no real guild has it).
 pub const FAVORITES: Id = Id(1);
+
+/// Passed to the RustCord a restart starts: it replaces the one running
+/// (which is quitting) rather than asking it to show its window.
+pub const REPLACE_RUNNING: &str = "--replace";
+
+/// Whether this RustCord takes part in the single-instance hand-over (a
+/// second launch shows the running one's window and ends, see `main`). A
+/// demo (`--demo`), a test window (`RUSTCORD_KEEP_OTHERS`) or a developer
+/// build (`cargo run`) neither hands a launch over to a running RustCord nor
+/// takes one over from a launch: they start, and are replaced, as before.
+pub fn single_instance() -> bool {
+    !cfg!(debug_assertions)
+        && std::env::var_os("RUSTCORD_KEEP_OTHERS").is_none()
+        && !std::env::args().any(|a| a == "--demo")
+}
 
 /// Where the system keeps saved logins (the `keyring` crate's store), as the
 /// log names it.
@@ -160,6 +178,8 @@ pub struct Altair {
     pub theme_status: String,
     pub theme_input: String,
     pub quick_css_input: String,
+    /// Settings → Rencord Plugins: its search and filter.
+    pub plugin_search: crate::ui::plugin_search::PluginSearch,
 
     pub current_guild: Option<Id>,
     pub current_channel: Option<Id>,
@@ -266,6 +286,9 @@ pub struct Altair {
     pub guild_pages: crate::ui::guild_pages::GuildPages,
     /// Text to send once a newly opened DM channel arrives.
     pub pending_dm: Option<(Id, String)>,
+    /// A call (with the camera: true) to start once a newly opened DM
+    /// channel with this user arrives.
+    pub pending_dm_call: Option<(Id, bool)>,
     pub audio: crate::audio::AudioPlayer,
     /// The inline video that is playing (one at a time), and its channel.
     pub video_player: Option<crate::video_player::VideoPlayer>,
@@ -369,6 +392,9 @@ pub struct Altair {
     /// Set while a message's text is drawn to end its last line with
     /// "(edited)"; still set afterwards if the text didn't end in a line.
     pub edited_suffix: std::cell::Cell<bool>,
+    /// Set while a message's text is drawn with FakeNitro's links as emoji
+    /// (see `ui::fake_nitro`).
+    pub fake_nitro_text: std::cell::RefCell<Option<crate::ui::fake_nitro::FakeText>>,
     /// Set when a line of markdown wrapped onto a second row (an embed
     /// whose text wraps is as wide as it can be).
     pub markup_wrapped: std::cell::Cell<bool>,
@@ -397,11 +423,14 @@ pub struct Altair {
     pub inbox_opened_frame: u64,
     /// GIF picker: (search text, results for that search).
     pub gif_picker: Option<crate::features::GifPicker>,
-    /// Trending GIFs from the last fetch (the picker shows them at once).
+    /// Trending GIFs from the last fetch (the Trending page shows them at once).
     pub gif_trending: Option<Vec<discord::model::Gif>>,
     /// Answers to `api()` calls by tag, and the tags still in flight.
     pub api_results: HashMap<String, Result<Value, String>>,
     pub api_pending: HashSet<String>,
+    /// Tags asked for again with `api_refresh`: a failed answer leaves the
+    /// one on screen.
+    pub api_refreshing: HashSet<String>,
     pub profile_requested: HashSet<(Id, Option<Id>)>,
     /// User panel mic / headphone buttons.
     pub self_mute: bool,
@@ -430,6 +459,9 @@ pub struct Altair {
     pub folder_menu: Option<(u64, egui::Pos2, u64)>,
     /// A server channel's right-click menu: (channel, where, frame opened).
     pub channel_menu: Option<(Id, egui::Pos2, u64)>,
+    /// The right-click menu of the channel list's empty space: (server,
+    /// where, frame opened).
+    pub channel_list_menu: Option<(Id, egui::Pos2, u64)>,
     /// A dialog opened from a server menu (Notification Settings, Privacy…).
     pub guild_dialog: Option<crate::ui::guild_menu::GuildDialog>,
     /// Folder Settings (a server folder's name and colour), while open.
@@ -440,6 +472,9 @@ pub struct Altair {
     pub add_server: Option<crate::ui::add_server::AddServer>,
     /// A server just created or joined: opened once the gateway delivers it.
     pub open_when_joined: Option<Id>,
+    /// Invites in messages: their cards' lookups, clicked invite links and
+    /// the invite window.
+    pub invites: crate::invites::Invites,
     /// Discover (Discord's server discovery) while it's open.
     pub discover: Option<crate::ui::discover::Discover>,
     /// Discover's server lists and the server being previewed from it.
@@ -463,7 +498,12 @@ pub struct Altair {
     /// Quests page: "Claimed Quests" tab instead of "All Quests".
     pub quests_claimed_tab: bool,
     pub shop: Option<Result<discord::commerce::Shop, String>>,
+    /// Your subscriptions, as `ui::nitro` last loaded them (Nitro Home,
+    /// and whether custom emoji are yours to use).
     pub nitro: Option<Result<Vec<discord::commerce::Subscription>, String>>,
+    /// When RustCord last had Discord look for perks it hasn't granted yet
+    /// (see `ui::nitro`).
+    pub nitro_perk_sync: Option<std::time::Instant>,
     /// A video quest playing in the in-app player.
     pub quest_video: Option<crate::quest_video::QuestVideo>,
     /// Newest own-window frame for Linux screen sharing (the voice crate
@@ -504,6 +544,9 @@ pub struct Altair {
     /// change held back by that limit is due.
     pub rpc_sends: std::collections::VecDeque<Instant>,
     pub rpc_due: Option<Instant>,
+    /// Your Discord settings didn't load: when to ask again, and how many
+    /// tries failed (activity isn't shared until they're known).
+    pub settings_retry: Option<(Instant, u32)>,
     /// Detect Running Games (Settings → Experimental) and Registered Games.
     pub games: crate::games::Games,
     /// When Spotify was last looked at (for "Listening to Spotify").
@@ -545,6 +588,8 @@ pub struct Altair {
     notified: Option<(Option<Id>, Id)>,
     /// Windows' light / dark mode, looked at every few seconds while followed.
     device_theme_at: Option<Instant>,
+    /// The RGB colour choice's place on the hue wheel (see `rgb.rs`).
+    rgb: crate::rgb::Clock,
     /// The notification-area icon's picks (Open, About, Reset, Restart, Quit).
     tray: Option<std::sync::mpsc::Receiver<crate::tray::TrayAction>>,
     /// Whether the tray icon is actually on screen (a Linux panel can restart).
@@ -596,6 +641,10 @@ pub struct Altair {
     pub spotify_panel: crate::ui::spotify_player::SpotifyPanel,
     /// "Leaving Altair": a link to a non-Discord site, waiting for an answer.
     pub leaving: Option<crate::ui::leaving::Leaving>,
+    /// FakeNitro's "Hold on!": a message or edit waiting for an answer.
+    pub fake_nitro_ask: Option<crate::ui::fake_nitro::Ask>,
+    /// FakeNitro: an animated sticker being made into a GIF to send.
+    pub fake_nitro_gif: Option<crate::ui::fake_nitro::StickerGif>,
     /// The link "Visit Site" just let through.
     pub allowed_link: Option<String>,
     /// Following an announcement channel: Discord's Follow window.
@@ -605,6 +654,8 @@ pub struct Altair {
     /// Search results panel: (query, None while loading, or the result).
     pub search: Option<(String, Option<Result<(u64, Vec<Message>), String>>)>,
     pub profiles: HashMap<(Id, Option<Id>), Result<discord::model::UserProfile, String>>,
+    /// [`Self::profiles`] in the order they came, for [`PROFILES_KEPT`].
+    profile_order: std::collections::VecDeque<(Id, Option<Id>)>,
     /// What the Altair registry said about people (the Altair badge):
     /// (joined, last seen) for Altair users, its clock then, and when.
     pub registry: HashMap<Id, (Option<(u64, u64)>, u64, Instant)>,
@@ -637,6 +688,11 @@ pub struct Altair {
     /// runs while it is off or RustCord isn't in a call.
     #[cfg(windows)]
     pub overlay: crate::overlay::Overlay,
+    /// Which heavy things are open, to hand back what each took once it
+    /// closes (see `decompress`).
+    decompress: crate::decompress::Tracker,
+    /// Server Settings was on screen last frame (for `decompress`).
+    pub server_settings_shown: bool,
 }
 
 /// Upstream's name for the app type: its newer modules impl RustCord.
@@ -754,6 +810,7 @@ impl Altair {
             voice::set_window_frame_provider(Some(std::sync::Arc::new(move || slot.lock().ok().and_then(|g| g.clone()))));
         }
 
+        let invites = crate::invites::Invites::new(prefs.invite_lookup_failures.clone(), crate::ui::invite_card::wall_ms());
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
             backend,
@@ -768,6 +825,7 @@ impl Altair {
             theme_status: String::new(),
             theme_input: rencord.theme.source.clone().unwrap_or_default(),
             quick_css_input: rencord.theme.quick_css.clone(),
+            plugin_search: Default::default(),
             rencord,
             current_guild: None,
             current_channel: None,
@@ -821,6 +879,7 @@ impl Altair {
             autoscroll: Default::default(),
             guild_pages: Default::default(),
             pending_dm: None,
+            pending_dm_call: None,
             audio: Default::default(),
             video_player: None,
             video_channel: None,
@@ -871,6 +930,7 @@ impl Altair {
             forum: Default::default(),
             markup_semibold: Default::default(),
             edited_suffix: Default::default(),
+            fake_nitro_text: Default::default(),
             markup_wrapped: Default::default(),
             picture_w: Default::default(),
             interaction: None,
@@ -889,6 +949,7 @@ impl Altair {
             gif_trending: None,
             api_results: HashMap::new(),
             api_pending: HashSet::new(),
+            api_refreshing: HashSet::new(),
             profile_requested: HashSet::new(),
             self_mute,
             self_deaf,
@@ -904,11 +965,13 @@ impl Altair {
             guild_menu: None,
             folder_menu: None,
             channel_menu: None,
+            channel_list_menu: None,
             guild_dialog: None,
             folder_dialog: None,
             server_dialog: None,
             add_server: None,
             open_when_joined: None,
+            invites,
             discover: None,
             discovery: Default::default(),
             gateway_session: None,
@@ -922,6 +985,7 @@ impl Altair {
             quests_claimed_tab: false,
             shop: None,
             nitro: None,
+            nitro_perk_sync: None,
             quest_video: None,
             window_frame: window_frame.clone(),
             window_shot_seq: 0,
@@ -941,6 +1005,7 @@ impl Altair {
             rpc_sent: None,
             rpc_sends: Default::default(),
             rpc_due: None,
+            settings_retry: None,
             games: Default::default(),
             spotify_at: None,
             spotify_fresh: false,
@@ -959,6 +1024,8 @@ impl Altair {
             spam_warnings: Default::default(),
             spotify_panel: Default::default(),
             leaving: None,
+            fake_nitro_ask: None,
+            fake_nitro_gif: None,
             allowed_link: None,
             follow: None,
             apps: HashMap::new(),
@@ -978,6 +1045,7 @@ impl Altair {
             tray_state: Default::default(),
             notified: None,
             device_theme_at: None,
+            rgb: Default::default(),
             tray,
             tray_usable,
             window_hidden: false,
@@ -988,6 +1056,8 @@ impl Altair {
             window_place,
             #[cfg(windows)]
             overlay: Default::default(),
+            decompress: Default::default(),
+            server_settings_shown: false,
             updater: crate::updater::Updater::start(&cc.egui_ctx),
             update_confirm: false,
             corners_rounded: false,
@@ -999,6 +1069,7 @@ impl Altair {
             apps_requested: HashSet::new(),
             search: None,
             profiles: HashMap::new(),
+            profile_order: Default::default(),
             listen_along: None,
             go_live: None,
             camera: Default::default(),
@@ -1103,12 +1174,22 @@ impl Altair {
         if self.account == Some(id) && self.screen == Screen::Main {
             return;
         }
-        let Some(token) = crate::accounts::token(id) else {
-            // Its login is gone from the credential store: log in again.
-            self.accounts.forget(id);
-            self.toast(crate::i18n::tr("That account needs to log in again."), true);
-            self.open_add_account();
-            return;
+        let token = match crate::accounts::read_token(id) {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                // Its login is gone from the credential store: log in again.
+                self.accounts.forget(id);
+                self.toast(crate::i18n::tr("That account needs to log in again."), true);
+                self.open_add_account();
+                return;
+            }
+            Err(e) => {
+                // The store didn't answer: the account and its login stay,
+                // for another try.
+                log::warn!("accounts: couldn't read the login from the OS credential store: {e}");
+                self.toast(crate::i18n::tr("Something went wrong. Try again."), true);
+                return;
+            }
         };
         log::info!("accounts: switching account");
         self.leave_account(Some(id));
@@ -1125,6 +1206,12 @@ impl Altair {
         self.reset_session();
         self.close_session_ui();
         self.forget_loaded();
+        // Unlike Ctrl+R (`refresh`), nothing staged stays: files attached in a
+        // channel both accounts are in would go out with the next account's
+        // message, and a poll, thread draft, favourite GIFs or emoji uses
+        // waiting for Discord would be sent as the next account.
+        self.uploads.clear();
+        self.compose = Default::default();
         self.ctx.forget_all_images();
         crate::diagnostics::release_unused_memory();
         let nav = crate::features::load_nav(crate::features::nav_file(next).as_deref());
@@ -1202,6 +1289,7 @@ impl Altair {
     /// Close the window for good.
     pub fn quit(&mut self, ctx: &egui::Context) {
         self.quitting = true;
+        crate::tray::set_quitting();
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
@@ -1372,6 +1460,7 @@ impl Altair {
     }
 
     /// Start a fresh Altair and close this one (the new one takes over).
+    /// The new one is passed [`REPLACE_RUNNING`].
     /// An installed copy starts the installed program: after an update, the
     /// new version. A test window's stays a test window (`ALTAIR_KEEP_OTHERS`
     /// is passed on): it leaves the other Altairs and their settings alone.
@@ -1379,18 +1468,31 @@ impl Altair {
         if let Some(exe) = self.updater.as_ref().and_then(|u| u.exe()).or_else(|| std::env::current_exe().ok()) {
             // (A restart isn't a sign-in: the new window doesn't start in
             // the tray.)
-            let args: Vec<String> = std::env::args().skip(1).filter(|a| a != crate::autostart::START_MINIMIZED).collect();
+            let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != crate::autostart::START_MINIMIZED && a != REPLACE_RUNNING).collect();
+            // On Windows the new RustCord would otherwise ask this one to show
+            // its window and end (see `main`).
+            if cfg!(windows) {
+                args.push(REPLACE_RUNNING.into());
+            }
             #[cfg(target_os = "linux")]
             let mut cmd = crate::linux::desktop_command(exe);
             #[cfg(not(target_os = "linux"))]
             let mut cmd = std::process::Command::new(exe);
             cmd.args(args);
             match cmd.spawn() {
-                Ok(_) => log::info!("tray: restarting"),
+                Ok(_) => {
+                    log::info!("tray: restarting");
+                    self.quit(ctx);
+                    return;
+                }
                 Err(e) => log::warn!("tray: couldn't restart: {e}"),
             }
+        } else {
+            log::warn!("tray: couldn't restart: no program to start");
         }
-        self.quit(ctx);
+        // Nothing took over: this one stays open rather than leave none.
+        self.show_window(ctx);
+        self.toast(crate::i18n::tr("Something went wrong. Try again."), true);
     }
 
     /// Ctrl + R, like Discord: reload the client where it stands. The session
@@ -1442,6 +1544,9 @@ impl Altair {
         self.pin_confirm = None;
         // (Their answers would go out with the next account's token.)
         self.stranger_confirm = None;
+        self.captcha = None;
+        // (The last account's playlists and devices.)
+        self.spotify_panel = Default::default();
         self.friend_nickname = None;
         self.threads_popout = None;
         self.thread_panel = None;
@@ -1490,6 +1595,7 @@ impl Altair {
         self.new_since = None;
         self.pending_jump = None;
         self.pending_dm = None;
+        self.pending_dm_call = None;
         self.hover_prefetch = None;
         // Players stop: the inline video, a provider's player, a quest video.
         self.video_player = None;
@@ -1503,10 +1609,12 @@ impl Altair {
     /// Drop everything fetched for the session (fetched again as needed).
     fn forget_loaded(&mut self) {
         self.profiles.clear();
+        self.profile_order.clear();
         self.profile_requested.clear();
         self.guild_profiles.clear();
         self.api_results.clear();
         self.api_pending.clear();
+        self.api_refreshing.clear();
         self.apps.clear();
         self.apps_requested.clear();
         self.member_windows.clear();
@@ -1519,6 +1627,7 @@ impl Altair {
         self.quests = None;
         self.shop = None;
         self.nitro = None;
+        self.nitro_perk_sync = None;
         self.orbs = None;
     }
 
@@ -1631,6 +1740,12 @@ impl Altair {
         self.editing = None;
         self.context_menu = None;
         self.pinned_msg = None;
+        // Friend changes and poll votes waiting for the ended session's
+        // answer, which it won't hear (its events are dropped).
+        self.relationship_busy.clear();
+        self.relationship_undo.clear();
+        self.poll_undo.clear();
+        self.settings_retry = None;
     }
 
     // ---- events -----------------------------------------------------------
@@ -1640,6 +1755,8 @@ impl Altair {
         // checked as its turn comes: one can end the session the rest of the
         // batch came from.)
         let events: Vec<_> = self.backend.rx.try_iter().collect();
+        // (Any of them may have brought or changed messages with invites.)
+        self.invites.dirty |= !events.is_empty();
         for (session, e) in events {
             if session.is_none_or(|s| s == self.session) {
                 self.handle_event(e);
@@ -1680,7 +1797,12 @@ impl Altair {
                     log::error!("gateway: fatal: {e}");
                     self.conn = ConnState::Failed(e)
                 }
-                GatewayEvent::AuthFailed => self.login_ended("gateway: Discord rejected the session"),
+                GatewayEvent::AuthFailed => {
+                    // (Another saved account taking over would stop these too,
+                    // but the last one leaves nothing running for the next.)
+                    self.backend.send(Command::SessionOver);
+                    self.login_ended("gateway: Discord rejected the session");
+                }
                 GatewayEvent::Dispatch { name, data } => self.handle_dispatch(&name, data),
             },
             Event::LoginRefused => {
@@ -1744,7 +1866,8 @@ impl Altair {
                     self.send_failed(old.msg.channel_id, &old.msg.nonce);
                 }
             }
-            Event::AddServer { request, result, captcha } => self.add_server_done(request, result, captcha),
+            Event::AddServer { request, result, captcha, code } => self.add_server_done(request, result, captcha, code),
+            Event::InviteLookedUp { key, answer } => self.invite_looked_up(key, answer),
             Event::SpotifyPlayer(result) => self.spotify_player_answer(result),
             Event::SpotifyMyPlaylists(result) => self.spotify_playlists_answer(result),
             Event::SpotifyFailed(e) => {
@@ -1889,7 +2012,7 @@ impl Altair {
             }
             Event::Gifs { query, result } => {
                 if let (None, Ok(list)) = (&query, &result) {
-                    // Keep trending for the next time the picker opens. (Nothing is
+                    // Keep trending for the next time its page opens. (Nothing is
                     // downloaded ahead of that: a provider without stills made
                     // "the first stills" a dozen whole GIFs, 10-16 MB apiece,
                     // fetched and decoded at every start for a picker that
@@ -1912,10 +2035,9 @@ impl Altair {
                 Err(e) => log::warn!("quests: {e}"),
             },
             Event::Shop(result) => self.shop = Some(result),
-            Event::Nitro(result) => self.nitro = Some(result),
             Event::Voice(gen, e) => self.on_voice_event(gen, e),
             Event::Camera(result) => self.on_camera(result),
-            Event::CameraFeeds(feeds) => self.camera.set_feeds(feeds),
+            Event::CameraFeeds(feeds) => self.camera.set_feeds(feeds, &self.voice_ui.prefs.disabled_videos),
             Event::Stream(gen, e) => self.on_stream_event(gen, e),
             Event::StreamHandle(gen, own, watch) => self.on_stream_handle(gen, own, watch),
             // The POST of a button click / form: only a failure matters
@@ -1933,8 +2055,27 @@ impl Altair {
             }
             Event::Api { tag, result } if tag.starts_with(crate::ui::guild_pages::EVENT_COUNT_TAG) => self.event_count_loaded(&tag, result),
             Event::Api { tag, result } => {
-                self.api_pending.remove(&tag);
+                // An audit-log page asked for before Server Settings closed
+                // (see `server_settings_ui`): nobody waits for it.
+                if !self.api_pending.remove(&tag) && tag.starts_with("ss:audit") {
+                    return;
+                }
+                // A refresh that failed leaves what was shown on screen.
+                if self.api_refreshing.remove(&tag) && self.api_results.get(&tag).is_some_and(Result::is_ok) {
+                    if let Err(e) = &result {
+                        log::warn!("{tag}: {e}");
+                        return;
+                    }
+                }
+                if tag == crate::ui::nitro::SUBSCRIPTIONS {
+                    self.nitro = Some(result.clone().and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())));
+                }
                 let settings = tag == "us:settings";
+                if settings {
+                    // Asked again later, waiting longer each time (30 s up to 10 min).
+                    let tries = if result.is_err() { self.settings_retry.map_or(0, |(_, n)| n) + 1 } else { 0 };
+                    self.settings_retry = (tries > 0).then(|| (Instant::now() + Duration::from_secs(30 << tries.min(5).saturating_sub(1)).min(Duration::from_secs(600)), tries));
+                }
                 self.api_results.insert(tag, result);
                 if settings {
                     self.apply_discord_settings();
@@ -1956,7 +2097,10 @@ impl Altair {
                         log::info!("profile: your theme colours {:06x?} (server profile: {})", p.theme_colors(), guild.is_some());
                     }
                 }
-                self.profiles.insert((user, guild), result);
+                if self.profiles.insert((user, guild), result).is_none() {
+                    self.profile_order.push_back((user, guild));
+                }
+                self.trim_profiles();
             }
             Event::DmOpened(v) => {
                 self.store.upsert_channel(&v);
@@ -1968,6 +2112,15 @@ impl Altair {
                         if Some(user) == recipient {
                             self.ensure_loaded(id);
                             self.send_message(id, text);
+                        }
+                    }
+                    if let Some((user, video)) = self.pending_dm_call.take() {
+                        if Some(user) == recipient {
+                            if video {
+                                self.start_dm_video_call(id);
+                            } else {
+                                self.start_dm_call(id);
+                            }
                         }
                     }
                 }
@@ -2488,8 +2641,9 @@ impl Altair {
                 self.unread_marker.remove(&old);
             }
             // Discord web asks how many are interested in a server's events
-            // on opening one of its channels (each at most every half hour).
-            if let Some(guild) = channel.and_then(|c| self.store.channels.get(&c)).and_then(|c| c.guild_id) {
+            // on opening one of its channels (each at most every half hour);
+            // a hidden channel (ShowHiddenChannels) is one it can't open.
+            if let Some(guild) = channel.and_then(|c| self.store.channels.get(&c)).filter(|c| !self.store.is_hidden(c)).and_then(|c| c.guild_id) {
                 self.fetch_event_counts(guild, None);
             }
         }
@@ -2498,7 +2652,7 @@ impl Altair {
             // Remembered as this server's (or Home's / Favourites') last channel
             // only if it's one of its own.
             let here = self.current_guild;
-            if here == Some(FAVORITES) || self.store.channels.get(&c).is_some_and(|ch| ch.guild_id == here) {
+            if here == Some(FAVORITES) || self.store.channels.get(&c).is_some_and(|ch| ch.guild_id == here && !self.store.is_hidden(ch)) {
                 self.last_channel.insert(here, c);
             }
             self.friends_open = false;
@@ -2880,6 +3034,7 @@ impl Altair {
                     "settings-about" => SettingsTab::About,
                     "settings-messaging" => SettingsTab::Messaging,
                     "settings-privacy" => SettingsTab::DataPrivacy,
+                    "settings-nitro" => SettingsTab::Nitro,
                     "settings-boost" => SettingsTab::ServerBoost,
                     "settings-subscriptions" => SettingsTab::Subscriptions,
                     "settings-gifts" => SettingsTab::GiftInventory,
@@ -2888,6 +3043,7 @@ impl Altair {
                     "settings-games" => SettingsTab::RegisteredGames,
                     "settings-appearance" => SettingsTab::Appearance,
                     "settings-themes" => SettingsTab::Themes,
+                    "settings-plugins" => SettingsTab::Plugins,
                     "settings-process" => SettingsTab::ProcessViewer,
                     "settings-experimental" => SettingsTab::Experimental,
                     "settings-language" => SettingsTab::Language,
@@ -3257,6 +3413,65 @@ impl Altair {
         }
     }
 
+    /// The heavy things open this frame (see `decompress::Surface`).
+    fn open_surfaces(&self) -> u32 {
+        use crate::decompress::Surface as S;
+        let open = [
+            (S::Settings, self.settings_open),
+            (S::ServerSettings, self.server_settings_shown),
+            (S::EmojiPicker, self.emoji_picker.is_some()),
+            (S::GifPicker, self.gif_picker.is_some()),
+            (S::Profile, self.profile.is_some()),
+            (S::FullProfile, self.full_profile.is_some()),
+            (S::MediaViewer, self.viewer.is_some()),
+            (S::Video, self.video_player.as_ref().is_some_and(|p| !p.is_suspended())),
+            (S::EmbedPlayer, self.embed_view.as_ref().is_some_and(|v| v.playing.is_some())),
+            (S::QuestVideo, self.quest_video.is_some()),
+            (S::Discover, self.discover.is_some()),
+            (S::StorePage, self.store_page.is_some()),
+            (S::Search, self.search.is_some()),
+            (S::PinsOrInbox, self.pins.is_some() || self.inbox.is_some()),
+            (S::GuildPage, self.guild_pages.open.is_some()),
+            (S::StickerPopout, self.sticker_popout.is_some()),
+            (S::SharePicker, self.share_picker.is_some()),
+            (S::Reactions, self.reactions_dialog.is_some()),
+            (S::Watching, !self.watching.is_empty()),
+            (S::GoLive, self.go_live.is_some()),
+            (S::Call, self.voice.is_some()),
+        ];
+        open.iter().filter(|(_, on)| *on).fold(0, |bits, (s, _)| bits | s.bit())
+    }
+
+    /// Hand back what a menu, popout, player, stream or call took, shortly
+    /// after it closes: the pictures only it drew, then the memory (see
+    /// `decompress`).
+    fn decompress_closed(&mut self, ctx: &egui::Context) {
+        if self.voice.is_none() {
+            // However the call ended (hung up, moved out, connection lost).
+            self.camera.clear_call();
+        }
+        let others = self.voice.is_some() || self.video_player.as_ref().is_some_and(|p| !p.is_suspended());
+        if let Some(after) = self.audio.release_idle_output(others) {
+            ctx.request_repaint_after(after);
+        }
+        let open = self.open_surfaces();
+        let (due, next) = self.decompress.frame(Instant::now(), open, crate::diagnostics::working_set_mb);
+        if let Some(at) = next {
+            ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
+        }
+        let Some(due) = due else { return };
+        let textures = crate::net_images::drop_used_between(ctx, &due.stretches);
+        // Threads whose memory the dropped pictures were (the decoders) let
+        // it go the next time they look, not up to 15 s later.
+        crate::diagnostics::release_everywhere();
+        crate::diagnostics::release_unused_memory();
+        crate::diagnostics::compact_system_heap();
+        if due.trim {
+            crate::diagnostics::idle::stopped(due.grew_mb);
+        }
+        log::info!("memory: {} closed ({} MB while open), {textures} of its pictures dropped", due.names(), due.grew_mb);
+    }
+
     /// Call a Discord endpoint; the answer lands in `api_results[tag]`.
     pub fn api(&mut self, tag: &str, method: reqwest::Method, path: impl Into<String>, body: Option<Value>) {
         self.api_results.remove(tag);
@@ -3307,6 +3522,15 @@ impl Altair {
         self.backend.send(Command::Account { tag: "us:acct".into(), method, path, body, mfa });
     }
 
+    /// GET `path` under `tag` again, keeping the answer RustCord has on
+    /// screen until the new one comes (and if the new one fails).
+    pub fn api_refresh(&mut self, tag: &str, path: impl Into<String>) {
+        if self.api_pending.insert(tag.to_string()) {
+            self.api_refreshing.insert(tag.to_string());
+            self.backend.send(Command::Api { tag: tag.to_string(), method: reqwest::Method::GET, path: path.into(), body: None });
+        }
+    }
+
     /// GET `path` under `tag` unless it's loaded or loading already.
     pub fn api_get_once(&mut self, tag: &str, path: impl Into<String>) {
         if !self.api_results.contains_key(tag) && !self.api_pending.contains(tag) {
@@ -3327,6 +3551,27 @@ impl Altair {
         self.api_results.remove(tag)
     }
 
+    /// Profiles beyond [`PROFILES_KEPT`] go, the longest-held first: hovering
+    /// names fetches ahead of the click, so a long session used to keep
+    /// every profile it had passed. One wanted again is fetched again. Never
+    /// yours, nor one on screen (the popout, the full profile, the open DM's
+    /// side panel), which would not ask for it again.
+    fn trim_profiles(&mut self) {
+        let dm = self.current_channel.and_then(|c| self.store.channels.get(&c)).filter(|c| c.kind == discord::model::channel_kind::DM).and_then(|c| c.recipients.first()).map(|u| u.id);
+        let shown = [self.store.me_id(), self.profile.as_ref().map(|p| p.user.id), self.full_profile.as_ref().map(|p| p.user.id), dm];
+        let mut turns = self.profile_order.len();
+        while self.profiles.len() > PROFILES_KEPT && turns > 0 {
+            turns -= 1;
+            let Some(key) = self.profile_order.pop_front() else { break };
+            if shown.contains(&Some(key.0)) {
+                self.profile_order.push_back(key);
+                continue;
+            }
+            self.profiles.remove(&key);
+            self.profile_requested.remove(&key);
+        }
+    }
+
     pub fn want_profile(&mut self, user: Id, guild: Option<Id>) {
         if self.profiles.contains_key(&(user, guild)) || !self.profile_requested.insert((user, guild)) {
             return;
@@ -3337,6 +3582,11 @@ impl Altair {
     /// Ask Discord for this channel's member list (and typing events).
     pub fn subscribe_members(&mut self, channel: Id) {
         let channel = self.store.member_list_channel(channel);
+        // No member windows for a hidden channel (ShowHiddenChannels port):
+        // Discord answers op 37 for it with an error.
+        if self.store.channels.get(&channel).is_some_and(|c| self.store.is_hidden(c)) {
+            return;
+        }
         let Some(guild) = self.store.channels.get(&channel).and_then(|c| c.guild_id) else { return };
         let windows = *self.member_windows.entry(channel).or_insert(1);
         self.backend.send(Command::SubscribeMembers { guild, channel, windows });
@@ -3367,6 +3617,10 @@ impl Altair {
         if self.new_since.is_some_and(|n| n.channel == ch) {
             self.new_since = None;
         }
+        // (Never for a hidden channel ShowHiddenChannels lists: not yours to read.)
+        if self.store.channels.get(&ch).is_some_and(|c| self.store.is_hidden(c)) {
+            return;
+        }
         if let Some(msg) = self.store.mark_read(ch) {
             self.last_ack = Some(Instant::now());
             self.backend.send(Command::Ack { channel: ch, msg });
@@ -3389,7 +3643,7 @@ impl Altair {
         if self.unread_marker.contains_key(&ch) {
             return;
         }
-        if !self.store.messages.get(&ch).is_some_and(|cm| cm.loaded) {
+        if !self.store.messages.get(&ch).is_some_and(|cm| cm.loaded) || self.store.channels.get(&ch).is_some_and(|c| self.store.is_hidden(c)) {
             return;
         }
         // Scrolled up reading history: Discord marks it read only once you're
@@ -3415,7 +3669,16 @@ impl Altair {
 
     /// Request history for a channel if it's not loaded (or stale).
     pub fn ensure_loaded(&mut self, channel: Id) {
+        // Hidden channel (ShowHiddenChannels port): nothing to fetch, and
+        // Discord would answer with 403.
+        if self.store.channels.get(&channel).is_some_and(|c| self.store.is_hidden(c)) {
+            return;
+        }
         self.store.touch_messages(channel);
+        {
+            let marks = self.scroll_marks.borrow();
+            self.store.compact_unviewed(|c| marks.get(&c).map(|&(m, _)| m));
+        }
         let cm = self.store.messages.entry(channel).or_default();
         if cm.loading || cm.error.is_some() {
             return;
@@ -3503,7 +3766,26 @@ impl Altair {
         self.ctx.request_repaint();
     }
 
-    pub fn send_message(&mut self, channel: Id, content: String) {
+    pub fn send_message(&mut self, channel: Id, typed: String) {
+        let content = self.expand_shortcodes(&typed, channel);
+        let content = self.resolve_mentions(&content, channel);
+        let Some(faked) = self.fake_nitro_emojis(&content, channel) else {
+            self.send_prepared(channel, content, None, None);
+            return;
+        };
+        // (The emoji FakeNitro made links count as used, as they would have.)
+        let used = Some(crate::ui::emoji_frecency::keys_in_text(&content));
+        if self.fake_nitro_asks(channel) {
+            self.fake_nitro_ask = Some(crate::ui::fake_nitro::Ask::Send { channel, content: faked, typed, used, uploads: None });
+        } else {
+            self.send_prepared(channel, faked, None, used);
+        }
+    }
+
+    /// Send a message as it is: with `uploads`, or the message box's files
+    /// when None. `used`: the emoji it counts as using (when None, the ones
+    /// in it).
+    pub fn send_prepared(&mut self, channel: Id, content: String, uploads: Option<Vec<discord::model::Upload>>, used: Option<Vec<String>>) {
         let Some(me) = self.store.me.clone() else { return };
         // Talking in a channel catches you up (no more bar or NEW line).
         if self.new_since.is_some_and(|n| n.channel == channel) {
@@ -3514,8 +3796,6 @@ impl Altair {
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & 0xFFF;
         let nonce = Id(Id::from_timestamp_ms(now_ms()).0 | n);
         let guild_id = self.store.channels.get(&channel).and_then(|c| c.guild_id);
-        let content = self.expand_shortcodes(&content, channel);
-        let content = self.resolve_mentions(&content, channel);
 
         let reply = self.reply.take().filter(|r| r.channel == channel);
         let mut out = OutgoingMessage {
@@ -3536,13 +3816,16 @@ impl Altair {
             self.toast(crate::i18n::tr("A Altair plugin blocked this message."), false);
             return;
         }
-        out.uploads = self
-            .uploads
-            .remove(&channel)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|u| discord::model::Upload { filename: u.name, data: u.data })
-            .collect();
+        out.uploads = match uploads {
+            Some(files) => files,
+            None => self
+                .uploads
+                .remove(&channel)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|u| discord::model::Upload { filename: u.name, data: u.data })
+                .collect(),
+        };
         if out.content.trim().is_empty() && out.uploads.is_empty() {
             return;
         }
@@ -3571,7 +3854,7 @@ impl Altair {
         self.store.insert_message(local);
         self.last_typing_sent = None;
         // (Counts towards Frequently Used, as Discord counts emoji you send.)
-        self.track_emoji(crate::ui::emoji_frecency::keys_in_text(&out.content), false);
+        self.track_emoji(used.unwrap_or_else(|| crate::ui::emoji_frecency::keys_in_text(&out.content)), false);
         self.backend.send(Command::Send(out));
     }
 
@@ -3637,6 +3920,18 @@ impl Altair {
             }
             return;
         }
+        if let Some(faked) = self.fake_nitro_emojis(&e.text, e.channel) {
+            let typed = std::mem::replace(&mut e.text, faked);
+            if self.fake_nitro_asks(e.channel) {
+                self.fake_nitro_ask = Some(crate::ui::fake_nitro::Ask::Edit { edit: e, typed });
+                return;
+            }
+        }
+        self.submit_edit(e);
+    }
+
+    /// Send an edit as it is (Rencord plugins still have their say).
+    pub fn submit_edit(&mut self, mut e: EditState) {
         if !self.rencord.before_edit(e.channel, &mut e.text) {
             self.toast(crate::i18n::tr("A Altair plugin blocked this edit."), false);
             return;
@@ -3778,6 +4073,9 @@ impl Altair {
                 // Light presets use Discord's light theme.
                 let base = if p.light { "light" } else { base.as_str() };
                 self.theme = Theme::preset(base).with_preset(p);
+            } else if self.prefs.theme_color.as_deref() == Some(crate::rgb::CHOICE) {
+                let phase = self.rgb.phase();
+                self.theme = self.theme.clone().with_turning_theme(&crate::rgb::gradient(phase), crate::rgb::accent(phase), crate::rgb::ANGLE, crate::rgb::BASE_MIX);
             } else if self.prefs.theme_color.is_none() && !colors.is_empty() {
                 // (Without a base mix in the settings: 85, what Discord gives this theme.)
                 self.theme = self.theme.clone().with_client_theme(&colors, self.client_theme.angle, self.client_theme.base_mix.unwrap_or(85.0));
@@ -3808,10 +4106,45 @@ impl Altair {
         if if self.prefs.contrast_sync { crate::tray::system_high_contrast() } else { self.prefs.high_contrast } {
             self.theme = self.theme.clone().high_contrast();
         }
+        if let Some(c) = self.rgb_accent() {
+            self.theme.accent = c;
+        }
         self.theme.apply(&self.ctx);
         // The font it names, if any (#45).
         let fonts = self.theme_report.as_ref().map(|r| r.fonts.clone()).unwrap_or_default();
         crate::style::use_theme_fonts(&self.ctx, &fonts);
+    }
+
+    /// The RGB colour choice's accent where the wheel is now, as
+    /// Accessibility → Saturation shows it (None: RGB isn't picked).
+    fn rgb_accent(&self) -> Option<egui::Color32> {
+        if self.prefs.theme_color.as_deref() != Some(crate::rgb::CHOICE) {
+            return None;
+        }
+        let c = crate::rgb::accent(self.rgb.phase());
+        Some(if self.prefs.saturation < 0.995 { crate::style::desaturate(c, self.prefs.saturation) } else { c })
+    }
+
+    /// Each frame with RGB picked: its colours move on (only while RustCord
+    /// is in front and on screen) and the theme is built again from them.
+    fn rgb_tick(&mut self, ctx: &egui::Context) {
+        if self.prefs.theme_color.as_deref() != Some(crate::rgb::CHOICE) {
+            return;
+        }
+        let (now, minimized) = ctx.input(|i| (i.time, i.viewport().minimized == Some(true)));
+        if let Some(next) = self.rgb.tick(now, crate::rgb::moves(crate::ui::animating(), minimized, self.window_hidden)) {
+            ctx.request_repaint_after(next);
+        }
+        if let Some(c) = self.rgb_accent().filter(|c| *c != self.theme.accent) {
+            if self.theme_report.is_some() {
+                // A custom theme or QuickCSS keeps its own colours: only the
+                // accent turns.
+                self.theme.accent = c;
+                self.theme.apply_accent(ctx);
+            } else {
+                self.apply_theme();
+            }
+        }
     }
 
     /// Your Discord settings arrived (at start, after a change of yours, or
@@ -4102,8 +4435,9 @@ pub struct Perf {
     frames: u32,
     since: Option<Instant>,
     pub parts: Vec<(&'static str, f64)>,
-    /// The painter's counts (frames, draw calls, vertices) at the last log line.
-    painted: [u64; 3],
+    /// The painter's counts (frames, draw calls, vertices, and microseconds
+    /// spent checking, tessellating, painting, presenting) at the last log line.
+    painted: [u64; 7],
 }
 
 impl Perf {
@@ -4153,17 +4487,23 @@ impl Perf {
             let painted = {
                 use std::sync::atomic::Ordering::Relaxed;
                 let c = &eframe::egui_glow::painter::PAINTED;
-                [c.frames.load(Relaxed), c.draws.load(Relaxed), c.vertices.load(Relaxed)]
+                [&c.frames, &c.draws, &c.vertices, &c.check_us, &c.tessellate_us, &c.paint_us, &c.swap_us].map(|a| a.load(Relaxed))
             };
-            let [frames, draws, vertices] = std::array::from_fn(|i| painted[i].saturating_sub(self.painted[i]));
+            let [frames, draws, vertices, check, tessellate, paint, swap] = std::array::from_fn(|i| painted[i].saturating_sub(self.painted[i]));
             self.painted = painted;
             let per = |x: u64| x as f64 / frames.max(1) as f64;
+            // Steps in ms per frame: the check runs every frame, the rest only in painted ones.
+            let per_ms = |us: u64, of: f64| us as f64 / 1000.0 / of.max(1.0);
             log::info!(
-                "perf: {:.1} fps ({:.1} painted, {:.0} draws, {:.0} vertices each); per frame: {}; image caches: files {:.1} MB, decoded {:.1} MB [{}], textures {:.1} MB; glyph atlas {}x{} ({:.0}% full); {}",
+                "perf: {:.1} fps ({:.1} painted, {:.0} draws, {:.0} vertices each; check {:.3}ms a frame, tessellate {:.3}ms, paint {:.3}ms, present {:.3}ms a painted frame); per frame: {}; image caches: files {:.1} MB, decoded {:.1} MB [{}], textures {:.1} MB; glyph atlas {}x{} ({:.0}% full); {}",
                 n / since.elapsed().as_secs_f64(),
                 frames as f64 / since.elapsed().as_secs_f64(),
                 per(draws),
                 per(vertices),
+                per_ms(check, n),
+                per_ms(tessellate, frames as f64),
+                per_ms(paint, frames as f64),
+                per_ms(swap, frames as f64),
                 parts.join(", "),
                 mb(bytes),
                 mb(images),
@@ -4235,8 +4575,7 @@ impl Altair {
             let dialog = egui::Rect::from_center_size(screen.center(), size);
             ui.painter().rect_filled(dialog, 12.0, t.bg_floating);
             ui.painter().rect_stroke(dialog, 12.0, egui::Stroke::new(1.0_f32, t.border_subtle));
-            let bold = |s: f32| egui::FontId::new(s, egui::FontFamily::Name(crate::style::BOLD.into()));
-            ui.painter().text(egui::pos2(dialog.center().x, dialog.top() + 34.0), egui::Align2::CENTER_CENTER, crate::i18n::tr("Wait! Are you human?"), bold(22.0), t.header_primary);
+            ui.painter().text(egui::pos2(dialog.center().x, dialog.top() + 34.0), egui::Align2::CENTER_CENTER, crate::i18n::tr("Wait! Are you human?"), bold_font(22.0), t.header_primary);
             ui.painter().text(egui::pos2(dialog.center().x, dialog.top() + 62.0), egui::Align2::CENTER_CENTER, crate::i18n::tr("Please confirm you're not a robot."), egui::FontId::proportional(14.0), t.text_muted);
             let area = egui::Rect::from_min_max(dialog.min + egui::vec2(16.0, 84.0), dialog.max - egui::vec2(16.0, 60.0));
             ui.painter().rect_filled(area, 8.0, egui::Color32::from_rgb(0x2b, 0x2d, 0x31));
@@ -4249,7 +4588,7 @@ impl Altair {
             let button = egui::Rect::from_min_size(egui::pos2(dialog.right() - 16.0 - 96.0, dialog.bottom() - 48.0), egui::vec2(96.0, 36.0));
             let r = ui.interact(button, egui::Id::new("captcha_cancel"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             ui.painter().rect_filled(button, 8.0, if r.hovered() { crate::style::overlay(0.24) } else { crate::style::overlay(0.16) });
-            ui.painter().text(button.center(), egui::Align2::CENTER_CENTER, crate::i18n::tr("Cancel"), bold(14.0), t.header_primary);
+            ui.painter().text(button.center(), egui::Align2::CENTER_CENTER, crate::i18n::tr("Cancel"), bold_font(14.0), t.header_primary);
             cancel |= r.clicked();
         });
         let ppp = ctx.pixels_per_point();
@@ -4319,7 +4658,10 @@ impl Altair {
                 log::info!("captcha: cancelled");
                 if prompt.profile_save {
                     self.profile_save_cancelled();
-                } else if prompt.server.is_some() {
+                } else if let Some(request) = &prompt.server {
+                    if let crate::features::AddServerRequest::Accept { key, .. } = request {
+                        self.invites.joining.remove(key);
+                    }
                     if let Some(a) = self.add_server.as_mut() {
                         a.busy = false;
                     }
@@ -4724,6 +5066,7 @@ impl eframe::App for Altair {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let frame_start = Instant::now();
         crate::emoji::pump_text_emoji(ctx);
+        self.store.show_hidden = self.rencord.enabled("ShowHiddenChannels").is_some();
         crate::style::paint_theme_background(ctx);
         self.retired_textures.retain(|(at, _)| at.elapsed() < Duration::from_secs(2));
         drain_deferred_forgets(ctx);
@@ -4792,7 +5135,12 @@ impl eframe::App for Altair {
         }
         #[cfg(target_os = "linux")]
         {
-            let web_page_open = self.login_view.is_some() || self.retired_login_view.is_some() || self.captcha.as_ref().is_some_and(|c| c.view.is_some()) || self.embed_view.is_some();
+            // A provider player only while it plays, or for a moment after it
+            // was warmed up or stopped (to finish setting up / loading the
+            // blank page): a hidden, idle one kept the window at 60 fps for
+            // the two minutes it is kept warm.
+            let embed_live = self.embed_view.as_ref().is_some_and(|v| v.idle().is_none_or(|idle| idle < Duration::from_secs(3)));
+            let web_page_open = self.login_view.is_some() || self.retired_login_view.is_some() || self.captcha.as_ref().is_some_and(|c| c.view.is_some()) || embed_live;
             crate::linux::pump(ctx, web_page_open);
             // Altair was launched again: that one replaces this one.
             if crate::linux::quit_asked() {
@@ -4813,6 +5161,7 @@ impl eframe::App for Altair {
         self.close_to_tray(ctx);
         self.handle_shortcuts(ctx);
         self.pump_events();
+        self.invites_tick(ctx);
         if let (Some(action), Some(ch)) = (DEV_ACTION.lock().ok().and_then(|mut a| a.take()), self.current_channel) {
             match action {
                 DevAction::Send(text) => self.send_message(ch, text),
@@ -4829,6 +5178,7 @@ impl eframe::App for Altair {
         static ALWAYS_ANIMATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let always = *ALWAYS_ANIMATE.get_or_init(|| crate::diagnostics::dev_var_os("ALTAIR_DEV_ANIMATE").is_some());
         crate::ui::set_animating(always || ctx.input(|i| i.focused));
+        self.rgb_tick(ctx);
         // Your place goes to disk 2 s after it last changed (and on exit).
         if self.nav_dirty.get().is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
             self.save_nav();
@@ -4856,6 +5206,7 @@ impl eframe::App for Altair {
             crate::ui::ui_theme::dev_wallpaper(ctx);
         }
         self.autoscroll.before_ui(ctx);
+        self.store.frame = ctx.cumulative_pass_nr() + 1;
         self.title_bar(ctx);
         match self.screen {
             Screen::Login => self.login_ui(ctx),
@@ -4900,7 +5251,9 @@ impl eframe::App for Altair {
         self.keyboard_combos_ui(ctx);
         self.request_log_ui(ctx);
         self.spam_warnings_ui(ctx);
+        self.invite_window_ui(ctx);
         self.leaving_ui(ctx);
+        self.fake_nitro_ui(ctx);
         self.incoming_call_ui(ctx);
         self.toasts_ui(ctx);
         // Discord's locale arrived (READY) or was changed: its CJK fonts first.
@@ -4935,13 +5288,25 @@ impl eframe::App for Altair {
                 self.perf.add_ms("frame cpu", cpu as f64 * 1000.0);
             }
             // Who asked for this frame (file:line), to catch redraw loops.
+            // (Each cause's name is made once for the whole run: leaking a
+            // new one every frame grew the heap for as long as the log was on.)
+            static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
             for c in ctx.repaint_causes() {
-                let key: &'static str = Box::leak(format!("cause {}:{}", c.file.rsplit(['/', '\\']).next().unwrap_or(c.file), c.line).into_boxed_str());
-                if !self.perf.parts.iter().any(|(p, _)| *p == key) {
-                    self.perf.parts.push((key, 0.0));
-                }
-                if let Some(e) = self.perf.parts.iter_mut().find(|(p, _)| *p == key) {
-                    e.1 += 1.0;
+                let key = format!("cause {}:{}", c.file.rsplit(['/', '\\']).next().unwrap_or(c.file), c.line);
+                match self.perf.parts.iter_mut().find(|(p, _)| *p == key) {
+                    Some(e) => e.1 += 1.0,
+                    None => {
+                        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+                        let name = match names.iter().find(|n| **n == key) {
+                            Some(n) => *n,
+                            None => {
+                                let n: &'static str = Box::leak(key.into_boxed_str());
+                                names.push(n);
+                                n
+                            }
+                        };
+                        self.perf.parts.push((name, 1.0));
+                    }
                 }
             }
         }
@@ -4955,6 +5320,7 @@ impl eframe::App for Altair {
             let busy = self.audio.is_playing() || self.gif_picker.is_some() || self.emoji_picker.is_some();
             crate::diagnostics::idle::note(input, foreground, busy, in_call);
         }
+        self.decompress_closed(ctx);
         // Hand heap the allocator no longer uses back to Windows: shortly
         // after start-up (loading the account frees a lot at once) and then
         // every half minute. Nothing to do costs next to nothing.
@@ -4976,8 +5342,8 @@ impl eframe::App for Altair {
         }
         // A Discord link clicked in a message goes there in RustCord; one to
         // a place RustCord can't show opens on the web.
-        if let Some(url) = crate::ui::leaving::take_in_app(ctx) {
-            if self.open_in_app(&url) {
+        if let Some((url, message)) = crate::ui::leaving::take_in_app(ctx) {
+            if self.open_in_app(&url, message) {
                 ctx.request_repaint();
             } else {
                 ctx.open_url(egui::OpenUrl::new_tab(url));

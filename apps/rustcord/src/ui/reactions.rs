@@ -3,9 +3,9 @@
 //! reaction's tooltip, or "View Reactions" in a message's menu.
 
 use crate::app::Altair;
-use crate::style::{icon, icon_font};
+use crate::style::{bold_font, icon, icon_font};
 use discord::model::{Id, ReactionEmoji, User};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, CursorIcon, FontId, Frame, Key, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke};
 
 pub struct ReactionsDialog {
     pub channel: Id,
@@ -78,11 +78,7 @@ impl Altair {
         let screen = ctx.screen_rect();
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
         // Dim the app; a click outside closes.
-        egui::Area::new(egui::Id::new("reactions_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(178));
-            close |= resp.clicked();
-        });
+        close |= crate::style::backdrop(ctx, "reactions_dim", Order::Foreground, 178).clicked();
         let mut open_profile: Option<(User, egui::Pos2)> = None;
         let size = vec2(480.0_f32.min(screen.width() - 32.0), 440.0_f32.min(screen.height() - 32.0));
         egui::Area::new(egui::Id::new("reactions_dialog")).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
@@ -92,7 +88,7 @@ impl Altair {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 // Header: title and ✕.
                 let (head, _) = ui.allocate_exact_size(vec2(size.x, 56.0), Sense::hover());
-                ui.painter().text(pos2(head.left() + 16.0, head.center().y), Align2::LEFT_CENTER, "Reactions", FontId::new(20.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+                ui.painter().text(pos2(head.left() + 16.0, head.center().y), Align2::LEFT_CENTER, "Reactions", bold_font(20.0), t.header_primary);
                 let x = Rect::from_center_size(pos2(head.right() - 28.0, head.center().y), vec2(32.0, 32.0));
                 let xr = ui.interact(x, ui.id().with("close"), Sense::click());
                 ui.painter().text(x.center(), Align2::CENTER_CENTER, icon::CLOSE, icon_font(14.0), if xr.hovered() { t.interactive_hover } else { t.interactive_normal });
@@ -121,7 +117,7 @@ impl Altair {
                                     pos2(pill.left() + 38.0, pill.center().y),
                                     Align2::LEFT_CENTER,
                                     r.count.to_string(),
-                                    FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())),
+                                    bold_font(14.0),
                                     if on { t.header_primary } else { t.interactive_normal },
                                 );
                                 if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {

@@ -5,7 +5,7 @@
 //! VOICE_CHANNEL_STATUS_UPDATE (see `Store::voice_status_update`).
 
 use crate::app::RustCord;
-use crate::style::{icon, icon_font, medium, overlay, rgba};
+use crate::style::{bold_font, icon, icon_font, medium, overlay, rgba};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Margin, Rect, Sense, Stroke, TextEdit};
 use serde_json::json;
@@ -74,7 +74,7 @@ impl RustCord {
             let h = 56.0 + sub_h + 8.0 + 16.0 + 20.0 + 8.0 + 40.0 + error_h + 24.0 + 40.0 + 24.0;
             let (r, _) = ui.allocate_exact_size(vec2(W, h), Sense::hover());
             let left = r.left() + 24.0;
-            ui.painter().text(pos2(left, r.top() + 36.0), Align2::LEFT_CENTER, crate::i18n::tr("What are we chatting about?"), super::guild_pages::strong(20.0), t.header_primary);
+            ui.painter().text(pos2(left, r.top() + 36.0), Align2::LEFT_CENTER, crate::i18n::tr("What are we chatting about?"), bold_font(20.0), t.header_primary);
 
             let x = Rect::from_min_size(pos2(r.right() - 8.0 - 40.0, r.top() + 8.0), vec2(40.0, 40.0));
             let xr = ui.interact(x, egui::Id::new("voice_status_close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

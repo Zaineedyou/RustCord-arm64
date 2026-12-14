@@ -136,11 +136,25 @@ fn write_fallback_token(path: &Path, token: &str) -> std::io::Result<()> {
 
 /// The saved token of this account.
 pub fn token(id: Id) -> Option<String> {
+    read_token(id).ok().flatten()
+}
+
+/// The saved token of this account: `Ok(None)` when the credential store
+/// has none, `Err` when it couldn't be read just now (locked, or its service
+/// not answering), which says nothing about whether the login is still there.
+pub fn read_token(id: Id) -> Result<Option<String>, keyring::Error> {
+    // Bellatrix's Android keystore isn't reachable from Linux, so the phone
+    // build keeps tokens in a private fallback file instead.
     #[cfg(target_os = "linux")]
     if phone_mode() {
-        return fallback_token_path(id).and_then(|path| read_fallback_token(&path));
+        return fallback_token_path(id).and_then(|path| read_fallback_token(&path)).map(Some).ok_or(keyring::Error::NoEntry);
     }
-    entry(&entry_name(id)).and_then(|e| e.get_password().ok())
+    let entry = keyring::Entry::new(SERVICE, &entry_name(id))?;
+    match entry.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Keep this account's token for next time; false (and logged) when the OS

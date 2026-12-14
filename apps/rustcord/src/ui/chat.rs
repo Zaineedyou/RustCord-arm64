@@ -1,5 +1,6 @@
 //! The chat area: header, message list, composer and message context menu.
 
+use super::button::{Button, Look, Size};
 use super::{format_timestamp, format_unix, human_size, paint_avatar, short_time};
 use super::chat_placeholder::Placeholder;
 use crate::app::{ContextMenu, EditState, Altair};
@@ -8,11 +9,11 @@ use crate::emoji::twemoji_url;
 use crate::features::PickerTarget;
 use crate::markdown::{self, Block, Inline, LineKind};
 use crate::store::Store;
-use crate::style::{bold, icon, icon_font};
+use crate::style::{bold, bold_font, icon, icon_font};
 use discord::model::{channel_kind, Attachment, Channel, DeletedStyle, Id, Message, Reaction, ReactionEmoji, User};
 use std::collections::HashMap;
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Button, CentralPanel, Color32, CursorIcon, FontId, Frame, Key, Label, Layout,
+    self, pos2, vec2, Align, Align2, CentralPanel, Color32, CursorIcon, FontId, Frame, Key, Label, Layout,
     Margin, Modifiers, Order, Pos2, Rect, Response, RichText, Rounding, ScrollArea, Sense, Shape, Stroke, TextEdit,
     TopBottomPanel, Ui,
 };
@@ -28,6 +29,10 @@ pub enum UiAction {
     PinMessage { msg: Id },
     /// Something else was pressed: the pinned action bar goes away.
     UnpinMessage,
+    /// An invite card's Join (under message `msg` in `channel`).
+    InviteJoin { key: String, msg: Id, channel: Id },
+    /// An invite card's Go to Server / Joined / Send a Message.
+    InviteGo(String),
     Reveal(Id, usize),
     LoadOlder(Id),
     Retry(Id),
@@ -47,7 +52,8 @@ pub enum UiAction {
     /// A server tag was clicked: show that server's card.
     OpenTag { guild: Id, pos: Pos2 },
     /// A sticker in a message was clicked: its popout (pack or server).
-    OpenSticker { sticker: discord::model::StickerItem, channel: Id, message: Id, anchor: Rect },
+    /// `fake`: drawn by FakeNitro from a link or a GIF.
+    OpenSticker { sticker: discord::model::StickerItem, channel: Id, message: Id, anchor: Rect, fake: bool },
     AudioToggle(String),
     AudioSeek(String, f32),
     /// Play a track that isn't playing yet from this far in.
@@ -57,6 +63,8 @@ pub enum UiAction {
     VideoToggle(String),
     VideoSeek(String, f32),
     VideoMute,
+    /// The video's volume slider moved (`done`: let go, so it's saved).
+    VideoVolume { volume: f32, done: bool },
     VideoFullscreen,
     /// Open the provider's player (YouTube, Spotify…) over an embed.
     PlayEmbed { key: crate::embed_view::Key, channel: Id, src: String, bg: Color32 },
@@ -242,6 +250,12 @@ const COMPOSER_EMOJI: f32 = 22.0;
 
 /// `<:name:id>` / `<a:name:id>` at the start of `chars`: (length, image URL).
 fn custom_emoji_token(chars: &[char]) -> Option<(usize, String)> {
+    let (n, id, animated) = custom_emoji_parts(chars)?;
+    Some((n, super::emoji_img(id, animated, 48)))
+}
+
+/// `<:name:id>` / `<a:name:id>` at the start of `chars`: (length, ID, animated).
+pub(super) fn custom_emoji_parts(chars: &[char]) -> Option<(usize, Id, bool)> {
     let end = chars.iter().take(100).position(|c| *c == '>')?;
     let inner: String = chars.get(1..end)?.iter().collect();
     let (animated, rest) = match inner.strip_prefix("a:") {
@@ -253,7 +267,7 @@ fn custom_emoji_token(chars: &[char]) -> Option<(usize, String)> {
         return None;
     }
     let id: u64 = id.parse().ok()?;
-    Some((end + 1, super::emoji_img(Id(id), animated, 48)))
+    Some((end + 1, Id(id), animated))
 }
 
 /// Emoji in message-box text: (first char, char count, image URL).
@@ -611,7 +625,7 @@ fn new_line(ui: &Ui, y: f32) {
 /// Discord's red "NEW" tag at the right end of the line at `y`: a 13 px
 /// pill with an arrow-shaped cap on its left.
 fn new_pill(painter: &egui::Painter, right: f32, y: f32) {
-    let galley = painter.layout_no_wrap(crate::i18n::tr("NEW").into(), FontId::new(10.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+    let galley = painter.layout_no_wrap(crate::i18n::tr("NEW").into(), bold_font(10.0), Color32::WHITE);
     let w = 1.0 + galley.size().x + 4.0;
     let pill = Rect::from_min_max(pos2(right - w, y - 7.0), pos2(right, y + 6.0));
     painter.rect_filled(pill, Rounding { nw: 0.0, sw: 0.0, ne: 4.0, se: 4.0 }, NEW_RED);
@@ -639,16 +653,41 @@ fn local_day(ts: &str) -> Option<chrono::NaiveDate> {
 /// it plays), or the bytes of one being sent.
 fn attachment_picture(a: &Attachment, max_w: f32) -> (String, egui::Vec2) {
     let (w, h) = fit(a.width.unwrap_or(550) as f32, a.height.unwrap_or(350) as f32, max_w, 350.0);
+    (picture_url(a, w, h), vec2(w, h))
+}
+
+/// An image attachment's address for drawing it at about `w` × `h`: a copy
+/// Discord's media proxy makes at that size; a GIF's original (so it
+/// plays); a file being sent, its own bytes.
+fn picture_url(a: &Attachment, w: f32, h: f32) -> String {
     let base = if a.proxy_url.is_empty() { &a.url } else { &a.proxy_url };
-    let url = if base.starts_with("bytes://") {
+    if base.starts_with("bytes://") {
         base.clone()
     } else if is_gif_attachment(a) {
         super::anim(&a.url)
     } else {
         let sep = if base.contains('?') { '&' } else { '?' };
         format!("{base}{sep}width={}&height={}", w as u32, h as u32)
-    };
-    (url, vec2(w, h))
+    }
+}
+
+/// The viewer for an image attachment, at a size that fits a big window.
+fn attachment_view(a: &Attachment) -> crate::features::MediaView {
+    let natural = (a.width.unwrap_or(1200) as f32, a.height.unwrap_or(800) as f32);
+    let (vw, vh) = fit(natural.0, natural.1, 1600.0, 1000.0);
+    let image = if is_gif_attachment(a) { a.url.clone() } else { picture_url(a, vw, vh) };
+    crate::features::MediaView { image, video: None, link: a.url.clone(), size: Some(natural) }
+}
+
+/// A picture or a video: what goes in Discord's media mosaic.
+fn is_visual(a: &Attachment) -> bool {
+    a.is_image() || (crate::video_player::is_video(&a.filename, a.content_type.as_deref()) && a.width.is_some())
+}
+
+/// The size of the copy of a `w` × `h` picture that covers `cell` (no larger than the picture).
+fn cover(w: f32, h: f32, cell: egui::Vec2) -> (f32, f32) {
+    let scale = (cell.x / w.max(1.0)).max(cell.y / h.max(1.0)).min(1.0);
+    (w * scale, h * scale)
 }
 
 fn is_gif_attachment(a: &Attachment) -> bool {
@@ -659,8 +698,22 @@ fn is_gif_attachment(a: &Attachment) -> bool {
 /// the background; the row draws them once there). Not GIFs, which play
 /// from their own file, nor spoilers.
 fn decode_ahead(ctx: &egui::Context, m: &Message, max_w: f32) {
+    // In a mosaic, each picture at the size that covers its cell.
+    let visual: Vec<&Attachment> = m.attachments.iter().filter(|a| is_visual(a)).collect();
+    let cells = if visual.len() >= 2 {
+        let sizes: Vec<(f32, f32)> = visual.iter().map(|a| (a.width.unwrap_or(550) as f32, a.height.unwrap_or(350) as f32)).collect();
+        visual.iter().map(|a| a.id).zip(mosaic(&sizes, max_w).0.into_iter().zip(sizes)).collect()
+    } else {
+        std::collections::HashMap::new()
+    };
     for a in m.attachments.iter().filter(|a| a.is_image() && !is_gif_attachment(a) && !a.filename.starts_with("SPOILER_")) {
-        let (url, _) = attachment_picture(a, max_w);
+        let url = match cells.get(&a.id) {
+            Some((cell, (w, h))) => {
+                let (cw, ch) = cover(*w, *h, cell.size());
+                picture_url(a, cw, ch)
+            }
+            None => attachment_picture(a, max_w).0,
+        };
         if url.starts_with("https://") {
             let _ = ctx.try_load_image(&url, egui::load::SizeHint::default());
         }
@@ -670,6 +723,69 @@ fn decode_ahead(ctx: &egui::Context, m: &Message, max_w: f32) {
 pub(super) fn fit(w: f32, h: f32, max_w: f32, max_h: f32) -> (f32, f32) {
     let scale = (max_w / w).min(max_h / h).min(1.0);
     ((w * scale).max(1.0), (h * scale).max(1.0))
+}
+
+/// Discord's media mosaic (its `MediaMosaic`): where each of a message's
+/// pictures and videos goes, on a `max_w` column with 4 px gaps, and the
+/// height it takes. `sizes`: each item's own width and height.
+/// - 2: side by side, as tall as the taller fits in a square (280 at most);
+/// - 3: one big on the left (two thirds), two stacked on the right, 350 tall;
+/// - 4: two by two, 173 px rows;
+/// - 5 to 10: rows of three squares, after one full-width item (280 tall at
+///   most) or two side by side when the rest isn't rows of three.
+pub(super) fn mosaic(sizes: &[(f32, f32)], max_w: f32) -> (Vec<Rect>, f32) {
+    const GAP: f32 = 4.0;
+    let half = (max_w - GAP) / 2.0;
+    let pair = |sizes: &[(f32, f32)], out: &mut Vec<Rect>| -> f32 {
+        let h = sizes.iter().map(|&(w, h)| fit(w, h, half, half).1).fold(0.0, f32::max).min(280.0);
+        out.push(Rect::from_min_size(Pos2::ZERO, vec2(half, h)));
+        out.push(Rect::from_min_size(pos2(half + GAP, 0.0), vec2(half, h)));
+        h
+    };
+    let mut out = Vec::new();
+    let height = match sizes.len() {
+        0 => 0.0,
+        1 => {
+            let (w, h) = fit(sizes[0].0, sizes[0].1, max_w, 350.0);
+            out.push(Rect::from_min_size(Pos2::ZERO, vec2(w, h)));
+            h
+        }
+        2 => pair(sizes, &mut out),
+        3 => {
+            let (big, small, row) = ((max_w - GAP) * 2.0 / 3.0, (max_w - GAP) / 3.0, (350.0 - GAP) / 2.0);
+            out.push(Rect::from_min_size(Pos2::ZERO, vec2(big, 350.0)));
+            out.push(Rect::from_min_size(pos2(big + GAP, 0.0), vec2(small, row)));
+            out.push(Rect::from_min_size(pos2(big + GAP, row + GAP), vec2(small, row)));
+            350.0
+        }
+        4 => {
+            let row = (350.0 - GAP) / 2.0;
+            for i in 0..4 {
+                out.push(Rect::from_min_size(pos2((i % 2) as f32 * (half + GAP), (i / 2) as f32 * (row + GAP)), vec2(half, row)));
+            }
+            350.0
+        }
+        n => {
+            let lead = n % 3;
+            let top = match lead {
+                1 => {
+                    let (w, h) = sizes[0];
+                    let h = (max_w * h / w.max(1.0)).min(280.0);
+                    out.push(Rect::from_min_size(Pos2::ZERO, vec2(max_w, h)));
+                    h + GAP
+                }
+                2 => pair(&sizes[..2], &mut out) + GAP,
+                _ => 0.0,
+            };
+            let cell = (max_w - 2.0 * GAP) / 3.0;
+            for i in 0..n - lead {
+                out.push(Rect::from_min_size(pos2((i % 3) as f32 * (cell + GAP), top + (i / 3) as f32 * (cell + GAP)), vec2(cell, cell)));
+            }
+            let rows = ((n - lead) / 3) as f32;
+            top + rows * cell + (rows - 1.0) * GAP
+        }
+    };
+    (out, height)
 }
 
 /// Discord's mention: medium weight, 3 px corners, 2 px of padding each
@@ -755,20 +871,10 @@ pub(super) fn request_bar(ui: &mut Ui, t: &crate::style::Theme) -> Option<bool> 
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    let accept = Button::new(RichText::new(crate::i18n::tr("Accept DM")).size(15.0).color(Color32::WHITE))
-                        .fill(t.accent)
-                        .stroke(Stroke::new(1.0_f32, crate::style::rgba(255, 255, 255, 20)))
-                        .rounding(8.0)
-                        .min_size(vec2(0.0, 32.0));
-                    if ui.add(accept).clicked() {
+                    if Button::primary("Accept DM").size(Size::Sm).show(ui, t).clicked() {
                         answer = Some(true);
                     }
-                    let decline = Button::new(RichText::new(crate::i18n::tr("Decline")).size(15.0).color(t.header_primary))
-                        .fill(crate::style::overlay(0.12))
-                        .stroke(Stroke::new(1.0_f32, crate::style::overlay(0.04)))
-                        .rounding(8.0)
-                        .min_size(vec2(0.0, 32.0));
-                    if ui.add(decline).clicked() {
+                    if Button::secondary("Decline").size(Size::Sm).show(ui, t).clicked() {
                         answer = Some(false);
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -834,7 +940,7 @@ fn upload_tile(ui: &mut Ui, t: &crate::style::Theme, u: &crate::features::Pendin
         pos2(rect.left() + 8.0, preview.bottom() + 8.0),
         Align2::LEFT_TOP,
         &u.name,
-        egui::FontId::new(13.0, egui::FontFamily::Name(crate::style::BOLD.into())),
+        bold_font(13.0),
         t.header_primary,
     );
     painter.text(
@@ -854,6 +960,8 @@ fn upload_tile(ui: &mut Ui, t: &crate::style::Theme, u: &crate::features::Pendin
 
 impl Altair {
     pub fn chat_ui(&mut self, ui: &mut Ui) {
+        super::nitro_home::let_go_unless_shown(ui.ctx());
+        super::nitro_subscriber::let_go_unless_shown(ui.ctx());
         // A thread Altair had to fetch before opening it.
         match self.api_take("open-thread") {
             Some(Ok(v)) => {
@@ -892,6 +1000,13 @@ impl Altair {
         };
         let Some(channel) = self.store.channels.get(&ch).cloned() else { return };
         let name = self.store.label(&channel);
+        // A hidden channel (ShowHiddenChannels port): header and everything
+        // after it — search, call buttons, message list, composer — are
+        // replaced by the lock screen, so nothing reaches Discord for it.
+        if self.store.is_hidden(&channel) {
+            self.hidden_lock_screen(ui, &channel);
+            return;
+        }
         self.message_select_input(ch);
 
         let (mut open_pins, mut toggle_members, mut do_search, mut toggle_profile) = (false, false, false, false);
@@ -983,7 +1098,14 @@ impl Altair {
                         if let Some(topic) = channel.topic.as_deref().filter(|s| !s.is_empty()) {
                             ui.add_space(6.0);
                             ui.label(RichText::new("|").color(t.channel_default));
-                            ui.add(Label::new(RichText::new(topic).size(13.0).color(t.text_muted)).truncate());
+                            // Its emoji as pictures, custom (Nitro) ones too, like Discord's header.
+                            let (y, x) = (ui.max_rect().center().y, ui.cursor().min.x);
+                            let painter = ui.painter().clone();
+                            let (r, cut) = super::paint_topic(ui, &painter, pos2(x, y), topic, FontId::proportional(13.0), t.text_muted, ui.available_width().max(0.0));
+                            let resp = ui.allocate_exact_size(vec2(r.width(), 24.0), Sense::hover()).1;
+                            if cut {
+                                resp.on_hover_text(topic);
+                            }
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1477,7 +1599,7 @@ impl Altair {
                         v.stop();
                     }
                     self.video_channel = self.current_channel;
-                    self.video_player = Some(crate::video_player::VideoPlayer::start(&self.ctx, url, false));
+                    self.video_player = Some(crate::video_player::VideoPlayer::start(&self.ctx, url, false, self.prefs.media_volume));
                 }
             },
             UiAction::VideoSeek(url, f) => {
@@ -1488,6 +1610,18 @@ impl Altair {
             UiAction::VideoMute => {
                 if let Some(p) = &mut self.video_player {
                     p.toggle_mute();
+                }
+            }
+            UiAction::VideoVolume { volume, done } => {
+                if let Some(p) = &mut self.video_player {
+                    p.set_volume(volume);
+                }
+                // The next video starts at it too (a slider at the bottom is a mute, not a volume).
+                if volume > 0.0 {
+                    self.prefs.media_volume = volume.clamp(0.0, 1.0);
+                }
+                if done {
+                    self.save_prefs();
                 }
             }
             UiAction::VideoFullscreen => {
@@ -1537,6 +1671,8 @@ impl Altair {
                 }
             }
             UiAction::OpenUrl(url) => super::leaving::open_link(&self.ctx, &url),
+            UiAction::InviteJoin { key, msg, channel } => self.join_invite(&key, Some((msg, channel)), None),
+            UiAction::InviteGo(key) => self.go_to_invite(&key),
             UiAction::PollVote { channel, msg, answers } => self.vote_poll(channel, msg, answers),
             UiAction::AutoMod { guild, clear_raid: true } => {
                 self.api("automod_clear_raid", reqwest::Method::POST, format!("/guilds/{guild}/auto-moderation/clear-mention-raid"), None);
@@ -1563,11 +1699,45 @@ impl Altair {
             }
             UiAction::View(v) => self.viewer = Some(v),
             UiAction::OpenTag { guild, pos } => self.open_tag_popout(guild, pos),
-            UiAction::OpenSticker { sticker, channel, message, anchor } => self.open_sticker_popout(sticker, channel, message, anchor),
+            UiAction::OpenSticker { sticker, channel, message, anchor, fake } => self.open_sticker_popout(sticker, channel, message, anchor, fake),
         }
     }
 
     // ---- message list ---------------------------------------------------
+
+    /// The lock screen a hidden channel opens to (ShowHiddenChannels, as
+    /// Vencord's HiddenChannelLockScreen): what kind of channel it is, plus
+    /// what Discord still sends with it (slowmode, voice bitrate).
+    fn hidden_lock_screen(&self, ui: &mut Ui, channel: &Channel) {
+        let t = &self.theme;
+        let title = if channel_kind::is_voice(channel.kind) {
+            "This is a hidden voice channel"
+        } else if channel_kind::is_forum(channel.kind) {
+            "This is a hidden forum channel"
+        } else if channel.kind == channel_kind::GUILD_ANNOUNCEMENT {
+            "This is a hidden announcement channel"
+        } else {
+            "This is a hidden text channel"
+        };
+        let mut lines = vec![crate::i18n::tr("You can't see the messages of this channel.").to_string()];
+        if channel.rate_limit_per_user > 0 {
+            lines.push(crate::i18n::trf("Slowmode: {n} s", &[("n", &channel.rate_limit_per_user)]));
+        }
+        if let Some(bitrate) = channel.bitrate.filter(|_| channel_kind::is_voice(channel.kind)) {
+            lines.push(crate::i18n::trf("Bitrate: {n} kbps", &[("n", &(bitrate / 1000))]));
+        }
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() / 2.0 - 120.0).max(24.0));
+            let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+            super::paint_icon(ui.painter(), r, super::locked_icon(super::channel_icon(channel.kind)), t.text_muted);
+            ui.add_space(16.0);
+            ui.label(RichText::new(crate::i18n::tr(title)).font(bold_font(20.0)).color(t.header_primary));
+            ui.add_space(8.0);
+            for line in &lines {
+                ui.label(RichText::new(line).size(14.0).color(t.text_muted));
+            }
+        });
+    }
 
     /// The start of a DM, as Discord shows it: avatar, name, username, "This is the
     /// beginning…", then mutual servers and Add Friend / Block.
@@ -1639,32 +1809,31 @@ impl Altair {
                     }
                     // Friendship: 1 friend, 2 blocked, 3 incoming request, 4 outgoing.
                     let relation = self.store.relationships.get(&u.id).map(|r| r.kind);
-                    let small = |label: &str, fill: Color32| Button::new(RichText::new(crate::i18n::tr(label)).font(crate::style::medium(14.0)).color(Color32::WHITE)).fill(fill).rounding(8.0).min_size(vec2(0.0, 32.0));
-                    let brand = t.accent;
-                    let grey = crate::style::rgba(151, 151, 159, 31);
+                    let small = |look: Look, label| Button::new(look, label).size(Size::Sm);
+                    let (brand, grey) = (Look::Primary, Look::Secondary);
                     match relation {
                         Some(1) => {
-                            if ui.add(small("Remove Friend", grey)).clicked() {
+                            if small(grey, "Remove Friend").show(ui, t).clicked() {
                                 actions.push(UiAction::Relationship { user: u.id, add: false });
                             }
                         }
                         Some(2) => {}
                         Some(3) => {
-                            if ui.add(small("Accept", brand)).clicked() {
+                            if small(brand, "Accept").show(ui, t).clicked() {
                                 actions.push(UiAction::Relationship { user: u.id, add: true });
                             }
                         }
                         Some(4) => {
-                            ui.add_enabled(false, small("Friend Request Sent", brand));
+                            let _ = small(brand, "Friend Request Sent").enabled(false).show(ui, t);
                         }
                         _ => {
-                            if ui.add(small("Add Friend", brand)).clicked() {
+                            if small(brand, "Add Friend").show(ui, t).clicked() {
                                 actions.push(UiAction::Relationship { user: u.id, add: true });
                             }
                         }
                     }
                     if relation == Some(2) {
-                        if ui.add(small("Unblock", grey)).clicked() {
+                        if small(grey, "Unblock").show(ui, t).clicked() {
                             actions.push(UiAction::Relationship { user: u.id, add: false });
                         }
                     } else {
@@ -1672,7 +1841,7 @@ impl Altair {
                         let sure_id = egui::Id::new(("dm_block_sure", u.id.0));
                         let now = ui.input(|i| i.time);
                         let sure = ui.data(|d| d.get_temp::<f64>(sure_id)).is_some_and(|at| now - at < 4.0);
-                        if ui.add(small(if sure { "Click again to block" } else { "Block" }, if sure { t.danger } else { grey })).clicked() {
+                        if small(if sure { Look::Critical } else { grey }, if sure { "Click again to block" } else { "Block" }).show(ui, t).clicked() {
                             if sure {
                                 ui.data_mut(|d| d.remove::<f64>(sure_id));
                                 actions.push(UiAction::Block(u.id));
@@ -1945,9 +2114,11 @@ impl Altair {
                 ui.set_width(ui.available_width());
                 let width = ui.available_width().round();
                 let origin = ui.max_rect().top();
+                // Taken out and put back at the end of the list: one map for
+                // the channel, not a copy of it every frame.
                 let (cached_w, mut heights) = ui
-                    .data(|d| d.get_temp::<(f32, std::sync::Arc<HashMap<Id, f32>>)>(heights_id))
-                    .map(|(w, h)| (w, (*h).clone()))
+                    .data_mut(|d| d.remove_temp::<(f32, std::sync::Arc<HashMap<Id, f32>>)>(heights_id))
+                    .map(|(w, h)| (w, std::sync::Arc::try_unwrap(h).unwrap_or_else(|h| (*h).clone())))
                     .unwrap_or_default();
                 if cached_w != width {
                     heights.clear();
@@ -2002,7 +2173,7 @@ impl Altair {
                 if let Some(err) = &cm.error {
                     ui.vertical_centered(|ui| {
                         ui.colored_label(t.danger, crate::i18n::trf("Couldn't load messages: {error}", &[("error", &err)]));
-                        if ui.button(crate::i18n::tr("Retry")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        if Button::secondary("Retry").size(Size::Sm).show(ui, t).clicked() {
                             actions.push(UiAction::Retry(ch));
                         }
                     });
@@ -2033,6 +2204,9 @@ impl Altair {
                 let now = ui.input(|i| i.time);
                 let mut jumped = false;
                 let mut prev: Option<&Message> = None;
+                // The previous row's day, so each row's time is parsed and
+                // moved to local time once a frame, not twice.
+                let mut prev_day: Option<Option<chrono::NaiveDate>> = None;
                 // Rows start on whole points from the top of the list and take whole
                 // points, so a row lays out the same at every scroll position and the
                 // list's height never depends on where it is scrolled to. Pinned to the
@@ -2053,7 +2227,7 @@ impl Altair {
                         continue;
                     }
                     let day = local_day(&m.timestamp);
-                    let new_day = prev.map(|p| local_day(&p.timestamp)) != Some(day);
+                    let new_day = prev_day != Some(day);
                     let unread_here = marker == Some(m.id);
                     let grouped = !new_day
                         && !unread_here
@@ -2102,6 +2276,7 @@ impl Altair {
                             // top, which `allocate_space` would add).
                             ui.add_space(h);
                             prev = Some(m);
+                            prev_day = Some(day);
                             continue;
                         }
                     }
@@ -2126,10 +2301,7 @@ impl Altair {
                         if dated {
                             self.divider(&mut row, &date(), unread_here);
                         }
-                        self.message_row(&mut row, m, grouped, me, prev_toolbar, editing, actions);
-                        if unread_here && !dated {
-                            new_line(&row, start + 8.0);
-                        }
+                        self.message_row(&mut row, m, grouped, unread_here && !dated, me, prev_toolbar, editing, actions);
                         let full = row.cursor().top() - start;
                         if gone_look.is_none() {
                             self.message_motion.borrow_mut().measured(m, full);
@@ -2139,11 +2311,7 @@ impl Altair {
                         if dated {
                             self.divider(ui, &date(), unread_here);
                         }
-                        self.message_row(ui, m, grouped, me, prev_toolbar, editing, actions);
-                        if unread_here && !dated {
-                            // Discord's NEW line sits in the gap above the group.
-                            new_line(ui, start + 8.0);
-                        }
+                        self.message_row(ui, m, grouped, unread_here && !dated, me, prev_toolbar, editing, actions);
                     }
                     pad_to_whole(ui, origin);
                     if jump_here {
@@ -2160,6 +2328,7 @@ impl Altair {
                         heights.insert(m.id, ui.cursor().top() - start);
                     }
                     prev = Some(m);
+                    prev_day = Some(day);
                 }
                 if moving {
                     ui.ctx().request_repaint();
@@ -2362,7 +2531,7 @@ impl Altair {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
         let (left, right, y) = (rect.left() + 16.0, rect.right() - 14.0, rect.top() + 8.0);
         let (text, line) = if unread { (NEW_RED, NEW_RED) } else { (t.text_muted, t.bg_hover) };
-        let galley = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), text);
+        let galley = ui.painter().layout_no_wrap(label.to_string(), bold_font(12.0), text);
         let (w, c) = (galley.size().x, (left + right) / 2.0);
         // 1 px rows (crisp), with the label's 4 px of padding around it.
         ui.painter().rect_filled(Rect::from_x_y_ranges(left..=(c - w / 2.0 - 4.0), y..=y + 1.0), 0.0, line);
@@ -2411,7 +2580,7 @@ impl Altair {
                 let rounding = Rounding { nw: 0.0, ne: 0.0, sw: 8.0, se: 8.0 };
                 let label = ui.painter().layout_no_wrap(
                     "Mark As Read".into(),
-                    FontId::new(13.33, egui::FontFamily::Name(crate::style::BOLD.into())),
+                    bold_font(13.33),
                     Color32::WHITE,
                 );
                 // "Mark As Read" + Discord's chat-check icon on the right
@@ -2749,7 +2918,13 @@ impl Altair {
         // Narrower than Discord's 550 px where the column is (a pin's card).
         let max_w = ui.available_width().clamp(160.0, 550.0);
         self.picture_w.set(self.picture_w.get().max(max_w));
-        for a in attachments {
+        // Two or more pictures and videos: Discord's mosaic, before the rest.
+        let visual: Vec<&Attachment> = attachments.iter().filter(|a| is_visual(a)).collect();
+        let mosaic = visual.len() >= 2;
+        if mosaic {
+            self.mosaic_ui(ui, &visual, max_w, actions);
+        }
+        for a in attachments.iter().filter(|a| !(mosaic && is_visual(a))) {
             let video = crate::video_player::is_video(&a.filename, a.content_type.as_deref()) && a.width.is_some();
             let proxy = if a.proxy_url.is_empty() { &a.url } else { &a.proxy_url };
             if (video || a.is_image()) && a.filename.starts_with("SPOILER_") && !self.spoiler_shown((a.id, 0)) {
@@ -2760,7 +2935,7 @@ impl Altair {
                 if proxy.contains("discordapp.") {
                     egui::Image::new(super::embeds::blurred(proxy)).rounding(8.0).paint_at(ui, rect);
                 }
-                let g = ui.painter().layout_no_wrap("SPOILER".into(), FontId::new(15.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+                let g = ui.painter().layout_no_wrap("SPOILER".into(), bold_font(15.0), Color32::WHITE);
                 let pill = Rect::from_center_size(rect.center(), g.size() + vec2(24.0, 16.0));
                 ui.painter().rect_filled(pill, 20.0, Color32::from_black_alpha(if resp.hovered() { 230 } else { 153 }));
                 ui.painter().galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
@@ -2778,7 +2953,6 @@ impl Altair {
                 self.audio_card(ui, a, actions);
             } else if a.is_image() {
                 let base = if a.proxy_url.is_empty() { &a.url } else { &a.proxy_url };
-                let is_gif = is_gif_attachment(a);
                 let (url, size) = attachment_picture(a, max_w);
                 let r = super::media_image(ui, url, size, 8.0, a.placeholder.as_deref());
                 super::note_media(ui, &r, if base.starts_with("bytes://") { base } else { &a.url }, &a.url);
@@ -2786,20 +2960,11 @@ impl Altair {
                 if let Some(alt) = a.description.as_deref().filter(|d| !d.is_empty() && super::IMAGE_ALT.load(std::sync::atomic::Ordering::Relaxed)) {
                     let chip = Rect::from_min_size(pos2(r.rect.left() + 6.0, r.rect.bottom() - 26.0), vec2(34.0, 20.0));
                     ui.painter().rect_filled(chip, 4.0, Color32::from_black_alpha(175));
-                    ui.painter().text(chip.center(), Align2::CENTER_CENTER, "ALT", FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+                    ui.painter().text(chip.center(), Align2::CENTER_CENTER, "ALT", bold_font(12.0), Color32::WHITE);
                     ui.interact(chip, egui::Id::new(("alt", a.id)), Sense::hover()).on_hover_text(alt);
                 }
                 if r.clicked() {
-                    // Open in the viewer, at a size that fits a big window.
-                    let natural = (a.width.unwrap_or(1200) as f32, a.height.unwrap_or(800) as f32);
-                    let (vw, vh) = fit(natural.0, natural.1, 1600.0, 1000.0);
-                    let image = if is_gif || base.starts_with("bytes://") {
-                        if is_gif { a.url.clone() } else { base.clone() }
-                    } else {
-                        let sep = if base.contains('?') { '&' } else { '?' };
-                        format!("{base}{sep}width={}&height={}", vw as u32, vh as u32)
-                    };
-                    actions.push(UiAction::View(crate::features::MediaView { image, video: None, link: a.url.clone(), size: Some(natural) }));
+                    actions.push(UiAction::View(attachment_view(a)));
                 }
                 r.on_hover_cursor(CursorIcon::PointingHand);
             } else {
@@ -2827,12 +2992,59 @@ impl Altair {
         }
     }
 
+    /// Two or more pictures and videos as Discord's mosaic (see [`mosaic`]),
+    /// each cropped to fill its cell.
+    fn mosaic_ui(&self, ui: &mut Ui, items: &[&Attachment], max_w: f32, actions: &mut Vec<UiAction>) {
+        let t = &self.theme;
+        let sizes: Vec<(f32, f32)> = items.iter().map(|a| (a.width.unwrap_or(550) as f32, a.height.unwrap_or(350) as f32)).collect();
+        let (cells, height) = mosaic(&sizes, max_w);
+        let (area, area_resp) = ui.allocate_exact_size(vec2(max_w, height), Sense::hover());
+        // Cells take their ids from this mosaic's own (one per message on screen: the
+        // same message can show in the chat and the pins at once) and their place in it.
+        let scope = area_resp.id.with("mosaic");
+        let corners = [area.left_top(), area.right_top(), area.left_bottom(), area.right_bottom()];
+        for (i, ((a, cell), &(iw, ih))) in items.iter().zip(cells).zip(&sizes).enumerate() {
+            let rect = cell.translate(area.min.to_vec2());
+            // 8 px at the mosaic's own corners, 2 px between its cells (Discord's).
+            let round = |p: Pos2| if corners.iter().any(|c| (*c - p).length() < 1.0) { 8.0 } else { 2.0 };
+            let rounding = egui::Rounding { nw: round(rect.left_top()), ne: round(rect.right_top()), sw: round(rect.left_bottom()), se: round(rect.right_bottom()) };
+            let proxy = if a.proxy_url.is_empty() { &a.url } else { &a.proxy_url };
+            let resp = ui.interact(rect, scope.with((i, a.id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            if a.filename.starts_with("SPOILER_") && !self.spoiler_shown((a.id, 0)) {
+                ui.painter().rect_filled(rect, rounding, spoiler_colors(t).0);
+                if proxy.contains("discordapp.") {
+                    egui::Image::new(super::embeds::blurred(proxy)).rounding(rounding).paint_at(ui, rect);
+                }
+                let g = ui.painter().layout_no_wrap("SPOILER".into(), FontId::new(15.0, egui::FontFamily::Name(crate::style::BOLD.into())), Color32::WHITE);
+                let pill = Rect::from_center_size(rect.center(), g.size() + vec2(24.0, 16.0));
+                ui.painter().rect_filled(pill, 20.0, Color32::from_black_alpha(if resp.hovered() { 230 } else { 153 }));
+                ui.painter().galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
+                if resp.clicked() {
+                    actions.push(UiAction::Reveal(a.id, 0));
+                }
+            } else if crate::video_player::is_video(&a.filename, a.content_type.as_deref()) {
+                let poster = format!("{proxy}{}format=webp&width={}&height={}", if proxy.contains('?') { '&' } else { '?' }, rect.width() as u32, rect.height() as u32);
+                let mut cell_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                self.video_box(&mut cell_ui, &a.url, Some(&poster), rect.size(), 2.0, actions);
+            } else {
+                // The copy that covers the cell, cropped to it.
+                let (cw, ch) = cover(iw, ih, rect.size());
+                ui.painter().rect_filled(rect, rounding, crate::style::overlay(0.06));
+                super::paint_cover(ui, rect, &picture_url(a, cw, ch), rounding);
+                super::note_media(ui, &resp, if proxy.starts_with("bytes://") { proxy } else { &a.url }, &a.url);
+                if resp.clicked() {
+                    actions.push(UiAction::View(attachment_view(a)));
+                }
+            }
+        }
+    }
+
     /// Discord's reaction: 1 px border, 8 px corners, 2 × 6 px padding, a
     /// 20 px emoji and the count (14 px semibold) 6 px after it.
     /// A reaction's pill; `pop`: a new one on its way in (Phoenix: the pill
     /// shows, then its emoji, then its count as it widens for it).
     fn reaction_chip(&self, ui: &mut Ui, r: &Reaction, pop: Option<super::message_motion::Pop>) -> Response {
-        let font = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+        let font = bold_font(14.0);
         let galley = ui.painter().layout_no_wrap(r.count.to_string(), font, Color32::PLACEHOLDER);
         let p = pop.unwrap_or(super::message_motion::Pop::SHOWN);
         if pop.is_some() {
@@ -2958,18 +3170,29 @@ impl Altair {
         m.guild_id.or_else(|| self.store.channels.get(&m.channel_id).and_then(|c| c.guild_id))
     }
 
-    /// The author's roles here: from the message, else what Altair knows of them.
+    /// What Altair knows of the author in this server now. Member updates
+    /// (a role given, a nickname changed) keep it current, as they keep
+    /// Discord's member store, which colours and names every message; the
+    /// copy a message came with is the author as they were when they sent it.
+    fn live_member(&self, m: &Message) -> Option<&crate::store::MemberInfo> {
+        self.store.members.get(&(self.guild_of(m)?, m.author.id))
+    }
+
+    /// The author's roles here: as they are now, else as the message has them.
     fn author_roles(&self, m: &Message) -> Vec<Id> {
-        if let Some(mem) = &m.member {
-            return mem.roles.clone();
+        match self.live_member(m) {
+            Some(info) => info.roles.clone(),
+            None => m.member.as_ref().map(|mem| mem.roles.clone()).unwrap_or_default(),
         }
-        self.guild_of(m).and_then(|g| self.store.members.get(&(g, m.author.id))).map(|i| i.roles.clone()).unwrap_or_default()
     }
 
     /// `base` in the author's display-name font: the one they set for this
     /// server when they did, else their own.
     pub(super) fn author_font(&self, m: &Message, base: FontId) -> FontId {
-        let own = m.member.as_ref().and_then(|mem| mem.display_name_styles.as_ref()).or_else(|| self.store.member_style(self.guild_of(m), m.author.id));
+        let own = match self.live_member(m) {
+            Some(info) => info.styles.as_ref(),
+            None => m.member.as_ref().and_then(|mem| mem.display_name_styles.as_ref()),
+        };
         match own {
             Some(style) => {
                 let mut author = m.author.clone();
@@ -3002,12 +3225,11 @@ impl Altair {
 
     /// Server nickname in a server, friend nickname in a DM, else display name.
     pub(super) fn author_name(&self, m: &Message) -> String {
-        m.member
-            .as_ref()
-            .and_then(|mem| mem.nick.clone())
-            .filter(|n| !n.is_empty())
-            .or_else(|| self.store.nick_in(self.guild_of(m), Some(m.channel_id), m.author.id))
-            .unwrap_or_else(|| m.author.display_name().to_string())
+        let nick = match self.live_member(m) {
+            Some(info) => info.nick.clone(),
+            None => m.member.as_ref().and_then(|mem| mem.nick.clone()).or_else(|| self.store.nick_in(self.guild_of(m), Some(m.channel_id), m.author.id)),
+        };
+        nick.filter(|n| !n.is_empty()).unwrap_or_else(|| m.author.display_name().to_string())
     }
 
     /// `<@id>`, `<#id>`, `<@&id>` and `<:emoji:id>` as Discord shows them in
@@ -3136,12 +3358,14 @@ impl Altair {
         });
     }
 
+    /// `new_above`: Discord's NEW line goes in the gap above it.
     #[allow(clippy::too_many_arguments)]
     fn message_row(
         &self,
         ui: &mut Ui,
         m: &Message,
         grouped: bool,
+        new_above: bool,
         me: Option<Id>,
         prev_toolbar: Option<(Id, Rect)>,
         editing: &mut Option<EditState>,
@@ -3150,6 +3374,11 @@ impl Altair {
         let t = &self.theme;
         let top = ui.cursor().top();
         let bg = ui.painter().add(Shape::Noop);
+        // The NEW line, in the gap above the group: over the hover background,
+        // under the message's toolbar (which sticks out over it).
+        if new_above {
+            new_line(ui, top + 8.0);
+        }
         // Discord: each message padded 2 px top and bottom, 17 px more above
         // a group (the trailing gap below is the list's 3 px item spacing).
         // (The 16 px is Accessibility → Space Between Message Groups.)
@@ -3555,9 +3784,7 @@ impl Altair {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            let button = |ui: &mut Ui, label: &str| {
-                                ui.add(Button::new(bold(crate::i18n::tr(label)).size(13.0).color(t.header_primary)).fill(crate::style::overlay(0.12)).rounding(6.0).min_size(vec2(0.0, 28.0)))
-                            };
+                            let button = |ui: &mut Ui, label: &str| Button::secondary(label).size(Size::Sm).show(ui, t);
                             if kind == "mention_raid" && button(ui, crate::i18n::tr("Remove Restrictions")).clicked() {
                                 actions.push(UiAction::AutoMod { guild: g, clear_raid: true });
                             }
@@ -3618,6 +3845,8 @@ impl Altair {
         actions: &mut Vec<UiAction>,
     ) -> Option<(f32, Rect)> {
         let t = &self.theme;
+        // FakeNitro: links to emoji and stickers drawn as them.
+        let mut fake = self.fake_nitro_view(m);
 
         if let Some(es) = editing.as_mut().filter(|e| e.msg == m.id) {
             let id = egui::Id::new(("edit", m.id.0));
@@ -3704,16 +3933,17 @@ impl Altair {
                     ui.add_space(4.0);
                     ui.label(RichText::new(&*format_timestamp(&m.timestamp)).font(crate::style::medium(12.0)).color(t.text_muted));
                 });
-            } else if !m.content.is_empty() && !link_only_media(m) {
+            } else if !m.content.is_empty() && (fake.as_ref().is_some_and(|f| f.text.is_some()) || !link_only_media(m)) {
                 // "(edited)" goes at the end of the text, when it ends in a line of text.
                 self.edited_suffix.set(m.edited_timestamp.is_some());
+                *self.fake_nitro_text.borrow_mut() = fake.as_mut().and_then(|f| f.text.take());
                 self.render_markdown(ui, m, &m.content, color, forced, actions);
                 edited_shown = m.edited_timestamp.is_some() && !self.edited_suffix.take();
             }
 
             // Forwarded message: "Forwarded" header, then the snapshot in a quote box.
             if m.is_forward() {
-                for snap in &m.message_snapshots {
+                for (i, snap) in m.message_snapshots.iter().enumerate() {
                     let s = &snap.message;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
@@ -3726,6 +3956,10 @@ impl Altair {
                             ui.set_max_width(ui.available_width().min(560.0));
                             if !s.content.is_empty() {
                                 self.render_markdown(ui, m, &s.content, t.text_normal, false, actions);
+                            }
+                            // (Discord forwards one message.)
+                            if let (0, (_, Some(keys))) = (i, self.invites.of(m)) {
+                                self.invite_cards(ui, m, &keys, actions);
                             }
                             self.attachments_ui(ui, &s.attachments, actions);
                             let origin = m
@@ -3771,12 +4005,24 @@ impl Altair {
 
         // Discord's thread spine starts where the accessories do.
         let accessories_top = ui.cursor().top();
-        self.attachments_ui(ui, &m.attachments, actions);
+        // Invite cards come before attachments, as on Discord web.
+        if let (Some(keys), _) = self.invites.of(m) {
+            self.invite_cards(ui, m, &keys, actions);
+        }
+        match fake.as_ref().filter(|f| !f.sticker_files.is_empty()) {
+            // (FakeNitro draws GIF uploads that are stickers as stickers.)
+            Some(f) => {
+                let files: Vec<Attachment> = m.attachments.iter().filter(|a| !f.sticker_files.contains(&a.id)).cloned().collect();
+                self.attachments_ui(ui, &files, actions);
+            }
+            None => self.attachments_ui(ui, &m.attachments, actions),
+        }
 
-        // Stickers.
+        // Stickers (and FakeNitro's, after them).
         // Discord's "Play sticker animations": 0 always, 1 on hover, 2 never.
         let sticker_anim = super::sticker_animation();
-        for s in &m.sticker_items {
+        let fake_stickers = fake.as_ref().map_or(&[][..], |f| f.stickers.as_slice());
+        for (s, faked) in m.sticker_items.iter().map(|s| (s, false)).chain(fake_stickers.iter().map(|s| (s, true))) {
             let (rect, resp) = ui.allocate_exact_size(vec2(160.0, 160.0), egui::Sense::click());
             let open = self.sticker_popout.as_ref().is_some_and(|p| p.sticker.id == s.id && p.message == m.id);
             if open {
@@ -3810,7 +4056,7 @@ impl Altair {
                 })
             };
             if resp.clicked() {
-                actions.push(UiAction::OpenSticker { sticker: s.clone(), channel: m.channel_id, message: m.id, anchor: rect });
+                actions.push(UiAction::OpenSticker { sticker: s.clone(), channel: m.channel_id, message: m.id, anchor: rect, fake: faked });
             }
         }
 
@@ -3882,7 +4128,7 @@ impl Altair {
             _ => crate::i18n::tr("See Thread ›").to_string(),
         };
         let last = known.and_then(|c| c.last_message_id).or(thread).map(|id| id.timestamp_ms());
-        let semibold = egui::FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+        let semibold = bold_font(14.0);
         let g_name = ui.painter().layout_no_wrap(name.to_string(), semibold.clone(), t.header_primary);
         let g_cta = ui.painter().layout_no_wrap(cta, semibold, t.text_link);
         let g_body = ui.painter().layout_no_wrap(crate::i18n::tr("There are no recent messages in this thread.").into(), egui::FontId::proportional(14.0), t.text_normal);
@@ -3950,7 +4196,14 @@ impl Altair {
         // Streamer Mode → Hide invite links.
         let masked = super::HIDE_INVITES.load(std::sync::atomic::Ordering::Relaxed).then(|| mask_invites(text));
         let text = masked.as_deref().unwrap_or(text);
-        let blocks = markdown::parse(text);
+        let mut blocks = markdown::parse(text);
+        // FakeNitro: its links drawn as the emoji (kept until the end, for
+        // their tooltips).
+        let fake = self.fake_nitro_text.borrow_mut().take();
+        if let Some(mut f) = fake {
+            blocks = self.fake_nitro_blocks(blocks, &mut f);
+            *self.fake_nitro_text.borrow_mut() = Some(f);
+        }
         // Emoji-only messages are shown "jumbo", like Discord.
         let emoji_size = match emoji {
             Some(px) => px,
@@ -4106,6 +4359,7 @@ impl Altair {
         if edited && !edited_inline {
             self.edited_suffix.set(true);
         }
+        self.fake_nitro_text.borrow_mut().take();
     }
 
     /// How wide `text` would be on unbroken lines (its widest line), as
@@ -4308,8 +4562,10 @@ impl Altair {
                             rt = rt.underline();
                         }
                         let r = ui.link(rt).on_hover_text(url);
+                        super::note_link(ui, &r, url);
                         if super::leaving::link_clicked(&r, url) {
-                            super::leaving::open_link(ui.ctx(), url);
+                            // (Bios are drawn as a message without an ID.)
+                            super::leaving::open_message_link(ui.ctx(), url, Some(m.id).filter(|id| id.0 != 0));
                         }
                     }
                     Inline::User(id) => {
@@ -4350,7 +4606,9 @@ impl Altair {
                     }
                     Inline::Emoji { name, id, animated } => {
                         let url = super::emoji_img(*id, *animated, 96);
-                        inline_emoji(ui, url, size, emoji_size).on_hover_text(format!(":{name}:"));
+                        let fake = self.fake_nitro_text.borrow().as_ref().is_some_and(|f| f.faked.contains(id));
+                        let tip = if fake { format!(":{name}:\n{}", crate::i18n::tr(super::fake_nitro::EMOJI_NOTICE)) } else { format!(":{name}:") };
+                        inline_emoji(ui, url, size, emoji_size).on_hover_text(tip);
                     }
                     Inline::Unicode { seq, style } => {
                         let hidden = style.spoiler.is_some_and(|k| !self.spoiler_shown((m.id, k)));
@@ -4428,7 +4686,7 @@ impl Altair {
             let mut text_right = close.left();
             if !mine {
                 let (label, color) = if mention { ("@ ON", t.text_link) } else { ("@ OFF", t.text_muted) };
-                let font = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+                let font = bold_font(14.0);
                 let w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font.clone(), color).size().x) + 24.0;
                 let mr = Rect::from_min_size(pos2(close.left() - w, bar.top()), vec2(w, 32.0));
                 let resp = ui.interact(mr, ui.id().with(("reply_mention", ch.0)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -4445,7 +4703,7 @@ impl Altair {
             }
             let tp = p.with_clip_rect(Rect::from_min_max(bar.min, pos2(text_right - 8.0, bar.bottom())));
             let lead = tp.text(pos2(bar.left() + 16.0, mid), Align2::LEFT_CENTER, crate::i18n::tr("Replying to "), FontId::proportional(14.0), t.text_normal);
-            super::paint_text_emoji(ui, &tp, pos2(lead.right(), mid), &author, FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into())), name_color);
+            super::paint_text_emoji(ui, &tp, pos2(lead.right(), mid), &author, bold_font(14.0), name_color);
         }
 
         self.command_bar(ui, ch);
@@ -4924,7 +5182,7 @@ impl Altair {
         // the line moves up above that bar instead of drawing through it.
         let names = self.store.typing_names(ch);
         if !names.is_empty() {
-            let bold = FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+            let bold = bold_font(12.0);
             let plain = crate::style::medium(12.0);
             let mut job = egui::text::LayoutJob::default();
             let mut push = |s: &str, strong: bool| {
@@ -5102,6 +5360,8 @@ impl Altair {
         }
         let Some(cm) = self.context_menu else { return };
         let media = super::menu_media(ctx);
+        // Opened on a link in the text: its Copy Link / Open Link (the browser).
+        let text_link = super::menu_link(ctx).filter(|_| media.is_none());
         let Some(m) = self.store.message(cm.channel, cm.msg).cloned() else {
             self.context_menu = None;
             return;
@@ -5154,6 +5414,8 @@ impl Altair {
             SaveImage,
             CopyMediaLink,
             OpenMediaLink,
+            CopyTextLink,
+            OpenTextLink,
         }
         let mut choice = None;
 
@@ -5262,6 +5524,15 @@ impl Altair {
                                 choice = Some(Choice::OpenMediaLink);
                             }
                         }
+                        if text_link.is_some() {
+                            menu_separator(ui, &t);
+                            if menu_row(ui, &t, icon::LINK, "Copy Link", false, false).clicked() {
+                                choice = Some(Choice::CopyTextLink);
+                            }
+                            if menu_row(ui, &t, icon::OPEN_EXTERNAL, "Open Link", false, false).clicked() {
+                                choice = Some(Choice::OpenTextLink);
+                            }
+                        }
                         menu_separator(ui, &t);
                         if menu_row(ui, &t, icon::ID, "Copy Message ID", false, false).clicked() {
                             choice = Some(Choice::CopyId);
@@ -5327,6 +5598,18 @@ impl Altair {
                         ctx.open_url(egui::OpenUrl::new_tab(link));
                     }
                 }
+                Choice::CopyTextLink => {
+                    if let Some(link) = &text_link {
+                        ctx.copy_text(link.clone());
+                    }
+                }
+                // (The browser, as Discord's "Open Link" does, even for an
+                // invite or a Discord link a click follows in RustCord.)
+                Choice::OpenTextLink => {
+                    if let Some(link) = &text_link {
+                        ctx.open_url(egui::OpenUrl::new_tab(link));
+                    }
+                }
             }
         } else if clicked_away || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.context_menu = None;
@@ -5349,7 +5632,6 @@ impl Altair {
     /// closed.", the winning answer and "View Poll").
     fn rich_system_message(&self, ui: &mut Ui, m: &Message, actions: &mut Vec<UiAction>) {
         let t = &self.theme;
-        let bold = |s: f32| egui::FontId::new(s, egui::FontFamily::Name(crate::style::BOLD.into()));
         match m.kind {
             // "You accepted KEUPL’s friend request. They said: note" (or "KEUPL
             // accepted your friend request. You said: note"), as Discord words
@@ -5461,7 +5743,7 @@ impl Altair {
                     }
                     _ => (crate::i18n::tr("There was no winner").to_string(), if total == 1 { crate::i18n::tr("1 vote").to_string() } else { crate::i18n::trf("{total} votes", &[("total", &total)]) }),
                 };
-                let r = super::paint_text_emoji(ui, &p, pos2(card.left() + 14.0, card.top() + 19.0), &line1, bold(14.0), t.header_primary);
+                let r = super::paint_text_emoji(ui, &p, pos2(card.left() + 14.0, card.top() + 19.0), &line1, bold_font(14.0), t.header_primary);
                 if won {
                     let c = pos2(r.right() + 10.0, card.top() + 19.0);
                     p.circle_filled(c, 7.0, Color32::from_rgb(0x23, 0xa5, 0x5a));
@@ -5472,7 +5754,7 @@ impl Altair {
                     let b = Rect::from_min_size(pos2(card.right() - 98.0, card.center().y - 16.0), vec2(86.0, 32.0));
                     let br = ui.interact(b, egui::Id::new(("view_poll", m.id.0)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                     ui.painter().rect_filled(b, 8.0, if br.hovered() { crate::style::overlay(0.24) } else { crate::style::overlay(0.14) });
-                    ui.painter().text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("View Poll"), bold(14.0), t.header_primary);
+                    ui.painter().text(b.center(), Align2::CENTER_CENTER, crate::i18n::tr("View Poll"), bold_font(14.0), t.header_primary);
                     if br.clicked() {
                         actions.push(UiAction::JumpTo { channel: m.channel_id, msg: poll_msg });
                     }
@@ -5509,7 +5791,7 @@ fn chat_blocker(ui: &mut Ui, t: &crate::style::Theme, id: &'static str, glyph: O
                             }
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            clicked = ui.add(Button::new(bold(button).size(13.0).color(t.header_primary)).fill(t.surface_high)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                            clicked = Button::secondary(button).size(Size::Sm).show(ui, t).clicked();
                         });
                     });
                 });
@@ -5550,7 +5832,7 @@ impl Altair {
             let body = ui.fonts(|f| f.layout_job(job));
             let h = 24.0 + 24.0 + 8.0 + body.size().y + 8.0 + 16.0 + 40.0 + 8.0 + 16.0;
             let (r, _) = ui.allocate_exact_size(vec2(W, h), Sense::hover());
-            ui.painter().text(pos2(r.left() + 24.0, r.top() + 36.0), Align2::LEFT_CENTER, "Your message is too long.", FontId::new(20.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+            ui.painter().text(pos2(r.left() + 24.0, r.top() + 36.0), Align2::LEFT_CENTER, "Your message is too long.", bold_font(20.0), t.header_primary);
             let x = Rect::from_min_size(pos2(r.right() - 8.0 - 40.0, r.top() + 8.0), vec2(40.0, 40.0));
             let xr = ui.interact(x, egui::Id::new("too_long_close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             if xr.hovered() {
@@ -5579,6 +5861,39 @@ impl Altair {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_lay_out_like_discords_mosaic() {
+        let shot = (1920.0, 1080.0);
+        let cells = |n: usize| mosaic(&vec![shot; n], 550.0);
+        let r = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
+        // Four: two by two, 273 x 173 (as measured on Discord's own screen).
+        let (four, h) = cells(4);
+        assert_eq!(h, 350.0);
+        assert_eq!(four, vec![r(0.0, 0.0, 273.0, 173.0), r(277.0, 0.0, 273.0, 173.0), r(0.0, 177.0, 273.0, 173.0), r(277.0, 177.0, 273.0, 173.0)]);
+        // Two: side by side, as tall as a 16:9 picture 273 wide, or a tall one in a 273 square.
+        let (two, h) = cells(2);
+        assert_eq!(two[1], r(277.0, 0.0, 273.0, h));
+        assert!((h - 153.5625).abs() < 0.01, "{h}");
+        assert_eq!(mosaic(&[shot, (1080.0, 1920.0)], 550.0).1, 273.0);
+        // Three: 364 on the left, two 182 x 173 on the right.
+        let (three, h) = cells(3);
+        assert_eq!(h, 350.0);
+        assert_eq!(three[0], r(0.0, 0.0, 364.0, 350.0));
+        assert_eq!(three[2], r(368.0, 177.0, 182.0, 173.0));
+        // Five: two side by side, then three squares.
+        let (five, _) = cells(5);
+        let square = (550.0 - 8.0) / 3.0;
+        assert_eq!(five[1].width(), 273.0);
+        assert_eq!(five[2], r(0.0, five[0].height() + 4.0, square, square));
+        // Seven: one full width (280 tall at most), then two rows of three.
+        let (seven, h) = cells(7);
+        assert_eq!(seven[0], r(0.0, 0.0, 550.0, 280.0));
+        assert_eq!(seven.len(), 7);
+        assert!((h - (280.0 + 4.0 + 2.0 * square + 4.0)).abs() < 0.01, "{h}");
+        // Nine: three rows of three.
+        assert_eq!(cells(9).0[8], r(2.0 * (square + 4.0), 2.0 * (square + 4.0), square, square));
+    }
 
     #[test]
     fn messages_over_discords_limit_are_held_back() {

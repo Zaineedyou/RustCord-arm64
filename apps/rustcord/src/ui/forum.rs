@@ -16,11 +16,11 @@ use std::collections::HashMap;
 use crate::app::Altair;
 use crate::features::ForumView;
 use crate::store::Store;
-use crate::style::{icon, icon_font, medium, overlay, Theme};
+use crate::style::{bold_font, icon, icon_font, medium, overlay, Theme};
 use discord::model::permissions::{ADMINISTRATOR, MANAGE_CHANNELS, SEND_MESSAGES, VIEW_CHANNEL};
 use discord::model::{channel_kind, Channel, ForumTag, Id, Message};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, CentralPanel, Color32, FontFamily, FontId, Frame, Key, Margin, Rect, Response, RichText, ScrollArea, Sense,
+    self, pos2, vec2, Align, Align2, CentralPanel, Color32, FontId, Frame, Key, Margin, Rect, Response, RichText, ScrollArea, Sense,
     Stroke, TextEdit, Ui,
 };
 use serde::Deserialize;
@@ -36,10 +36,6 @@ const GRID_MAX: f32 = 450.0;
 const GRID_GAP: f32 = 16.0;
 /// How long a new forum shows its admins the checklist.
 const SETUP_DAYS: u64 = 15;
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
-}
 
 /// The forum that's open: its posts as Discord last listed them.
 #[derive(Default)]
@@ -268,7 +264,7 @@ fn paint_card_tags(ui: &Ui, clip: &egui::Painter, t: &Theme, tags: &[&ForumTag],
         labels.push((format!("+{}", tags.len() - shown), None));
     }
     for (label, emoji) in labels {
-        let text = clip.layout_no_wrap(label, strong(12.0), t.header_primary);
+        let text = clip.layout_no_wrap(label, bold_font(12.0), t.header_primary);
         let lead = if emoji.is_some() { 18.0 } else { 0.0 };
         let r = Rect::from_min_size(pos2(x, at.y), vec2(16.0 + lead + text.size().x, 24.0));
         if lifted {
@@ -291,7 +287,7 @@ fn paint_card_tags(ui: &Ui, clip: &egui::Painter, t: &Theme, tags: &[&ForumTag],
 fn paint_reaction(ui: &Ui, clip: &egui::Painter, t: &Theme, reaction: &(Option<String>, u32, bool), x: f32, mid: f32) -> f32 {
     let (image, count, mine) = reaction;
     // (Nobody has used the forum's reaction yet: just the emoji.)
-    let text = clip.layout_no_wrap(if *count > 0 { count.to_string() } else { String::new() }, strong(14.0), t.interactive_normal);
+    let text = clip.layout_no_wrap(if *count > 0 { count.to_string() } else { String::new() }, bold_font(14.0), t.interactive_normal);
     let w = if *count > 0 { 6.0 + 20.0 + 6.0 + text.size().x + 8.0 } else { 32.0 };
     let r = Rect::from_min_size(pos2(x, mid - 14.0), vec2(w, 28.0));
     let a = t.accent;
@@ -336,7 +332,7 @@ fn post_card(ui: &mut Ui, t: &Theme, c: &Card) -> Response {
             x += 24.0;
         }
     }
-    let title_font = strong(20.0);
+    let title_font = bold_font(20.0);
     let title = super::elide_text_emoji(ui, c.title, &title_font, right - x - 8.0);
     super::paint_text_emoji(ui, &clip, pos2(x, y + 12.0), &title, title_font, dim);
     y += 30.0;
@@ -346,7 +342,7 @@ fn post_card(ui: &mut Ui, t: &Theme, c: &Card) -> Response {
         None => {}
         Some(Some((author, text))) => {
             let label = if text.is_empty() { author.clone() } else { format!("{author}:") };
-            let r = super::paint_text_emoji(ui, &clip, pos2(left, y + 9.0), &label, strong(14.0), dim);
+            let r = super::paint_text_emoji(ui, &clip, pos2(left, y + 9.0), &label, bold_font(14.0), dim);
             if !text.is_empty() {
                 let font = medium(14.0);
                 let text = super::elide_text_emoji(ui, text, &font, right - r.right() - 4.0);
@@ -410,7 +406,7 @@ fn grid_card(ui: &mut Ui, t: &Theme, c: &Card, w: f32) -> Response {
         let av = Rect::from_min_size(pos2(x, y + 1.0), vec2(16.0, 16.0));
         super::paint_avatar(ui, av, c.avatar.clone(), &name);
         x = av.right() + 6.0;
-        let r = clip.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, &name, strong(14.0), t.header_primary);
+        let r = clip.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, &name, bold_font(14.0), t.header_primary);
         x = r.right() + 8.0;
     }
     clip.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, &c.posted, FontId::proportional(12.0), t.text_normal);
@@ -422,7 +418,7 @@ fn grid_card(ui: &mut Ui, t: &Theme, c: &Card, w: f32) -> Response {
             x += 20.0;
         }
     }
-    let title_font = strong(16.0);
+    let title_font = bold_font(16.0);
     let title = super::elide_text_emoji(ui, c.title, &title_font, right - x);
     super::paint_text_emoji(ui, &clip, pos2(x, y + 10.0), &title, title_font, if c.unread { t.header_primary } else { t.text_muted });
 
@@ -463,7 +459,7 @@ fn grid_card(ui: &mut Ui, t: &Theme, c: &Card, w: f32) -> Response {
     clip.text(pos2(left + 8.0, mid + 1.0), Align2::CENTER_CENTER, icon::MESSAGE, icon_font(14.0), t.text_normal);
     clip.text(pos2(left + 20.0, mid), Align2::LEFT_CENTER, c.messages.to_string(), medium(14.0), t.text_normal);
     if let Some(reaction) = &c.reaction {
-        let w = if reaction.1 > 0 { 6.0 + 20.0 + 6.0 + clip.layout_no_wrap(reaction.1.to_string(), strong(14.0), t.interactive_normal).size().x + 8.0 } else { 32.0 };
+        let w = if reaction.1 > 0 { 6.0 + 20.0 + 6.0 + clip.layout_no_wrap(reaction.1.to_string(), bold_font(14.0), t.interactive_normal).size().x + 8.0 } else { 32.0 };
         paint_reaction(ui, &clip, t, reaction, right - w, mid);
     }
     resp
@@ -881,8 +877,8 @@ impl Altair {
                                     TextEdit::singleline(&mut self.forum.query)
                                         .id(title_id)
                                         .frame(false)
-                                        .font(strong(20.0))
-                                        .hint_text(RichText::new(hint).font(strong(20.0)).color(t.text_muted))
+                                        .font(bold_font(20.0))
+                                        .hint_text(RichText::new(hint).font(bold_font(20.0)).color(t.text_muted))
                                         .text_color(t.header_primary)
                                         .char_limit(100)
                                         .vertical_align(Align::Center)
@@ -1036,7 +1032,7 @@ impl Altair {
                                 ui.set_width(ui.available_width());
                                 let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
                                 let p = ui.painter();
-                                let r = p.text(head.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Get Started"), strong(16.0), t.header_primary);
+                                let r = p.text(head.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Get Started"), bold_font(16.0), t.header_primary);
                                 let done = steps.iter().filter(|s| s.done).count();
                                 p.text(pos2(r.right() + 8.0, head.center().y), Align2::LEFT_CENTER, crate::i18n::trf("({done} of {total} Completed)", &[("done", &done), ("total", &steps.len())]), medium(16.0), t.header_primary);
                                 // Collapse / expand and dismiss, 24 px each.
@@ -1085,7 +1081,7 @@ impl Altair {
                                     let c = pos2(r.left() + 28.0, r.top() + 32.0);
                                     if step.warn {
                                         p.circle_filled(c, 10.0, t.danger);
-                                        p.text(c, Align2::CENTER_CENTER, "!", strong(14.0), Color32::WHITE);
+                                        p.text(c, Align2::CENTER_CENTER, "!", bold_font(14.0), Color32::WHITE);
                                     } else if step.done {
                                         p.circle_filled(c, 10.0, Color32::from_rgb(0, 128, 67));
                                         super::select::paint_tick(p, c, 16.0, Color32::WHITE);
@@ -1395,7 +1391,7 @@ impl Altair {
                         ui.set_width(inner);
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                         let (head, _) = ui.allocate_exact_size(vec2(inner, 28.0), Sense::hover());
-                        let r = ui.painter().text(pos2(head.left() + 8.0, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Select Tags"), strong(16.0), t.interactive_normal);
+                        let r = ui.painter().text(pos2(head.left() + 8.0, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Select Tags"), bold_font(16.0), t.interactive_normal);
                         count_badge(ui.painter(), pos2(r.right() + 8.0 + 10.0, head.center().y), self.forum.tags.len(), t.accent);
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {

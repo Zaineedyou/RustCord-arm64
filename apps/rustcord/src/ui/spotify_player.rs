@@ -6,9 +6,9 @@
 
 use crate::app::Altair;
 use crate::backend::{Command, SpotifyRequest};
-use crate::style::{icon_font, Theme};
+use crate::style::{bold_font, icon_font, Theme};
 use discord::spotify::{Command as Sp, Device, Player, Playlist};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Order, Rect, ScrollArea, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Order, Rect, ScrollArea, Sense, Stroke, Ui};
 use std::time::{Duration, Instant};
 
 /// Heights of the panel: playing, and the one-line "nothing playing" form.
@@ -49,10 +49,6 @@ pub struct SpotifyPanel {
 fn time(ms: u64) -> String {
     let s = ms / 1000;
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-fn semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
 }
 
 /// A round icon button (`key` names it and its tinted icon); returns whether it was clicked.
@@ -185,7 +181,7 @@ impl Altair {
         let text_left = art.right() + 10.0;
         let text_right = rect.right() - 40.0;
         let clip = ui.painter_at(Rect::from_min_max(pos2(text_left, rect.top()), pos2(text_right, art.bottom() + 2.0)));
-        clip.text(pos2(text_left, art.top() + 11.0), Align2::LEFT_CENTER, &p.track, semibold(14.0), t.header_primary);
+        clip.text(pos2(text_left, art.top() + 11.0), Align2::LEFT_CENTER, &p.track, bold_font(14.0), t.header_primary);
         let sub = match &p.device {
             Some(d) => crate::i18n::trf("{artists} · on {device}", &[("artists", &p.artists), ("device", &d)]),
             None => p.artists.clone(),
@@ -239,7 +235,7 @@ impl Altair {
             act = Some(Sp::Repeat(next.into()));
         }
         if p.repeat == "track" {
-            ui.painter().text(repeat_at + vec2(8.0, -8.0), Align2::CENTER_CENTER, "1", semibold(9.0), GREEN);
+            ui.painter().text(repeat_at + vec2(8.0, -8.0), Align2::CENTER_CENTER, "1", bold_font(9.0), GREEN);
         }
         for (on, at) in [(p.shuffle, pos2(cx - 84.0, cy)), (p.repeat != "off", repeat_at)] {
             if on {
@@ -362,7 +358,7 @@ impl Altair {
         let pc = sp.devices.iter().find(|d| d.kind.eq_ignore_ascii_case("computer")).cloned();
         let button_w = if sp.error.is_none() { 92.0 } else { 0.0 };
         let clip = ui.painter_at(Rect::from_min_max(pos2(logo.right() + 10.0, rect.top()), pos2(rect.right() - button_w - 12.0, rect.bottom())));
-        clip.text(pos2(logo.right() + 10.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, semibold(14.0), t.header_primary);
+        clip.text(pos2(logo.right() + 10.0, rect.center().y - 9.0), Align2::LEFT_CENTER, title, bold_font(14.0), t.header_primary);
         clip.text(pos2(logo.right() + 10.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &sub, FontId::proportional(12.0), t.text_muted);
         if !sub.is_empty() && sub.len() > 40 {
             ui.interact(rect, egui::Id::new("spotify_idle_tip"), Sense::hover()).on_hover_text(sub);
@@ -414,7 +410,7 @@ impl Altair {
         let area = egui::Area::new(egui::Id::new("spotify_playlists")).order(Order::Foreground).fixed_pos(at).show(ctx, |ui| {
             egui::Frame::none().fill(t.bg_floating).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).inner_margin(8.0).show(ui, |ui| {
                 ui.set_width(260.0);
-                ui.label(egui::RichText::new(crate::i18n::tr("Your playlists")).font(semibold(14.0)).color(t.header_primary));
+                ui.label(egui::RichText::new(crate::i18n::tr("Your playlists")).font(bold_font(14.0)).color(t.header_primary));
                 ui.add_space(6.0);
                 match &self.spotify_panel.playlists {
                     None => {

@@ -549,7 +549,7 @@ impl Altair {
                 .fill(t.surface_high)
                 .rounding(12.0)
                 .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                .shadow(Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+                .shadow(crate::style::POPOUT_SHADOW)
                 .inner_margin(Margin { left: 22.0, right: 22.0, top: 22.0, bottom: 22.0 })
                 .show(ui, |ui| {
                     let w = 387.0;

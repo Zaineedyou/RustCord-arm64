@@ -14,7 +14,7 @@
 
 use super::chat::{fit, spoiler_colors, UiAction};
 use crate::app::Altair;
-use crate::style::{icon, icon_font, overlay};
+use crate::style::{bold_font, icon, icon_font, overlay};
 use discord::model::{Component, Embed, EmbedMedia, Id, Message, ReactionEmoji, SelectOption};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Rect, Response, RichText, Rounding, Sense, Stroke, Ui, Vec2};
 use std::collections::HashMap;
@@ -26,10 +26,6 @@ const GRID_W: f32 = 516.0;
 const SPOILER_KEY: usize = 1_000_000;
 /// The external-link glyph (Discord's "open in browser" on players).
 const EXTERNAL: &str = "\u{E8A7}";
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
-}
 
 fn media_url(m: &EmbedMedia) -> String {
     m.proxy_url.clone().filter(|u| !u.is_empty()).unwrap_or_else(|| m.url.clone())
@@ -262,7 +258,7 @@ fn fullscreen_brackets(painter: &egui::Painter, c: egui::Pos2, size: f32, color:
 
 /// Discord's "SPOILER" tag in the middle of hidden media.
 fn spoiler_tag(ui: &Ui, rect: Rect, hovered: bool) {
-    let g = ui.painter().layout_no_wrap("SPOILER".into(), strong(15.0), Color32::WHITE);
+    let g = ui.painter().layout_no_wrap("SPOILER".into(), bold_font(15.0), Color32::WHITE);
     let pill = Rect::from_center_size(rect.center(), g.size() + vec2(24.0, 16.0));
     ui.painter().rect_filled(pill, 20.0, Color32::from_black_alpha(if hovered { 230 } else { 153 }));
     ui.painter().galley(pill.center() - g.size() / 2.0, g, Color32::WHITE);
@@ -290,8 +286,10 @@ impl Altair {
             ui.add_space(if shown == 0 && m.attachments.is_empty() && m.sticker_items.is_empty() && m.poll.is_none() { 2.0 } else { 4.0 });
             shown += 1;
         };
+        // FakeNitro draws its links as emoji and stickers: not their previews.
+        let fake = self.fake_nitro().filter(|o| o.transforms() && !m.embeds.is_empty());
         for (idx, e, extras) in merged(&m.embeds) {
-            if e.kind.as_deref() == Some("poll_result") {
+            if e.kind.as_deref() == Some("poll_result") || fake.as_ref().is_some_and(|o| self.fake_nitro_hides_embed(o, m, e)) {
                 continue;
             }
             let parts = Parts::of(e);
@@ -471,7 +469,7 @@ impl Altair {
         let provider = e.provider.as_ref().map(|p| p.name.as_str()).unwrap_or("");
         text.text(pos2(x, mid - 22.0), Align2::LEFT_CENTER, provider, FontId::proportional(11.0), crate::style::rgba(255, 255, 255, 150));
         if let Some(title) = &e.title {
-            super::paint_text_emoji(ui, &text, pos2(x, mid - 4.0), title, strong(14.0), Color32::WHITE);
+            super::paint_text_emoji(ui, &text, pos2(x, mid - 4.0), title, bold_font(14.0), Color32::WHITE);
         }
         if let Some(d) = e.description.as_deref().and_then(|d| d.lines().next()) {
             super::paint_text_emoji(ui, &text, pos2(x, mid + 15.0), d, FontId::proportional(12.0), crate::style::rgba(255, 255, 255, 170));
@@ -513,8 +511,13 @@ impl Altair {
             None => {
                 if let Some(p) = poster {
                     let image = egui::Image::new(p).rounding(rounding);
-                    bare = !matches!(image.load_for_size(ui.ctx(), rect.size()), Ok(egui::load::TexturePoll::Ready { .. }));
-                    image.paint_at(ui, rect);
+                    let poll = image.load_for_size(ui.ctx(), rect.size());
+                    bare = !matches!(poll, Ok(egui::load::TexturePoll::Ready { .. }));
+                    // (A poster that failed would draw egui's warning sign
+                    // over the box: the black box shows instead.)
+                    if poll.is_ok() {
+                        image.paint_at(ui, rect);
+                    }
                 }
             }
         }
@@ -543,8 +546,19 @@ impl Altair {
         let st = p.state();
         if let Some(err) = &st.error {
             painter.rect_filled(rect, rounding, Color32::from_black_alpha(170));
-            painter.text(rect.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, err, FontId::proportional(13.0), Color32::WHITE);
-            painter.text(rect.center() + vec2(0.0, 12.0), Align2::CENTER_CENTER, crate::i18n::tr("Click to open it in your browser"), FontId::proportional(12.0), crate::style::rgba(255, 255, 255, 170));
+            // Wrapped to the box (a portrait video's is narrow), centred together.
+            let width = (rect.width() - 24.0).max(40.0);
+            let centred = |text: String, size: f32, color: Color32| {
+                let mut job = egui::text::LayoutJob::simple(text, FontId::proportional(size), color, width);
+                job.halign = egui::Align::Center;
+                ui.fonts(|f| f.layout_job(job))
+            };
+            let message = centred(err.clone(), 13.0, Color32::WHITE);
+            let hint = centred(crate::i18n::tr("Click to open it in your browser").to_string(), 12.0, crate::style::rgba(255, 255, 255, 170));
+            let top = rect.center().y - (message.size().y + 6.0 + hint.size().y) / 2.0;
+            let below = top + message.size().y + 6.0;
+            painter.galley(pos2(rect.center().x, top), message, Color32::WHITE);
+            painter.galley(pos2(rect.center().x, below), hint, Color32::WHITE);
             if resp.clone().on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 actions.push(UiAction::OpenUrl(url.to_string()));
             }
@@ -560,7 +574,9 @@ impl Altair {
         let id = resp.id.with("video_ctl");
         let seek_id = id.with("seek");
         let seeking = ui.ctx().is_being_dragged(seek_id);
-        if ui.rect_contains_pointer(rect) || !st.playing || seeking {
+        // A slider being dragged keeps the controls up, even with the pointer off the video.
+        let sliding = seeking || ui.ctx().is_being_dragged(id.with("volume"));
+        if ui.rect_contains_pointer(rect) || !st.playing || sliding {
             painter.rect_filled(bar, Rounding { sw: rounding, se: rounding, nw: 0.0, ne: 0.0 }, Color32::from_black_alpha(153));
             // 32 px buttons with white 24 px icons: play at the far left,
             // volume and full screen at the far right.
@@ -584,10 +600,12 @@ impl Altair {
                 actions.push(UiAction::VideoFullscreen);
             }
             let (c, clicked) = button(ui, bar.right() - 64.0, "mute", if p.muted { "Unmute" } else { "Mute" });
-            painter.text(c, Align2::CENTER_CENTER, if p.muted { icon::MUTE } else { icon::SPEAK }, icon_font(18.0), Color32::WHITE);
+            let silent = p.muted || p.volume <= 0.0;
+            painter.text(c, Align2::CENTER_CENTER, if silent { icon::MUTE } else { icon::SPEAK }, icon_font(18.0), Color32::WHITE);
             if clicked {
                 actions.push(UiAction::VideoMute);
             }
+            Self::video_volume_slider(ui, &painter, id, Rect::from_center_size(c, vec2(32.0, 32.0)), if p.muted { 0.0 } else { p.volume }, self.theme.accent, actions);
             // "0:01 / 0:36" after an 8 px gap: 4 px around the text, 2 px
             // around the slash. Left out where the box is too narrow for it.
             let total = st.duration.map(crate::video_player::fmt_time).unwrap_or_else(|| "-:--".into());
@@ -634,6 +652,52 @@ impl Altair {
         // A click on the picture itself plays / pauses.
         if resp.clicked() && resp.interact_pointer_pos().is_some_and(|pos| !bar.contains(pos)) {
             actions.push(UiAction::VideoToggle(url.to_string()));
+        }
+    }
+
+    /// Discord's volume slider over the speaker button: while the pointer is on
+    /// the button or the slider (and 150 ms after it leaves), a dark pill stands
+    /// on the control bar with a rail that fills in the theme's accent from the bottom.
+    /// (Discord: 72 px rail, 4 / 8 px padding, black at 68 %, 8 px corners,
+    /// a 10 px grabber.)
+    fn video_volume_slider(ui: &mut Ui, painter: &egui::Painter, id: egui::Id, button: Rect, volume: f32, accent: Color32, actions: &mut Vec<UiAction>) {
+        const HIDE_AFTER: f64 = 0.15;
+        // The pill stands on the bar, whose top is the button's.
+        let bar_top = button.top();
+        let pill = Rect::from_min_max(pos2(button.center().x - 7.0, bar_top - 88.0), pos2(button.center().x + 7.0, bar_top));
+        let rail = pill.shrink2(vec2(4.0, 8.0));
+        let slider_id = id.with("volume");
+        let shown_id = id.with("volume_shown");
+        let now = ui.input(|i| i.time);
+        let dragging = ui.ctx().is_being_dragged(slider_id);
+        let pointer_on = ui.rect_contains_pointer(button) || ui.rect_contains_pointer(pill.expand(6.0)) || dragging;
+        let last_on: Option<f64> = ui.ctx().data(|d| d.get_temp(shown_id));
+        if pointer_on {
+            ui.ctx().data_mut(|d| d.insert_temp(shown_id, now));
+        } else if let Some(at) = last_on.filter(|at| now - at < HIDE_AFTER) {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HIDE_AFTER - (now - at)));
+        } else {
+            return;
+        }
+        let at = |y: f32| ((rail.bottom() - y) / rail.height()).clamp(0.0, 1.0);
+        let r = ui.interact(pill, slider_id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
+        let shown = match r.interact_pointer_pos().filter(|_| r.dragged() || r.clicked()) {
+            Some(pos) => at(pos.y),
+            None => volume,
+        };
+        painter.rect_filled(pill, 7.0, Color32::from_black_alpha(173));
+        painter.rect_filled(rail, 3.0, crate::style::rgba(201, 202, 206, 77));
+        let filled = Rect::from_min_max(pos2(rail.left(), rail.bottom() - rail.height() * shown), rail.max);
+        if shown > 0.0 {
+            painter.rect_filled(filled, 3.0, accent);
+        }
+        if r.hovered() || dragging {
+            painter.circle_filled(pos2(rail.center().x, filled.top()), 5.0, accent);
+        }
+        if let Some(pos) = r.interact_pointer_pos() {
+            if r.dragged() || r.clicked() || r.drag_stopped() {
+                actions.push(UiAction::VideoVolume { volume: at(pos.y), done: r.clicked() || r.drag_stopped() });
+            }
         }
     }
 
@@ -847,7 +911,7 @@ impl Altair {
         if let Some(a) = e.author.as_ref().filter(|a| !a.name.is_empty()) {
             ui.add_space(8.0);
             let icon_url = a.proxy_icon_url.clone().or_else(|| a.icon_url.clone()).filter(|u| !u.is_empty());
-            let name_w = super::text_emoji_width(ui, &a.name, &strong(14.0)).ceil() + if icon_url.is_some() { 32.0 } else { 0.0 };
+            let name_w = super::text_emoji_width(ui, &a.name, &bold_font(14.0)).ceil() + if icon_url.is_some() { 32.0 } else { 0.0 };
             let (row, resp) = ui.allocate_exact_size(vec2(name_w.min(w), if icon_url.is_some() { 24.0 } else { 22.0 }), Sense::click());
             let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
             let mut x = row.left();
@@ -857,7 +921,7 @@ impl Altair {
             }
             let p = ui.painter_at(row);
             let color = t.header_primary;
-            let r = super::paint_text_emoji(ui, &p, pos2(x, row.center().y), &a.name, strong(14.0), color);
+            let r = super::paint_text_emoji(ui, &p, pos2(x, row.center().y), &a.name, bold_font(14.0), color);
             if let Some(url) = a.url.as_deref() {
                 let over = resp.hover_pos().is_some_and(|pos| pos.x >= x && pos.x <= r.right());
                 if over {
@@ -1028,7 +1092,7 @@ impl Altair {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                 ui.painter().circle_filled(r.center(), 7.0, t.danger);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", strong(11.0), Color32::WHITE);
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, "!", bold_font(11.0), Color32::WHITE);
                 ui.label(RichText::new(crate::i18n::tr("This interaction failed")).size(12.0).color(t.danger));
             });
         }
@@ -1268,7 +1332,7 @@ impl Altair {
                             }
                             let p = ui.painter_at(Rect::from_min_max(pos2(x, r.top()), pos2(r.right() - if o.default { 36.0 } else { 8.0 }, r.bottom())));
                             let ty = if o.description.is_some() { r.top() + 17.0 } else { r.center().y };
-                            super::paint_text_emoji(ui, &p, pos2(x, ty), &o.label, strong(14.0), t.header_primary);
+                            super::paint_text_emoji(ui, &p, pos2(x, ty), &o.label, bold_font(14.0), t.header_primary);
                             if let Some(d) = &o.description {
                                 super::paint_text_emoji(ui, &p, pos2(x, r.top() + 39.0), d, FontId::proportional(14.0), t.text_muted);
                             }

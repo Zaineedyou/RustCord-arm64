@@ -4,7 +4,7 @@
 
 use super::{paint_avatar, paint_status_dot};
 use crate::app::Altair;
-use crate::style::{icon, icon_font, medium, overlay, rgba};
+use crate::style::{bold_font, icon, icon_font, medium, overlay, rgba};
 use discord::model::{channel_kind, Id, User};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Margin, Modifiers, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui};
 use serde_json::json;
@@ -106,7 +106,7 @@ impl Altair {
                     egui::Image::new(deco).paint_at(ui, av.expand(av.width() * 0.1));
                 }
                 if !dim {
-                    paint_status_dot(ui, av.right_bottom() - vec2(3.0, 3.0), 5.0, &status, if resp.hovered() { t.bg_hover } else { t.bg_primary });
+                    paint_status_dot(ui, av.right_bottom() - vec2(3.0, 3.0), 5.0, &status, if resp.hovered() { super::over(t.bg_primary, t.bg_hover) } else { t.bg_primary });
                 }
                 let painter = ui.painter_at(inner.with_max_x(inner.right() - 4.0));
                 let font = super::name_font(user, medium(16.0));
@@ -271,7 +271,7 @@ impl Altair {
                 (Some(_), true) => "Invite to Group DM",
                 (Some(_), false) => "Add Friends to DM",
             });
-            ui.painter().text(pos2(left, head.top() + 36.0), Align2::LEFT_CENTER, title, super::guild_pages::strong(20.0), t.header_primary);
+            ui.painter().text(pos2(left, head.top() + 36.0), Align2::LEFT_CENTER, title, bold_font(20.0), t.header_primary);
             let x = Rect::from_min_size(pos2(head.right() - 8.0 - 40.0, head.top() + 8.0), vec2(40.0, 40.0));
             let xr = ui.interact(x, egui::Id::new("group_invite_close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             if xr.hovered() {
@@ -384,13 +384,14 @@ impl Altair {
                     let on = dialog.picked.contains(&user.id);
                     let can = on || dialog.picked.len() < room;
                     let resp = ui.interact(r, egui::Id::new(("group_invite_row", user.id.0)), if can { Sense::click() } else { Sense::hover() });
+                    let highlight = rgba(79, 80, 90, 77);
                     if resp.hovered() && can {
-                        ui.painter().rect_filled(r, 8.0, rgba(79, 80, 90, 77));
+                        ui.painter().rect_filled(r, 8.0, highlight);
                     }
                     let av = Rect::from_min_size(pos2(r.left() + 8.0, r.center().y - 16.0), vec2(32.0, 32.0));
                     let name = self.store.friend_nickname(user.id).map(String::from).unwrap_or_else(|| user.display_name().to_string());
                     paint_avatar(ui, av, Some(super::avatar_uri(user, 64, false)), &name);
-                    paint_status_dot(ui, av.right_bottom() - vec2(3.0, 3.0), 5.0, self.store.dot_status(user.id), if resp.hovered() && can { t.bg_hover } else { t.surface_high });
+                    paint_status_dot(ui, av.right_bottom() - vec2(3.0, 3.0), 5.0, self.store.dot_status(user.id), if resp.hovered() && can { super::over(t.surface_high, highlight) } else { t.surface_high });
                     let painter = ui.painter_at(r.with_max_x(r.right() - 40.0));
                     painter.text(pos2(av.right() + 8.0, r.top() + 16.0), Align2::LEFT_CENTER, &name, medium(16.0), t.header_primary);
                     painter.text(pos2(av.right() + 8.0, r.top() + 34.0), Align2::LEFT_CENTER, &user.username, FontId::proportional(12.0), rgba(129, 130, 138, 255));
@@ -511,7 +512,7 @@ impl Altair {
                 ..Default::default()
             };
             let bold_fmt = egui::TextFormat {
-                font_id: FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into())),
+                font_id: bold_font(16.0),
                 ..plain.clone()
             };
             let mut job = egui::text::LayoutJob::default();
@@ -530,7 +531,7 @@ impl Altair {
             let (r, _) = ui.allocate_exact_size(vec2(LEAVE_W, h), Sense::hover());
             let left = r.left() + 24.0;
 
-            let title_font = super::guild_pages::strong(20.0);
+            let title_font = bold_font(20.0);
             let title_text = leave_group_title(&name);
             let title_elided = super::elide_text_emoji(ui, &title_text, &title_font, LEAVE_W - 24.0 - 56.0);
             super::paint_text_emoji(ui, ui.painter(), pos2(left, r.top() + 36.0), &title_elided, title_font, t.header_primary);

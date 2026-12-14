@@ -8,13 +8,26 @@
 use crate::texture_atlas::PreparedDisc;
 use crate::{
     color, emath, stroke, CircleShape, ClippedPrimitive, ClippedShape, Color32, CubicBezierShape,
-    EllipseShape, Mesh, PathShape, Primitive, QuadraticBezierShape, RectShape, Rounding, Shape,
-    Stroke, TextShape, TextureId, Vertex, WHITE_UV,
+    EllipseShape, GpuShape, Mesh, PathShape, Primitive, QuadraticBezierShape, RectShape, Rounding,
+    Shape, Stroke, TextShape, TextureId, Vertex, WHITE_UV,
 };
 use emath::{pos2, remap, vec2, NumExt, Pos2, Rect, Rot2, Vec2};
 
 use self::color::ColorMode;
 use self::stroke::PathStroke;
+
+/// RustCord: set by the painter once its shader draws [`GpuShape`]s. Until
+/// then (and in tests, or with another painter) everything is tessellated.
+pub static GPU_SHAPES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The smallest rectangle around a path's points (no allocation).
+fn path_bounds(path: &[PathPoint]) -> Rect {
+    let mut bounds = Rect::NOTHING;
+    for p in path {
+        bounds.extend_with(p.pos);
+    }
+    bounds
+}
 
 // ----------------------------------------------------------------------------
 
@@ -750,15 +763,15 @@ fn fill_closed_path(
         return;
     }
 
-    // TODO(juancampa): This bounding box is computed twice per shape: once here and another when tessellating the
-    // stroke, consider hoisting that logic to the tessellator/scratchpad.
-    let bbox = Rect::from_points(&path.iter().map(|p| p.pos).collect::<Vec<Pos2>>())
-        .expand((stroke.width / 2.0) + feathering);
-
-    let stroke_color = &stroke.color;
-    let get_stroke_color: Box<dyn Fn(Pos2) -> Color32> = match stroke_color {
-        ColorMode::Solid(col) => Box::new(|_pos: Pos2| *col),
-        ColorMode::UV(fun) => Box::new(|pos: Pos2| fun(bbox, pos)),
+    // RustCord: the bounds only matter to a UV-coloured stroke, and are
+    // worked out without collecting the points into a new Vec.
+    let bbox = match &stroke.color {
+        ColorMode::UV(_) => path_bounds(path).expand((stroke.width / 2.0) + feathering),
+        ColorMode::Solid(_) => Rect::NOTHING,
+    };
+    let get_stroke_color = |pos: Pos2| match &stroke.color {
+        ColorMode::Solid(col) => *col,
+        ColorMode::UV(fun) => fun(bbox, pos),
     };
 
     let n = path.len() as u32;
@@ -800,11 +813,7 @@ fn fill_closed_path(
     } else {
         out.reserve_triangles(n as usize);
         let idx = out.vertices.len() as u32;
-        out.vertices.extend(path.iter().map(|p| Vertex {
-            pos: p.pos,
-            uv: WHITE_UV,
-            color,
-        }));
+        out.vertices.extend(path.iter().map(|p| Vertex::new(p.pos, WHITE_UV, color)));
         for i in 2..n {
             out.add_triangle(idx, idx + i - 1, idx + i);
         }
@@ -863,18 +872,10 @@ fn fill_closed_path_with_uv(
             let dm = 0.5 * feathering * p1.normal;
 
             let pos = p1.pos - dm;
-            out.vertices.push(Vertex {
-                pos,
-                uv: uv_from_pos(pos),
-                color,
-            });
+            out.vertices.push(Vertex::new(pos, uv_from_pos(pos), color));
 
             let pos = p1.pos + dm;
-            out.vertices.push(Vertex {
-                pos,
-                uv: uv_from_pos(pos),
-                color: color_outer,
-            });
+            out.vertices.push(Vertex::new(pos, uv_from_pos(pos), color_outer));
 
             out.add_triangle(idx_inner + i1 * 2, idx_inner + i0 * 2, idx_outer + 2 * i0);
             out.add_triangle(idx_outer + i0 * 2, idx_outer + i1 * 2, idx_inner + 2 * i1);
@@ -883,11 +884,7 @@ fn fill_closed_path_with_uv(
     } else {
         out.reserve_triangles(n as usize);
         let idx = out.vertices.len() as u32;
-        out.vertices.extend(path.iter().map(|p| Vertex {
-            pos: p.pos,
-            uv: uv_from_pos(p.pos),
-            color,
-        }));
+        out.vertices.extend(path.iter().map(|p| Vertex::new(p.pos, uv_from_pos(p.pos), color)));
         for i in 2..n {
             out.add_triangle(idx, idx + i - 1, idx + i);
         }
@@ -931,8 +928,11 @@ fn stroke_path(
     }
 
     // expand the bounding box to include the thickness of the path
-    let bbox = Rect::from_points(&path.iter().map(|p| p.pos).collect::<Vec<Pos2>>())
-        .expand((stroke.width / 2.0) + feathering);
+    // (RustCord: only a UV-coloured stroke needs it; no Vec collected)
+    let bbox = match &stroke.color {
+        ColorMode::UV(_) => path_bounds(path).expand((stroke.width / 2.0) + feathering),
+        ColorMode::Solid(_) => Rect::NOTHING,
+    };
 
     let get_color = |col: &ColorMode, pos: Pos2| match col {
         ColorMode::Solid(col) => *col,
@@ -1226,6 +1226,10 @@ pub struct Tessellator {
     /// Only used for culling
     clip_rect: Rect,
 
+    /// RustCord: rounded rectangles, outlines and shadows are drawn as
+    /// [`GpuShape`] quads (see [`GPU_SHAPES`]).
+    gpu_shapes: bool,
+
     scratchpad_points: Vec<Pos2>,
     scratchpad_path: Path,
 }
@@ -1250,6 +1254,10 @@ impl Tessellator {
         } else {
             0.0
         };
+        // The shader antialiases over one physical pixel, like the default feathering.
+        let gpu_shapes = GPU_SHAPES.load(std::sync::atomic::Ordering::Relaxed)
+            && options.feathering
+            && options.feathering_size_in_pixels == 1.0;
         Self {
             pixels_per_point,
             options,
@@ -1257,6 +1265,7 @@ impl Tessellator {
             prepared_discs,
             feathering,
             clip_rect: Rect::EVERYTHING,
+            gpu_shapes,
             scratchpad_points: Default::default(),
             scratchpad_path: Default::default(),
         }
@@ -1542,6 +1551,20 @@ impl Tessellator {
             }
         }
 
+        // RustCord: the outline (and a fill no prerasterized disc took) as GPU shapes.
+        if self.gpu_shapes && radius <= GpuShape::MAX_RADIUS && radius * self.pixels_per_point >= 1.0 {
+            let half = Vec2::splat(radius);
+            let radius = GpuShape::quantize(radius);
+            if fill != Color32::TRANSPARENT {
+                self.gpu_quad(center, half, radius, GpuShape::KIND_FILL, 0.0, fill, None, out);
+            }
+            if !stroke.is_empty() && stroke.width <= GpuShape::MAX_PARAM {
+                let width = GpuShape::quantize(stroke.width);
+                self.gpu_quad(center, half, radius, GpuShape::KIND_OUTLINE, width, stroke.color, None, out);
+            }
+            return;
+        }
+
         let path_stroke = PathStroke::from(stroke).outside();
         self.scratchpad_path.clear();
         self.scratchpad_path.add_circle(center, radius);
@@ -1731,12 +1754,17 @@ impl Tessellator {
             uv,
         } = *rect;
 
+        if rect.is_negative() {
+            return;
+        }
+        // RustCord: rounded rectangles and shadows the shader draws itself
+        // (culled there, with their whole blur).
+        if self.gpu_shapes && self.gpu_rect(rect, rounding, fill, stroke, blur_width, fill_texture_id, uv, out) {
+            return;
+        }
         if self.options.coarse_tessellation_culling
             && !rect.expand(stroke.width).intersects(self.clip_rect)
         {
-            return;
-        }
-        if rect.is_negative() {
             return;
         }
 
@@ -1811,6 +1839,98 @@ impl Tessellator {
         }
 
         self.feathering = old_feathering; // restore
+    }
+
+    /// RustCord: draws a rounded rectangle or a shadow as [`GpuShape`] quads
+    /// (the fill, then the outline over it) when the shader can: all corners
+    /// alike, no blurred outline or picture, not thinner than a pixel.
+    /// False leaves it to the tessellation.
+    #[allow(clippy::too_many_arguments)]
+    fn gpu_rect(
+        &mut self,
+        rect: Rect,
+        rounding: Rounding,
+        fill: Color32,
+        stroke: Stroke,
+        blur_width: f32,
+        fill_texture_id: TextureId,
+        uv: Rect,
+        out: &mut Mesh,
+    ) -> bool {
+        let r = rounding.nw;
+        if rounding.ne != r || rounding.sw != r || rounding.se != r {
+            return false;
+        }
+        let shadow = blur_width > 0.0;
+        let textured = uv.is_positive();
+        // Square corners tessellate into a handful of vertices anyway.
+        if (r <= 0.0 && !shadow) || (shadow && (textured || !stroke.is_empty())) {
+            return false;
+        }
+        let half = rect.size() / 2.0;
+        if !(half.min_elem() * 2.0 >= self.feathering) || !(half.max_elem() < 1e6) {
+            return false;
+        }
+        let radius = GpuShape::quantize(r.at_most(half.min_elem()).at_least(0.0));
+        if radius > GpuShape::MAX_RADIUS || stroke.width > GpuShape::MAX_PARAM || blur_width / 2.0 > GpuShape::MAX_PARAM {
+            return false;
+        }
+        let center = rect.center();
+        if shadow {
+            if fill != Color32::TRANSPARENT {
+                let sigma = GpuShape::quantize(blur_width / 2.0);
+                self.gpu_quad(center, half, radius, GpuShape::KIND_SHADOW, sigma, fill, None, out);
+            }
+            return true;
+        }
+        if fill != Color32::TRANSPARENT {
+            let texture = textured.then_some((rect, uv));
+            if textured && out.is_empty() {
+                out.texture_id = fill_texture_id;
+            }
+            self.gpu_quad(center, half, radius, GpuShape::KIND_FILL, 0.0, fill, texture, out);
+        }
+        if !stroke.is_empty() {
+            let width = GpuShape::quantize(stroke.width);
+            self.gpu_quad(center, half, radius, GpuShape::KIND_OUTLINE, width, stroke.color, None, out);
+        }
+        true
+    }
+
+    /// RustCord: one [`GpuShape`] quad: the shape of half size `half`
+    /// around `center` with corner `radius`, grown by its margin. `texture`
+    /// maps the rectangle to the part of the mesh's texture it shows.
+    #[allow(clippy::too_many_arguments)]
+    fn gpu_quad(
+        &self,
+        center: Pos2,
+        half: Vec2,
+        radius: f32,
+        kind: u16,
+        param: f32,
+        color: Color32,
+        texture: Option<(Rect, Rect)>,
+        out: &mut Mesh,
+    ) {
+        let margin = GpuShape::margin(kind, param, self.feathering);
+        let extent = half + Vec2::splat(margin);
+        let quad = Rect::from_center_size(center, 2.0 * extent);
+        if self.options.coarse_tessellation_culling && !quad.intersects(self.clip_rect) {
+            return;
+        }
+        let code = kind | ((param * 16.0).round() as u16) << 4;
+        let radius = (radius * 16.0).round() as u16;
+        let idx = out.vertices.len() as u32;
+        out.add_triangle(idx, idx + 1, idx + 2);
+        out.add_triangle(idx + 2, idx + 1, idx + 3);
+        let corners = [(quad.left_top(), 0), (quad.right_top(), 4), (quad.left_bottom(), 8), (quad.right_bottom(), 12)];
+        for (pos, side) in corners {
+            let uv = match texture {
+                Some((rect, uv)) => pos2(remap(pos.x, rect.x_range(), uv.x_range()), remap(pos.y, rect.y_range(), uv.y_range())),
+                None => WHITE_UV,
+            };
+            out.vertices.push(Vertex { pos, uv, color, shape: GpuShape { extent, radius, code: code | side } });
+        }
     }
 
     /// Tessellate a single [`TextShape`] into a [`Mesh`].
@@ -1899,7 +2019,7 @@ impl Tessellator {
                     .iter()
                     .enumerate()
                     .map(|(i, vertex)| {
-                        let Vertex { pos, uv, mut color } = *vertex;
+                        let Vertex { pos, uv, mut color, .. } = *vertex;
 
                         if let Some(override_text_color) = override_text_color {
                             // Only override the glyph color (not background color, strike-through color, etc)
@@ -1922,11 +2042,7 @@ impl Tessellator {
                             rotator * pos.to_vec2()
                         };
 
-                        Vertex {
-                            pos: galley_pos + offset,
-                            uv: (uv.to_vec2() * uv_normalizer).to_pos2(),
-                            color,
-                        }
+                        Vertex::new(galley_pos + offset, (uv.to_vec2() * uv_normalizer).to_pos2(), color)
                     }),
             );
 

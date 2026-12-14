@@ -366,10 +366,30 @@ pub mod idle {
     /// otherwise wait for the next idle release, a minute or more away.
     const CALL_ENDED_SECS: u64 = 3;
 
+    /// After a menu, popout or player closed (see `decompress`): a trim at
+    /// most this often. A trim brings what is still in use back in with page
+    /// faults, so a burst of closes is one trim, at the end of the gap.
+    const STOPPED_GAP_SECS: u64 = 8;
+
     static LAST_INPUT: AtomicU64 = AtomicU64::new(0);
     static FOREGROUND: AtomicBool = AtomicBool::new(true);
     static BUSY: AtomicBool = AtomicBool::new(false);
     static IN_CALL: AtomicBool = AtomicBool::new(false);
+    /// MB the working set grew while what just closed was open (0: nothing
+    /// to hand back), for the idle thread's next look.
+    static STOPPED_MB: AtomicU64 = AtomicU64::new(0);
+
+    /// From the UI thread: something heavy closed and its pictures were
+    /// dropped (`decompress`). Its pages are handed back on the next look,
+    /// within a second.
+    pub fn stopped(grew_mb: u64) {
+        STOPPED_MB.fetch_max(grew_mb.max(1), Relaxed);
+    }
+
+    /// Whether a trim asked for by [`stopped`] may run now.
+    fn stopped_due(now: u64, last: u64, busy: bool) -> bool {
+        !busy && (last == 0 || now >= last + STOPPED_GAP_SECS)
+    }
 
     fn now() -> u64 {
         (super::ms_since_start() / 1000) as u64
@@ -552,6 +572,15 @@ pub mod idle {
         assert!(!end.due(210, true));
     }
 
+    #[cfg(test)]
+    #[test]
+    fn a_burst_of_closes_is_one_trim() {
+        assert!(stopped_due(100, 0, false), "nothing released yet");
+        assert!(!stopped_due(100, 95, false), "five seconds after the last");
+        assert!(stopped_due(103, 95, false));
+        assert!(!stopped_due(200, 0, true), "not while a sound plays or a picker is open");
+    }
+
     /// Start watching (once, at start-up).
     pub fn start() {
         let _ = std::thread::Builder::new().name("idle-memory".into()).spawn(|| {
@@ -559,6 +588,8 @@ pub mod idle {
             let (mut released_at, mut settled) = (0u64, 0u64);
             let mut call: Option<CallReleases> = None;
             let mut call_end = CallEnd::default();
+            // When the last trim after a close ran (see `stopped`).
+            let mut stopped_at = 0u64;
             #[cfg(windows)]
             let mut page_ins = PageIns::default();
             let mut tick = 0u64;
@@ -575,6 +606,20 @@ pub mod idle {
                 // to do may not for a long time. This is that call, and costs
                 // next to nothing when there is nothing to hand back.
                 unsafe { libmimalloc_sys::mi_collect(false) };
+                if STOPPED_MB.load(Relaxed) > 0 && stopped_due(now(), stopped_at, BUSY.load(Relaxed)) {
+                    let grew = STOPPED_MB.swap(0, Relaxed);
+                    let size = super::working_set_mb();
+                    super::release_unused_memory();
+                    super::compact_system_heap();
+                    super::trim_working_set();
+                    log::info!("memory: closed something that took {grew} MB, {size} MB in RAM, unused pages handed back to the system");
+                    stopped_at = now();
+                    (released_at, settled) = (stopped_at, 0);
+                    if let Some(call) = call.as_mut() {
+                        call.released(now());
+                    }
+                    continue;
+                }
                 if call_end.due(now(), IN_CALL.load(Relaxed)) {
                     let size = super::working_set_mb();
                     super::release_unused_memory();

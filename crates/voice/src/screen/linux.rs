@@ -11,11 +11,12 @@
 // share's settings ask for it; the portal pick is made before going live (`Pick`), kept by a
 // thread of its own and shared by every capture of the share; a running share changes its
 // source, quality or sound in place (`Change`), going back to what it showed when the new one
-// can't start; freed picture buffers are handed back to the system when the share ends.
+// can't start; freed picture buffers are handed back to the system when the share ends;
+// cameras are captured by the same pipeline (`camera_linux.rs`).
 //! Linux ownership: one portal session and one bounded media pipeline, no recorder.
 use super::{
     AudioChunk, Change, EncodedFrame, MAX_ENCODED_BYTES, MAX_SHARE_HEIGHT, MAX_SHARE_WIDTH,
-    NativeSource, Settings, Shared, SourceId, audio_linux, encoder,
+    NativeSource, Settings, Shared, SourceId, audio_linux, camera, encoder,
     gstreamer::{self as capture, Capture, Gpu, Mode},
     portal::{self, Portal},
 };
@@ -37,6 +38,10 @@ const RESIZE_SETTLE: Duration = Duration::from_millis(500);
 const START_DEADLINE: Duration = Duration::from_secs(15);
 /// The preview branch closes once the application stopped asking for pictures this long ago.
 const PREVIEW_IDLE: Duration = Duration::from_secs(1);
+/// How long a camera that can't be read yet is asked again: a preview that just closed, or
+/// the last capture of it, can need a moment to let go.
+const CAMERA_BUSY: Duration = Duration::from_secs(2);
+const CAMERA_RETRY: Duration = Duration::from_millis(200);
 const MOVED: &str = "That screen moved or was disconnected. Choose it again";
 
 /// The portal is asked on every desktop; a native X11 session also lists its monitors, which
@@ -446,10 +451,20 @@ struct Target {
     region: Option<X11Region>,
     /// The desktop's pick; `None` for a native X11 source, captured without a portal.
     pick: Option<Pick>,
+    /// A camera, captured instead of any screen.
+    camera: Option<camera::Found>,
 }
 
 impl Target {
     fn new(bound: Settings, pick: Option<Pick>) -> Result<Self, &'static str> {
+        if let SourceId::Camera(id) = bound.source {
+            return Ok(Self {
+                bound,
+                region: None,
+                pick: None,
+                camera: Some(camera::find(id, (bound.width, bound.height))?),
+            });
+        }
         let x11 = x11_session();
         let region = match bound.source {
             SourceId::Display(packed) if x11 => X11Region::unpack(packed),
@@ -465,6 +480,7 @@ impl Target {
                 bound,
                 region,
                 pick: None,
+                camera: None,
             });
         }
         match pick {
@@ -474,6 +490,7 @@ impl Target {
                 bound,
                 region: None,
                 pick: Some(pick),
+                camera: None,
             }),
             None => Err("Choose what to share again"),
         }
@@ -606,6 +623,7 @@ pub(super) fn run(
                     }
                     continue;
                 }
+                Ok(Outcome::Unavailable) if target.camera.is_some() => camera::NO_ENCODER,
                 Ok(Outcome::Unavailable) => NO_ENCODER,
                 Err(error) => error,
             };
@@ -652,6 +670,13 @@ async fn capture_target(
         ..
     } = shared;
     let bound = target.bound;
+    let camera = target.camera.as_ref();
+    // What the log calls this capture.
+    let what = if camera.is_some() {
+        "camera"
+    } else {
+        "go live"
+    };
     let portal = target.portal();
     let direct = portal.is_none();
     // The quality chose a bound before the pick; size the picture to the picked stream,
@@ -664,11 +689,22 @@ async fn capture_target(
     let mut measured = false;
     let gpu = gpu();
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let modes = Mode::order(gpu, copy_first(gpu, &desktop));
+    let modes = Mode::order(gpu, camera.is_some() || copy_first(gpu, &desktop));
     let mut mode_index = 0;
+    // When the camera first refused to be read.
+    let mut refused: Option<Instant> = None;
+    if let Some(camera) = camera {
+        log::info!("camera: reading {}", camera.describe());
+    }
     while let Some(&mode) = modes.get(mode_index) {
         mode_index += 1;
         if direct && mode.shares_gl_frames() {
+            continue;
+        }
+        if camera.is_some()
+            && (!mode.takes_cameras()
+                || (mode != Mode::Software && !crate::settings::video_hardware_acceleration()))
+        {
             continue;
         }
         if stop.load(Ordering::Acquire) || send.is_closed() {
@@ -682,11 +718,18 @@ async fn capture_target(
         }
         // Each pipeline gets a fresh PipeWire connection within the approved session.
         let mut remote = None;
-        let source = match portal {
-            Some(portal) => {
+        // Set once a camera has sent a picture; always, for a screen.
+        let mut delivered = Arc::new(AtomicBool::new(true));
+        let source = match (camera, portal) {
+            (Some(camera), _) => {
+                let source = camera.source(settings.fps)?;
+                delivered = source.delivered;
+                source.element
+            }
+            (None, Some(portal)) => {
                 pipewire_source(portal, remote.insert(portal.open_remote(stop).await?))?
             }
-            None => x11_source(settings.cursor, target.region)?,
+            (None, None) => x11_source(settings.cursor, target.region)?,
         };
         let probe = source.clone();
         // Weak: the pipeline must never keep the frame queue open after capture ends.
@@ -714,11 +757,11 @@ async fn capture_target(
                 room
             },
         ) else {
-            log::info!("go live: {} is unavailable", mode.label());
+            log::info!("{what}: {} is unavailable", mode.label());
             continue;
         };
         log::info!(
-            "go live: capturing {}x{} at {} fps with {}",
+            "{what}: capturing {}x{} at {} fps with {}",
             settings.width,
             settings.height,
             settings.fps,
@@ -802,7 +845,18 @@ async fn capture_target(
                 resized = None;
             }
             if failed {
-                log::warn!("go live: {} failed", mode.label());
+                // Another encoder won't bring back a camera that is busy or gone.
+                if camera.is_some() && pipeline.source_failed() {
+                    if delivered.load(Ordering::Acquire) {
+                        return Err(camera::STOPPED);
+                    }
+                    if refused.get_or_insert_with(Instant::now).elapsed() > CAMERA_BUSY {
+                        return Err(camera::OPEN_FAILED);
+                    }
+                    mode_index -= 1;
+                    break;
+                }
+                log::warn!("{what}: {} failed", mode.label());
                 break;
             }
             let wanted = bitrate
@@ -852,7 +906,10 @@ async fn capture_target(
                 }
             }
             if first_preview.is_some_and(|start| start.elapsed() > START_DEADLINE) {
-                log::warn!("go live: {} showed no picture", mode.label());
+                if !delivered.load(Ordering::Acquire) {
+                    return Err(camera::NO_PICTURE);
+                }
+                log::warn!("{what}: {} showed no picture", mode.label());
                 break;
             }
             let mut withheld = false;
@@ -911,7 +968,7 @@ async fn capture_target(
                             && send.try_send(frame).is_ok()
                         {
                             if preview.stats.engine() != mode.engine() {
-                                log::info!("go live: sending with {}", mode.label());
+                                log::info!("{what}: sending with {}", mode.label());
                                 preview.stats.set_engine(mode.engine());
                             }
                             waiting_keyframe = false;
@@ -926,7 +983,7 @@ async fn capture_target(
                 // Only startup has a frame deadline: an unchanged desktop can stop
                 // producing frames.
                 if waiting_keyframe && started.elapsed() > START_DEADLINE {
-                    log::warn!("go live: {} sent no keyframe", mode.label());
+                    log::warn!("{what}: {} sent no keyframe", mode.label());
                     break;
                 }
             }
@@ -945,6 +1002,11 @@ async fn capture_target(
         // changes retry the current one. The old pipeline always goes first.
         drop(pipeline);
         drop(remote);
+        if delivered.load(Ordering::Acquire) {
+            refused = None;
+        } else if refused.is_some() {
+            tokio::time::sleep(CAMERA_RETRY).await;
+        }
     }
     Ok(Outcome::Unavailable)
 }

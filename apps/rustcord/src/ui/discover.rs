@@ -12,12 +12,11 @@
 //! ends with `DELETE /users/@me/guilds/{id}` `{"lurking": true}` once you go
 //! anywhere else, as Discord's client ends it.
 
-use super::guild_pages::strong;
 use super::GuildBadge;
 use crate::app::RustCord;
 use crate::i18n::{tr, trf};
 use crate::store::Store;
-use crate::style::{icon, medium, Theme};
+use crate::style::{bold_font, icon, medium, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Frame, Key, Margin, Pos2, Rect, ScrollArea, Sense, Stroke, TextEdit, TopBottomPanel, Ui};
 use reqwest::Method;
@@ -498,13 +497,13 @@ impl RustCord {
                         .stroke(Stroke::new(1.0_f32, t.border_subtle))
                         .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 16.0, spread: 0.0, color: Color32::from_black_alpha(60) })
                         .inner_margin(Margin::same(16.0))
-                        .show(ui, |ui| prompt_body(ui, &t, ask, 288.0, strong(16.0), 14.0, &mut join, &mut close));
+                        .show(ui, |ui| prompt_body(ui, &t, ask, 288.0, bold_font(16.0), 14.0, &mut join, &mut close));
                 });
                 Some(area.response.rect)
             }
             None => {
                 let dimmed = super::guild_pages::modal_frame(ctx, &t, "join_first", 440.0, |ui| {
-                    Frame::none().inner_margin(Margin::same(24.0)).show(ui, |ui| prompt_body(ui, &t, ask, 392.0, strong(20.0), 16.0, &mut join, &mut close));
+                    Frame::none().inner_margin(Margin::same(24.0)).show(ui, |ui| prompt_body(ui, &t, ask, 392.0, bold_font(20.0), 16.0, &mut join, &mut close));
                 });
                 close |= dimmed;
                 None
@@ -646,7 +645,7 @@ fn tab_page(ui: &mut Ui, t: &Theme, tab: &Tab, list: Option<&Listing>, opening: 
     hero_text(ui, hero, left + 11.0, tab);
     ui.add_space(24.0);
     let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    ui.painter().text(pos2(left + 11.0, hr.center().y), Align2::LEFT_CENTER, tr(tab.heading), strong(20.0), t.header_primary);
+    ui.painter().text(pos2(left + 11.0, hr.center().y), Align2::LEFT_CENTER, tr(tab.heading), bold_font(20.0), t.header_primary);
     ui.add_space(16.0);
     let open = match list.map(|l| &l.servers) {
         None => {
@@ -702,7 +701,7 @@ fn search_page(ui: &mut Ui, t: &Theme, s: &Search, busy: bool, opening: Option<I
 fn message(ui: &mut Ui, t: &Theme, text: &str, sub: Option<&str>) {
     ui.add_space(24.0);
     ui.vertical_centered(|ui| {
-        ui.label(egui::RichText::new(text).font(strong(20.0)).color(t.header_primary));
+        ui.label(egui::RichText::new(text).font(bold_font(20.0)).color(t.header_primary));
         if let Some(sub) = sub {
             ui.add_space(8.0);
             ui.label(egui::RichText::new(sub).size(15.0).color(t.text_muted));
@@ -792,10 +791,10 @@ fn server_card(ui: &mut Ui, t: &Theme, rect: Rect, s: &Server, opening: bool) ->
     let name_y = banner.bottom() + 40.0;
     let mut name_x = x;
     if let Some(badge) = s.badge {
-        super::paint_guild_badge(ui.painter(), pos2(x + 9.0, name_y), badge);
+        super::guild_badge::paint(ui.painter(), t, pos2(x + 9.0, name_y), badge, false);
         name_x += 24.0;
     }
-    let name = clipped(ui, &s.name, strong(16.0), t.header_primary, x + width - name_x, 1);
+    let name = clipped(ui, &s.name, bold_font(16.0), t.header_primary, x + width - name_x, 1);
     ui.painter().galley(pos2(name_x, name_y - name.size().y / 2.0), name, t.header_primary);
     let about = clipped(ui, &s.description, FontId::proportional(14.0), t.text_normal, width, 3);
     ui.painter().galley(pos2(x, name_y + 16.0), about, t.text_normal);

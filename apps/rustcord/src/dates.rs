@@ -54,17 +54,17 @@ pub enum Format {
     DayMonth,
     /// "December 5".
     LongDayMonth,
-    /// "December 2026".
-    MonthYear,
     /// "Dec 2026".
     ShortMonthYear,
     /// "Sat, Dec 5".
     ShortWeekdayDate,
+    /// "Dec 5".
+    ShortMonthDay,
 }
 
 impl Format {
     /// How many there are: each language has a pattern for each, in this order.
-    const COUNT: usize = Format::ShortWeekdayDate as usize + 1;
+    const COUNT: usize = Format::ShortMonthDay as usize + 1;
 }
 
 /// One language's dates (`cldr.rs`). Name lists are `|`-separated, January
@@ -584,9 +584,11 @@ mod tests {
         assert_eq!(fmt("en-GB", auto, e, Format::ShortMonthDate), "5 Dec 2026");
         assert_eq!(fmt("en-GB", auto, Moment { month: 8, ..e }, Format::ShortMonthDate), "5 Sept 2026");
         assert_eq!(fmt("fr", auto, e, Format::ShortMonthDate), "5 déc. 2026");
-        assert_eq!(fmt("en-US", auto, e, Format::MonthYear), "December 2026");
+        assert_eq!(fmt("en-US", auto, e, Format::ShortMonthDay), "Dec 5");
+        assert_eq!(fmt("en-GB", auto, e, Format::ShortMonthDay), "5 Dec");
+        assert_eq!(fmt("en-US", auto, e, Format::ShortMonthYear), "Dec 2026");
         // A month on its own takes its own form in Czech; in a date, the genitive.
-        assert_eq!(fmt("cs", auto, e, Format::MonthYear), "prosinec 2026");
+        assert_eq!(fmt("cs", auto, e, Format::ShortMonthYear), "prosinec 2026");
         assert_eq!(fmt("cs", auto, e, Format::LongDate), "5. prosince 2026");
     }
 

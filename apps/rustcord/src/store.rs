@@ -12,6 +12,48 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 pub const MAX_MESSAGES_PER_CHANNEL: usize = 300;
+/// How far past [`MAX_MESSAGES_PER_CHANNEL`] a channel you left may be
+/// before it is trimmed back (see `Store::compact_unviewed`).
+const COMPACT_SLACK: usize = 100;
+/// A channel no pane has drawn for this long counts as left.
+const UNVIEWED: Duration = Duration::from_secs(10);
+
+/// A page of messages (any order) merged into a sorted list in one pass:
+/// one inserted at a time, an older page moved the whole list along for
+/// each of its 50 messages. A message both have is the page's copy with
+/// the list's local plugin state (MessageLogger history) kept.
+fn merge_page(list: Vec<Message>, mut page: Vec<Message>) -> Vec<Message> {
+    page.sort_unstable_by_key(|m| m.id);
+    page.dedup_by_key(|m| m.id);
+    // Most pages are older than everything loaded, or the first.
+    if list.first().is_none_or(|first| page.last().is_some_and(|last| last.id < first.id)) {
+        page.extend(list);
+        return page;
+    }
+    let mut out = Vec::with_capacity(list.len() + page.len());
+    let (mut old, mut new) = (list.into_iter().peekable(), page.into_iter().peekable());
+    loop {
+        match (old.peek(), new.peek()) {
+            (Some(a), Some(b)) if a.id < b.id => out.extend(old.next()),
+            (Some(a), Some(b)) if a.id == b.id => {
+                let meta = old.next().map(|m| m.meta).unwrap_or_default();
+                out.extend(new.next().map(|mut m| {
+                    m.meta = meta;
+                    m
+                }));
+            }
+            (_, Some(_)) => out.extend(new.next()),
+            (Some(_), None) => out.extend(old.next()),
+            (None, None) => return out,
+        }
+    }
+}
+
+/// A message only RustCord holds (unsent, failed, or kept by MessageLogger
+/// after a delete or edit): never dropped from memory to save room.
+fn keep_message(m: &Message) -> bool {
+    m.meta.pending || m.meta.failed || m.meta.deleted || !m.meta.edit_history.is_empty()
+}
 
 /// The first possible message id of today (local midnight): messages from
 /// today are never trimmed from memory, and opening a channel loads back
@@ -169,6 +211,14 @@ fn parse_list_item(v: &Value) -> Option<ListItem> {
     })
 }
 
+/// A member list row's member, as the shared member cache keeps them.
+fn list_member(item: &Option<ListItem>) -> Option<(Id, MemberInfo)> {
+    match item {
+        Some(ListItem::Member { user, nick, roles, styles, .. }) => Some((user.id, MemberInfo { nick: nick.clone(), roles: roles.clone(), styles: styles.clone() })),
+        _ => None,
+    }
+}
+
 /// Discord's member list id for a channel: "everyone" when @everyone can see
 /// it, else a murmur3 hash of the view-channel overwrites. Ported from Serein
 /// (crates/model/src/permissions.rs, MIT OR Apache-2.0), which follows
@@ -194,7 +244,9 @@ pub fn member_list_id(everyone: u64, overwrites: &[discord::model::PermissionOve
     murmur3(entries.join(",").as_bytes()).to_string()
 }
 
-fn murmur3(bytes: &[u8]) -> u32 {
+/// murmur3 (x86, 32-bit, seed 0), as Discord hashes member list ids and
+/// experiment names.
+pub fn murmur3(bytes: &[u8]) -> u32 {
     let mix = |n: u32| n.wrapping_mul(0xcc9e2d51).rotate_left(15).wrapping_mul(0x1b873593);
     let mut hash = 0u32;
     let chunks = bytes.chunks_exact(4);
@@ -266,11 +318,23 @@ impl GuildNotify {
 
 #[derive(Default)]
 pub struct Store {
+    /// The frame being drawn (0: not drawing, as in tests): what is worked
+    /// out once a frame is kept for that frame only. (Something changed
+    /// during the frame shows from the next one.)
+    pub frame: u64,
+    dm_memo: std::cell::RefCell<Option<(u64, Vec<Id>)>>,
     pub me: Option<User>,
+    /// Rencord's ShowHiddenChannels is on: channels you can't see stay in
+    /// the channel list, locked.
+    pub show_hidden: bool,
     /// Gateway session (button / select interactions need it).
     pub session_id: Option<String>,
     pub guild_order: Vec<Id>,
     pub guilds: HashMap<Id, GuildState>,
+    /// Goes up whenever a server's emoji list is replaced (a renamed emoji
+    /// or one that stopped being available counts the same), so the emoji
+    /// picker knows to look again.
+    pub emoji_rev: u64,
     pub channels: HashMap<Id, Channel>,
     pub messages: HashMap<Id, ChannelMessages>,
     /// Your own role ids per guild, for permission checks.
@@ -359,6 +423,8 @@ pub struct Store {
     pub event_counts: HashMap<Id, u64>,
     /// Bumped on every change to `events` or `event_counts`.
     pub events_version: u64,
+    /// The account's experiment variants, from READY.
+    pub apex: crate::apex::Experiments,
 }
 
 /// See [`Store::guild_voice_users`].
@@ -516,6 +582,7 @@ impl Store {
         }
         self.session_id = d["session_id"].as_str().map(str::to_string);
         let me = self.me_id();
+        self.apex = crate::apex::Experiments::from_ready(&d["apex_experiments"], me);
 
         // The compact READY lists everyone once; DMs, friends and members
         // then name them by ID.
@@ -682,6 +749,7 @@ impl Store {
         let Some(gs) = Id::from_value(&d["guild_id"]).and_then(|id| self.guilds.get_mut(&id)) else { return };
         if let Ok(list) = Vec::<discord::model::GuildEmoji>::deserialize(&d["emojis"]) {
             gs.guild.emojis = list;
+            self.emoji_rev += 1;
         }
     }
 
@@ -796,6 +864,7 @@ impl Store {
             }
         }
         self.guilds.insert(id, GuildState { guild, channels: channel_ids });
+        self.emoji_rev += 1;
         self.set_guild_events(id, &g["guild_scheduled_events"]);
         // A server not seen before goes in front of the others, as in
         // Discord's client (so of those in no folder, the last listed is first).
@@ -816,6 +885,10 @@ impl Store {
         self.voice_status.remove(&id);
         self.voice_live.remove(&id);
         self.lurking.remove(&id);
+        // Its members and member lists: kept for good before, a server left.
+        self.members.retain(|(g, _), _| *g != id);
+        self.members_requested.retain(|(g, _)| *g != id);
+        self.member_lists.retain(|(g, _), _| *g != id);
         if self.events.remove(&id).is_some() {
             self.events_version += 1;
         }
@@ -1010,6 +1083,19 @@ impl Store {
                     None => !self.is_private(c),
                 },
             })
+    }
+
+    /// A channel you may not see, so the client shows it locked: Discord sent
+    /// it obfuscated (name blanked, flag 1 << 17), or its permission
+    /// overwrites deny you VIEW_CHANNEL. Ported from Vencord's
+    /// ShowHiddenChannels: the row stays in the list with a lock, the chat
+    /// area shows a lock screen and nothing is fetched or joined.
+    pub fn is_hidden(&self, c: &Channel) -> bool {
+        if c.guild_id.is_none() {
+            return false;
+        }
+        c.flags & Channel::FLAG_OBFUSCATED != 0
+            || self.channel_perms(c).is_some_and(|p| p & permissions::VIEW_CHANNEL == 0)
     }
 
     pub fn upsert_role(&mut self, v: &Value) {
@@ -1296,7 +1382,7 @@ impl Store {
             .iter()
             .filter_map(|id| self.channels.get(id))
             // (Discord's list: no server hub, nothing it sent Altair blanked.)
-            .filter(|c| channel_kind::is_listed(c.kind) && c.flags & Channel::FLAG_OBFUSCATED == 0)
+            .filter(|c| channel_kind::is_listed(c.kind) && (self.show_hidden || c.flags & Channel::FLAG_OBFUSCATED == 0))
             .collect();
         // A channel's row, then the threads of it you're in.
         // (Grouped once: this runs every frame, for every channel.)
@@ -1309,8 +1395,20 @@ impl Store {
         for list in threads.values_mut() {
             list.sort_by_key(|c| std::cmp::Reverse(c.last_message_id.unwrap_or(c.id)));
         }
+        // A hidden channel: Vencord's ShowHiddenChannels, ported. Discord
+        // sent it with the name blanked (flag 1 << 17), so the row reads
+        // "Hidden channel" instead of the label's "Unnamed" fallback.
+        let row_name = |c: &Channel| {
+            let obfuscated = c.flags & Channel::FLAG_OBFUSCATED != 0;
+            if obfuscated && c.name.as_deref().is_none_or(str::is_empty) {
+                if c.kind == channel_kind::GUILD_CATEGORY { "Hidden category".to_string() } else { "Hidden channel".to_string() }
+            } else {
+                Self::channel_label(c)
+            }
+        };
         let row = |c: &Channel| {
-            let mut out = vec![ChannelRow::Channel { id: c.id, name: Self::channel_label(c), kind: c.kind, parent: c.parent_id }];
+            let name = row_name(c);
+            let mut out = vec![ChannelRow::Channel { id: c.id, name, kind: c.kind, parent: c.parent_id }];
             if let Some(list) = threads.get(&c.id) {
                 out.extend(list.iter().enumerate().map(|(i, t)| ChannelRow::Thread {
                     id: t.id,
@@ -1334,9 +1432,10 @@ impl Store {
             chans
         };
         let order = |c: &&Channel| (channel_kind::is_voice(c.kind) as u8, c.position, c.id);
-        // (`can_view`, with the server-wide part worked out once for all of them.)
+        // (`can_view`, with the server-wide part worked out once for all of
+        // them; with ShowHiddenChannels on, every channel is listed.)
         let base = self.base_perms(gid);
-        let can_view = |c: &Channel| base.and_then(|b| self.channel_perms_from(c, b)).is_none_or(|p| p & permissions::VIEW_CHANNEL != 0);
+        let can_view = |c: &Channel| self.show_hidden || base.and_then(|b| self.channel_perms_from(c, b)).is_none_or(|p| p & permissions::VIEW_CHANNEL != 0);
 
         let mut rows = Vec::new();
         let mut top: Vec<&Channel> = chans
@@ -1349,24 +1448,47 @@ impl Store {
 
         let mut cats: Vec<&Channel> = chans.iter().copied().filter(|c| c.kind == channel_kind::GUILD_CATEGORY).collect();
         cats.sort_by_key(|c| (c.position, c.id));
+        // Each category's channels, in one pass (not one pass over every
+        // channel per category, each frame).
+        let mut by_parent: HashMap<Id, Vec<&Channel>> = HashMap::new();
+        for c in chans.iter().copied().filter(|c| c.kind != channel_kind::GUILD_CATEGORY) {
+            if let Some(p) = c.parent_id.filter(|_| can_view(c)) {
+                by_parent.entry(p).or_default().push(c);
+            }
+        }
+        // A category with nothing in it you can see is left out, as on
+        // Discord, except for those who can manage its channels: they see an
+        // empty one (a category just made, say).
+        let manages = |c: &Channel| base.and_then(|b| self.channel_perms_from(c, b)).is_some_and(|p| p & (permissions::VIEW_CHANNEL | permissions::MANAGE_CHANNELS) == permissions::VIEW_CHANNEL | permissions::MANAGE_CHANNELS);
         for cat in cats {
-            let mut children: Vec<&Channel> = chans
-                .iter()
-                .copied()
-                .filter(|c| c.parent_id == Some(cat.id) && can_view(c))
-                .collect();
-            if children.is_empty() {
+            let mut children = by_parent.remove(&cat.id).unwrap_or_default();
+            if children.is_empty() && !manages(cat) {
                 continue;
             }
             children.sort_by_key(order);
-            rows.push(ChannelRow::Category { id: cat.id, name: Self::channel_label(cat) });
+            rows.push(ChannelRow::Category { id: cat.id, name: row_name(cat) });
             rows.extend(children.into_iter().flat_map(&row));
         }
         rows
     }
 
-    /// DMs and group DMs, most recently active first.
+    /// DMs and group DMs, most recently active first. Worked out once a
+    /// frame (see [`Self::frame`]): the rail, the DM list and its pinned
+    /// group each asked, and each went through every channel of every server.
     pub fn dm_list(&self) -> Vec<Id> {
+        if self.frame != 0 {
+            if let Some((_, list)) = self.dm_memo.borrow().as_ref().filter(|(f, _)| *f == self.frame) {
+                return list.clone();
+            }
+        }
+        let list = self.dm_list_now();
+        if self.frame != 0 {
+            *self.dm_memo.borrow_mut() = Some((self.frame, list.clone()));
+        }
+        list
+    }
+
+    fn dm_list_now(&self) -> Vec<Id> {
         let mut dms: Vec<&Channel> = self
             .channels
             .values()
@@ -1891,6 +2013,10 @@ impl Store {
         let Some(gid) = Id::from_value(&v["guild_id"]) else { return };
         let Some(list_id) = v["id"].as_str() else { return };
         let mut fresh_presences = Vec::new();
+        // Members this update brings: only theirs go into the shared member
+        // cache. The rest of the list is as old as the op that brought it,
+        // and copying it back each time undid newer GUILD_MEMBER_UPDATEs.
+        let mut fresh_members = Vec::new();
         let list = self.member_lists.entry((gid, list_id.to_string())).or_default();
         if let Some(n) = v["member_count"].as_u64() {
             list.member_count = n as u32;
@@ -1924,11 +2050,13 @@ impl Store {
                             list.items.resize(idx + 1, None);
                         }
                         list.items[idx] = parse_list_item(item);
+                        fresh_members.extend(list_member(&list.items[idx]));
                     }
                 }
                 "INSERT" => {
                     let idx = index(&op["index"]).min(list.items.len());
                     list.items.insert(idx, parse_list_item(&op["item"]));
+                    fresh_members.extend(list_member(&list.items[idx]));
                 }
                 "UPDATE" => {
                     let idx = index(&op["index"]);
@@ -1939,6 +2067,7 @@ impl Store {
                         list.items.resize(idx + 1, None);
                     }
                     list.items[idx] = parse_list_item(&op["item"]);
+                    fresh_members.extend(list_member(&list.items[idx]));
                 }
                 "DELETE" => {
                     let idx = index(&op["index"]);
@@ -1955,12 +2084,10 @@ impl Store {
                 _ => {}
             }
         }
-        // Keep the shared presence/user/member caches warm from the list.
-        let mut fresh_members = Vec::new();
+        // Keep the shared presence/user caches warm from the list.
         for item in list.items.iter().flatten() {
-            if let ListItem::Member { user, presence, nick, roles, styles, .. } = item {
+            if let ListItem::Member { user, presence, .. } = item {
                 fresh_presences.push((user.clone(), presence.clone()));
-                fresh_members.push((user.id, MemberInfo { nick: nick.clone(), roles: roles.clone(), styles: styles.clone() }));
             }
         }
         for (u, p) in fresh_presences {
@@ -2239,16 +2366,48 @@ impl Store {
         if self.messages.len() <= MAX_LOADED_CHANNELS {
             return;
         }
-        let keep = |m: &Message| m.meta.pending || m.meta.failed || m.meta.deleted || !m.meta.edit_history.is_empty();
         let mut victims: Vec<(Instant, Id)> = self
             .messages
             .iter()
-            .filter(|(id, cm)| **id != channel && !cm.loading && !cm.list.iter().any(keep))
+            .filter(|(id, cm)| **id != channel && !cm.loading && !cm.list.iter().any(keep_message))
             .map(|(id, cm)| (cm.viewed.unwrap_or(now), *id))
             .collect();
         victims.sort();
         for (_, id) in victims.into_iter().take(self.messages.len() - MAX_LOADED_CHANNELS) {
             self.messages.remove(&id);
+        }
+    }
+
+    /// Channels not drawn for [`UNVIEWED`] that history was scrolled back in keep
+    /// only their newest [`MAX_MESSAGES_PER_CHANNEL`] (more come back a page
+    /// at a time if you scroll up there again). Scrolling back used to keep
+    /// every page loaded for as long as the channel stayed in memory. Kept
+    /// all the same: today's messages, everything from `anchor` on (where
+    /// you left the channel: going back there would otherwise page through
+    /// history to find it again) and from the oldest unsent or
+    /// MessageLogger-kept message on. Only channels [`COMPACT_SLACK`] over
+    /// the cap are looked at, so this is next to free when called often.
+    pub fn compact_unviewed(&mut self, anchor: impl Fn(Id) -> Option<Id>) {
+        let today = today_start_id();
+        let now = Instant::now();
+        for (&id, cm) in self.messages.iter_mut() {
+            // (Any pane drawing a channel marks it viewed each frame: the main
+            // chat, a thread or call chat beside it, a DM preview.)
+            let shown = cm.viewed.is_some_and(|v| now.saturating_duration_since(v) < UNVIEWED);
+            if shown || cm.loading || cm.list.len() <= MAX_MESSAGES_PER_CHANNEL + COMPACT_SLACK {
+                continue;
+            }
+            let mut cut = (cm.list.len() - MAX_MESSAGES_PER_CHANNEL).min(cm.list.partition_point(|m| m.id < today));
+            if let Some(a) = anchor(id) {
+                cut = cut.min(cm.list.partition_point(|m| m.id < a));
+            }
+            if let Some(k) = cm.list.iter().position(keep_message) {
+                cut = cut.min(k);
+            }
+            if cut > 0 {
+                cm.list.drain(..cut);
+                cm.has_more = true;
+            }
         }
     }
 
@@ -2288,11 +2447,16 @@ impl Store {
             Ok(i) => cm.list[i] = m,
             Err(i) => cm.list.insert(i, m),
         }
-        // Bounded, but today's messages always stay.
-        if cm.list.len() > MAX_MESSAGES_PER_CHANNEL {
+        // Bounded, but today's messages always stay, and so does anything
+        // from the oldest unsent or MessageLogger-kept message on. Not in a
+        // channel on screen: you may be reading what scrolling back loaded
+        // (`compact_unviewed` trims it once you have left).
+        let shown = cm.viewed.is_some_and(|v| v.elapsed() < UNVIEWED);
+        if cm.list.len() > MAX_MESSAGES_PER_CHANNEL && !shown {
             let today = today_start_id();
-            let older = cm.list.iter().take_while(|m| m.id < today).count();
-            let extra = (cm.list.len() - MAX_MESSAGES_PER_CHANNEL).min(older);
+            let older = cm.list.partition_point(|m| m.id < today);
+            let kept = cm.list.iter().position(keep_message).unwrap_or(usize::MAX);
+            let extra = (cm.list.len() - MAX_MESSAGES_PER_CHANNEL).min(older).min(kept);
             if extra > 0 {
                 cm.list.drain(..extra);
                 cm.has_more = true;
@@ -2331,17 +2495,7 @@ impl Store {
         cm.loading = false;
         cm.stale = false;
         cm.error = None;
-        for m in msgs {
-            match cm.list.binary_search_by_key(&m.id, |x| x.id) {
-                // Keep local plugin state (MessageLogger history) on refetch.
-                Ok(i) => {
-                    let meta = std::mem::take(&mut cm.list[i].meta);
-                    cm.list[i] = m;
-                    cm.list[i].meta = meta;
-                }
-                Err(i) => cm.list.insert(i, m),
-            }
-        }
+        cm.list = merge_page(std::mem::take(&mut cm.list), msgs);
     }
 
     /// Name colour from the highest coloured role, like Discord.
@@ -2510,6 +2664,63 @@ mod tests {
         assert!(store.can_open_unasked(Id(10)), "a moderator may be put back in it");
     }
 
+    /// ShowHiddenChannels: a channel whose overwrites deny you View Channel
+    /// stays in the list in its place (with its name, unless Discord sent it
+    /// blanked), and opening the server still lands in a channel you can see.
+    #[test]
+    fn hidden_channels_stay_listed_locked() {
+        let mut store = Store::default();
+        store.me = Some(discord::model::User { id: Id(1), ..Default::default() });
+        let view = permissions::VIEW_CHANNEL.to_string();
+        let gid = store
+            .upsert_guild(&json!({
+                "id": "500", "name": "Server",
+                "roles": [{ "id": "500", "name": "@everyone", "permissions": view, "position": 0 }],
+                "channels": [
+                    { "id": "10", "type": 4, "name": "Staff", "position": 0 },
+                    { "id": "11", "type": 0, "name": "mod-chat", "parent_id": "10", "position": 0,
+                      "permission_overwrites": [{ "id": "500", "type": 0, "allow": "0", "deny": view }] },
+                    { "id": "12", "type": 0, "name": "", "parent_id": "10", "position": 1, "flags": 131072 },
+                    { "id": "13", "type": 0, "name": "general", "position": 1 },
+                ],
+            }))
+            .unwrap();
+        store.my_roles.insert(gid, vec![]);
+        assert!(store.is_hidden(&store.channels[&Id(11)]), "denied View Channel");
+        assert!(store.is_hidden(&store.channels[&Id(12)]), "sent blanked");
+        assert!(!store.is_hidden(&store.channels[&Id(13)]));
+        // Off (Discord's list): neither is there, nor their category.
+        assert_eq!(rows(&store, gid), ["general"]);
+        store.show_hidden = true;
+        assert_eq!(rows(&store, gid), ["general", "[Staff]", "mod-chat", "Hidden channel"]);
+        assert_eq!(store.first_text_channel(Some(gid)), Some(Id(13)));
+    }
+
+    /// A category with nothing in it shows only to those who can manage
+    /// its channels (on Discord too): a category you just made appears.
+    #[test]
+    fn empty_categories_show_to_channel_managers() {
+        let mut store = Store { me: Some(discord::model::User { id: Id(1), ..Default::default() }), ..Default::default() };
+        let view = permissions::VIEW_CHANNEL.to_string();
+        let manage = (permissions::VIEW_CHANNEL | permissions::MANAGE_CHANNELS).to_string();
+        let gid = store
+            .upsert_guild(&json!({
+                "id": "500", "name": "Server",
+                "roles": [
+                    { "id": "500", "name": "@everyone", "permissions": view, "position": 0 },
+                    { "id": "600", "name": "Admins", "permissions": manage, "position": 1 },
+                ],
+                "channels": [{ "id": "13", "type": 0, "name": "general", "position": 0 }],
+            }))
+            .unwrap();
+        store.my_roles.insert(gid, vec![]);
+        // CHANNEL_CREATE for a new, empty category.
+        store.upsert_channel(&json!({ "id": "20", "type": 4, "name": "New Category", "guild_id": "500", "position": 1 }));
+        assert_eq!(rows(&store, gid), ["general"], "a member doesn't see it");
+        store.my_roles.insert(gid, vec![Id(600)]);
+        assert_eq!(rows(&store, gid), ["general", "[New Category]"], "whoever made it does");
+    }
+
     /// A friend nickname names them in DMs and group DMs (channel names,
     /// authors, typing) and never in a server, where the server nickname rules.
     #[test]
@@ -2597,8 +2808,8 @@ mod tests {
     }
 
     /// Discord's channel list leaves out the server hub (type 20), channels
-    /// sent blanked, and kinds it doesn't know; joined threads sit under
-    /// their channel, archived ones don't.
+    /// sent blanked (unless ShowHiddenChannels is on), and kinds it doesn't
+    /// know; joined threads sit under their channel, archived ones don't.
     #[test]
     fn channel_list_matches_discord() {
         let mut store = Store::default();
@@ -2623,7 +2834,13 @@ mod tests {
         assert_eq!(rows(&store, gid), ["general", "  newer", "  older (last)", "help", "  a post (last)"]);
         assert_eq!(store.first_text_channel(Some(gid)), Some(Id(11)));
         assert!(!store.can_open(Id(10)), "the server hub can't be opened");
+        assert!(!store.can_open(Id(13)), "a channel sent blanked can't open by itself");
+        assert!(store.is_hidden(&store.channels[&Id(13)]));
         assert!(store.can_open(Id(12)) && store.can_open(Id(20)));
+        store.show_hidden = true;
+        assert_eq!(rows(&store, gid), ["general", "  newer", "  older (last)", "help", "  a post (last)", "___hidden___"]);
+        assert_eq!(store.first_text_channel(Some(gid)), Some(Id(11)), "and still not opened by itself");
+        store.show_hidden = false;
 
         // Leaving a thread, or its deletion, takes it off the list.
         store.me = Some(User { id: Id(7), ..Default::default() });
@@ -3191,5 +3408,62 @@ mod tests {
         store.scheduled_event_delete(&json!({ "id": "2", "guild_id": "500" }));
         assert!(store.guild_events(Id(500)).is_empty());
         assert!(!store.events.contains_key(&Id(500)));
+    }
+
+    fn page(ids: &[u64]) -> Vec<Message> {
+        ids.iter().map(|&i| Message { id: Id(i), content: format!("v{i}"), ..Default::default() }).collect()
+    }
+
+    #[test]
+    fn pages_merge_in_one_pass_and_keep_local_state() {
+        // An older page, newest first as Discord sends it.
+        let list = merge_page(page(&[10, 11, 12]), page(&[9, 8, 7]));
+        assert_eq!(list.iter().map(|m| m.id.0).collect::<Vec<_>>(), [7, 8, 9, 10, 11, 12]);
+        // A refetch overlapping what is loaded: the fresh copy, the old local state.
+        let mut list = list;
+        list[3].meta.deleted = true;
+        let mut fresh = page(&[13, 10, 6]);
+        fresh[1].content = "edited".into();
+        let list = merge_page(list, fresh);
+        assert_eq!(list.iter().map(|m| m.id.0).collect::<Vec<_>>(), [6, 7, 8, 9, 10, 11, 12, 13]);
+        assert!(list[4].meta.deleted && list[4].content == "edited");
+    }
+
+    #[test]
+    fn channels_left_are_trimmed_back_but_not_past_where_you_were() {
+        let mut store = Store::default();
+        let n = (MAX_MESSAGES_PER_CHANNEL + COMPACT_SLACK + 50) as u64;
+        // (Ids from long ago: none of them are today's.)
+        for ch in [1, 2, 3] {
+            let cm = store.messages.entry(Id(ch)).or_default();
+            cm.list = page(&(1..=n).collect::<Vec<_>>());
+        }
+        store.messages.get_mut(&Id(1)).unwrap().viewed = Some(Instant::now());
+        store.compact_unviewed(|c| (c == Id(3)).then_some(Id(20)));
+        assert_eq!(store.messages[&Id(1)].list.len(), n as usize, "a channel on screen is left alone");
+        let two = &store.messages[&Id(2)];
+        assert_eq!((two.list.len(), two.list[0].id, two.has_more), (MAX_MESSAGES_PER_CHANNEL, Id(n - 299), true));
+        assert_eq!(store.messages[&Id(3)].list[0].id, Id(20), "kept from where you left it");
+    }
+
+    /// A member list update writes the members it brings into the member
+    /// cache, not the whole list again: Alice's newer nick (from a
+    /// GUILD_MEMBER_UPDATE) stays when an op about Bob comes in.
+    #[test]
+    fn member_list_ops_leave_newer_members_alone() {
+        let mut store = Store::default();
+        let member = |id: &str, nick: &str| json!({ "member": { "user": { "id": id, "username": nick }, "nick": nick, "roles": [] } });
+        store.member_list_update(&json!({
+            "guild_id": "500", "id": "everyone", "member_count": 2, "online_count": 2,
+            "ops": [{ "op": "SYNC", "range": [0, 99], "items": [member("1", "old alice"), member("2", "bob")] }],
+        }));
+        assert_eq!(store.members[&(Id(500), Id(1))].nick.as_deref(), Some("old alice"));
+        store.remember_member(Id(500), &json!({ "user": { "id": "1" }, "nick": "alice", "roles": [] }));
+        store.member_list_update(&json!({
+            "guild_id": "500", "id": "everyone",
+            "ops": [{ "op": "UPDATE", "index": 1, "item": member("2", "bobby") }],
+        }));
+        assert_eq!(store.members[&(Id(500), Id(1))].nick.as_deref(), Some("alice"));
+        assert_eq!(store.members[&(Id(500), Id(2))].nick.as_deref(), Some("bobby"));
     }
 }

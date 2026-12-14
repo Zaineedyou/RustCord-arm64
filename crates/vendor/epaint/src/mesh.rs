@@ -21,6 +21,10 @@ pub struct Vertex {
 
     /// sRGBA with premultiplied alpha
     pub color: Color32, // 32 bit
+
+    /// RustCord: the rounded rectangle this vertex is a corner of, when the
+    /// GPU works out its edge per pixel ([`GpuShape::NONE`] otherwise).
+    pub shape: GpuShape, // 96 bit
 }
 
 #[repr(C)]
@@ -40,6 +44,86 @@ pub struct Vertex {
     /// (0, 0) is the top left corner of the texture.
     /// (1, 1) is the bottom right corner of the texture.
     pub uv: Pos2, // 64 bit
+
+    /// RustCord: see the other definition of `Vertex`.
+    pub shape: GpuShape, // 96 bit
+}
+
+impl Vertex {
+    /// RustCord: an ordinary vertex (not part of a [`GpuShape`]).
+    #[inline(always)]
+    pub const fn new(pos: Pos2, uv: Pos2, color: Color32) -> Self {
+        Self { pos, uv, color, shape: GpuShape::NONE }
+    }
+}
+
+/// RustCord: a rounded rectangle (or circle) that the fragment shader fills,
+/// outlines or blurs into a shadow itself, from one quad of four vertices,
+/// instead of the CPU tessellating its outline into a feathered polygon.
+///
+/// The quad is the shape grown by a margin: the antialiased edge, the
+/// outline's width, or three standard deviations of the shadow's blur. Each
+/// of its corners carries the same `GpuShape` but for the side bits, from
+/// which the shader works out where in the shape a pixel is.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+#[cfg_attr(feature = "bytemuck", derive(bytemuck::Pod, bytemuck::Zeroable))]
+pub struct GpuShape {
+    /// Half the quad's size, in points (the shape's half size + the margin).
+    pub extent: Vec2,
+    /// Corner radius, in sixteenths of a point.
+    pub radius: u16,
+    /// Bits 0–1: the kind (see the `KIND_*` constants); bit 2: this corner is
+    /// on the quad's right side; bit 3: on its bottom side; bits 4–15: the
+    /// outline's width or the shadow's standard deviation, in sixteenths of
+    /// a point.
+    pub code: u16,
+}
+
+impl GpuShape {
+    /// Not a GPU shape: the vertex is drawn as a plain textured triangle.
+    pub const NONE: Self = Self { extent: Vec2::ZERO, radius: 0, code: 0 };
+    /// The shape filled (with the texture, if the mesh has one).
+    pub const KIND_FILL: u16 = 1;
+    /// The band from the shape's edge out to `param` outside it.
+    pub const KIND_OUTLINE: u16 = 2;
+    /// The shape blurred by a Gaussian of standard deviation `param` (CSS's
+    /// box-shadow, whose blur radius is twice that).
+    pub const KIND_SHADOW: u16 = 3;
+    /// The largest radius and parameter that fit (points).
+    pub const MAX_RADIUS: f32 = u16::MAX as f32 / 16.0;
+    pub const MAX_PARAM: f32 = 4095.0 / 16.0;
+
+    /// Rounds a length in points to the sixteenths a `GpuShape` stores.
+    #[inline]
+    pub fn quantize(points: f32) -> f32 {
+        (points * 16.0).round() / 16.0
+    }
+
+    /// How far the quad reaches past the shape on every side, in points.
+    /// The vertex shader works this out the same way.
+    #[inline]
+    pub fn margin(kind: u16, param: f32, pixel: f32) -> f32 {
+        match kind {
+            Self::KIND_OUTLINE => param + pixel,
+            Self::KIND_SHADOW => 3.0 * param,
+            _ => pixel,
+        }
+    }
+
+    /// The same shape scaled about its centre (a mesh being transformed).
+    fn scaled(self, scale: f32) -> Self {
+        if self.code == 0 || scale == 1.0 {
+            return self;
+        }
+        let param = ((self.code >> 4) as f32 * scale).round().min(4095.0) as u16;
+        Self {
+            extent: self.extent * scale,
+            radius: (self.radius as f32 * scale).round().min(u16::MAX as f32) as u16,
+            code: (self.code & 0xF) | (param << 4),
+        }
+    }
 }
 
 /// Textured triangles in two dimensions.
@@ -149,11 +233,7 @@ impl Mesh {
     #[inline(always)]
     pub fn colored_vertex(&mut self, pos: Pos2, color: Color32) {
         debug_assert!(self.texture_id == TextureId::default());
-        self.vertices.push(Vertex {
-            pos,
-            uv: WHITE_UV,
-            color,
-        });
+        self.vertices.push(Vertex::new(pos, WHITE_UV, color));
     }
 
     /// Add a triangle.
@@ -186,26 +266,10 @@ impl Mesh {
         self.add_triangle(idx + 0, idx + 1, idx + 2);
         self.add_triangle(idx + 2, idx + 1, idx + 3);
 
-        self.vertices.push(Vertex {
-            pos: rect.left_top(),
-            uv: uv.left_top(),
-            color,
-        });
-        self.vertices.push(Vertex {
-            pos: rect.right_top(),
-            uv: uv.right_top(),
-            color,
-        });
-        self.vertices.push(Vertex {
-            pos: rect.left_bottom(),
-            uv: uv.left_bottom(),
-            color,
-        });
-        self.vertices.push(Vertex {
-            pos: rect.right_bottom(),
-            uv: uv.right_bottom(),
-            color,
-        });
+        self.vertices.push(Vertex::new(rect.left_top(), uv.left_top(), color));
+        self.vertices.push(Vertex::new(rect.right_top(), uv.right_top(), color));
+        self.vertices.push(Vertex::new(rect.left_bottom(), uv.left_bottom(), color));
+        self.vertices.push(Vertex::new(rect.right_bottom(), uv.right_bottom(), color));
     }
 
     /// Uniformly colored rectangle.
@@ -290,6 +354,7 @@ impl Mesh {
     pub fn transform(&mut self, transform: TSTransform) {
         for v in &mut self.vertices {
             v.pos = transform * v.pos;
+            v.shape = v.shape.scaled(transform.scaling);
         }
     }
 

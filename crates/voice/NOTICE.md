@@ -56,6 +56,7 @@ mix), `src/stats.rs` (Go Live statistics), `src/health.rs` (call health counters
 `src/agc.rs` (microphone gain), `src/echo.rs` (echo cancellation), `src/mic.rs` (microphone resampling), `src/ogg_opus.rs`
 (voice message and soundboard decoding), `src/screen/camera_windows.rs` (camera capture),
 `src/screen/camera_macos.rs` (experimental camera capture on macOS),
+`src/screen/camera_linux.rs` (camera capture on Linux),
 `src/screen/cursor_windows.rs` (the pointer in captured frames) and `src/screen/pulse_linux.rs`
 (PulseAudio's client library, loaded at run time).
 

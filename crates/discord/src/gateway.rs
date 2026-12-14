@@ -548,6 +548,8 @@ mod ready_lite {
             "user", "private_channels", "users", "relationships", "read_state", "user_guild_settings", "user_settings",
             "user_settings_proto", "merged_members", "merged_presences", "presences", "sessions", "session_id",
             "resume_gateway_url", "auth_token",
+            // The account's experiment variants (what the Nitro Home shows).
+            "apex_experiments",
         ],
         nested: &[("guilds", &GUILD)],
         as_text: &[],
@@ -1189,6 +1191,7 @@ mod tests {
         let text = r#"{"t":"READY","s":1,"op":0,"d":{
             "user":{"id":"1","username":"me"},
             "experiments":[[1,2,3],[4,5,6]],
+            "apex_experiments":{"assignments":{"1":{"1":{"assignments":[[1066661833,1,2,3,1,null]]}}}},
             "guilds":[{"id":"10","name":"g","data_mode":"full","roles":[{"id":"10"}],"joined_at":"x","presences":[],"guild_scheduled_events":[{"id":"9","name":"Movie night","privacy_level":2}]}],
             "read_state":{"entries":[{"id":"5","mention_count":2}]},
             "notification_settings":{"flags":0},
@@ -1200,6 +1203,7 @@ mod tests {
         assert_eq!(p.name.as_deref(), Some("READY"));
         assert_eq!(p.data["user"]["username"], "me");
         assert!(p.data.get("experiments").is_none());
+        assert_eq!(p.data["apex_experiments"]["assignments"]["1"]["1"]["assignments"][0][0], 1066661833);
         assert!(p.data.get("notification_settings").is_none());
         assert_eq!(p.data["session_id"], "abc");
         assert_eq!(p.data["read_state"]["entries"][0]["mention_count"], 2);

@@ -344,6 +344,7 @@ pub fn end_frame(ctx: &egui::Context) {
         return;
     }
     let (now, screen, pass) = (ctx.input(|i| i.time), ctx.screen_rect(), ctx.cumulative_pass_nr());
+    let textures = ctx.tex_manager();
     // Floating layers drawn this frame or the last, with where they are.
     // (Layers something else is already moving, a drag ghost, are left out.)
     let floating: Vec<(LayerId, Option<Rect>)> = ctx.memory(|m| {
@@ -416,6 +417,7 @@ pub fn end_frame(ctx: &egui::Context) {
                     s.ghosts.push(Ghost { layer, spec: o.spec, rect: o.rect, since: now, from: (x, v), shapes: o.last });
                 }
             }
+            let textures = textures.read();
             s.ghosts.retain(|gh| {
                 let (e, _, done) = gh.spec.sample(false, gh.from, (now - gh.since) as f32);
                 if done {
@@ -424,6 +426,12 @@ pub fn end_frame(ctx: &egui::Context) {
                 let (transform, alpha) = gh.spec.at(e, gh.rect, false);
                 let list = g.entry(gh.layer);
                 for c in &gh.shapes {
+                    // (Pictures the surface let go of as it closed have no
+                    // texture any more.)
+                    let texture = c.shape.texture_id();
+                    if matches!(texture, egui::TextureId::Managed(_)) && textures.meta(texture).is_none() {
+                        continue;
+                    }
                     let mut shape = c.shape.clone();
                     fade(&mut shape, alpha);
                     shape.transform(transform);

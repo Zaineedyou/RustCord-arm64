@@ -71,5 +71,6 @@
   "You've reached {title}": "You’ve reached {title}",
   "Your Custom Invite Link will stop working immediately, but the URL will be reserved for you for 30 more days before it's released.": "Your Custom Invite Link will stop working immediately, but the URL will be reserved for you for 30 more days before it’s released.",
   "Your server will automatically “level up” once it has enough available Boosts.": "Your server will ‘level up’ automatically once it has enough available Boosts.",
-  "woah how did you get that": "whoa how did you get that"
+  "woah how did you get that": "whoa how did you get that",
+  "{n} Members": {"plural": "n", "one": "{n} Member", "other": "{n} Members"}
 }

@@ -5,7 +5,7 @@
 
 use crate::app::Altair;
 use crate::store::{GuildNotify, Store};
-use crate::style::{bold, icon, Theme};
+use crate::style::{bold, icon, POPOUT_SHADOW, Theme};
 use discord::model::{channel_kind, permissions, Id};
 use discord::settings_proto::GuildMove;
 use eframe::egui::{
@@ -82,7 +82,7 @@ pub enum GuildAct {
 /// A dialog opened from a server menu.
 #[derive(Clone)]
 pub enum GuildDialog {
-    Notifications { guild: Id, override_pick: bool },
+    Notifications { guild: Id },
     Privacy { guild: Id },
     Security { guild: Id, invites: Option<bool>, dms: Option<bool>, hours: u32 },
     ReportRaid { guild: Id, picked: Vec<&'static str> },
@@ -156,6 +156,7 @@ impl Altair {
     pub fn open_guild_menu(&mut self, guild: Id, at: Pos2) {
         self.server_menu = None;
         self.channel_menu = None;
+        self.channel_list_menu = None;
         self.dm_menu = None;
         self.folder_menu = None;
         self.guild_menu = Some((guild, at, self.ctx.cumulative_pass_nr()));
@@ -167,6 +168,7 @@ impl Altair {
         self.server_menu = None;
         self.guild_menu = None;
         self.channel_menu = None;
+        self.channel_list_menu = None;
         self.dm_menu = None;
         self.folder_menu = Some((folder, at, self.ctx.cumulative_pass_nr()));
         self.ctx.data_mut(|d| d.remove::<Vec<usize>>(sub_path_id()));
@@ -258,6 +260,57 @@ impl Altair {
             && ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rects.iter().any(|r: &Rect| r.contains(p))));
         if picked.is_some() || outside || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.guild_menu = None;
+        }
+        if let Some(act) = picked {
+            self.guild_act(g, act);
+        }
+    }
+
+    /// Right-click on the channel list's empty space (below or between the
+    /// channels).
+    pub fn open_channel_list_menu(&mut self, guild: Id, at: Pos2) {
+        self.server_menu = None;
+        self.guild_menu = None;
+        self.channel_menu = None;
+        self.dm_menu = None;
+        self.folder_menu = None;
+        self.channel_list_menu = Some((guild, at, self.ctx.cumulative_pass_nr()));
+        self.ctx.data_mut(|d| d.remove::<Vec<usize>>(sub_path_id()));
+    }
+
+    /// Discord's menu for the channel list's empty space: Hide Muted Channels,
+    /// then Create Channel and Create Category with Manage Channels, and
+    /// Invite People with the right to invite.
+    pub fn channel_list_menu_ui(&mut self, ctx: &egui::Context) {
+        let Some((g, at, opened)) = self.channel_list_menu else { return };
+        if !self.store.guilds.contains_key(&g) || self.current_guild != Some(g) {
+            self.channel_list_menu = None;
+            return;
+        }
+        let perms = self.store.guild_perms(g);
+        let has = |p: u64| perms & p != 0;
+        let mut rows = vec![Row::Check { glyph: None, label: "Hide Muted Channels".into(), on: self.store.hide_muted.contains(&g), act: GuildAct::HideMuted }];
+        let mut more = Vec::new();
+        if has(permissions::MANAGE_CHANNELS) {
+            more.push(item(None, "Create Channel", GuildAct::CreateChannel));
+            more.push(item(None, "Create Category", GuildAct::CreateCategory));
+        }
+        if has(permissions::CREATE_INSTANT_INVITE) {
+            more.push(item(None, "Invite People", GuildAct::Invite));
+        }
+        if !more.is_empty() {
+            rows.push(Row::Sep);
+            rows.append(&mut more);
+        }
+        let t = self.theme.clone();
+        let mut picked = None;
+        let mut rects = Vec::new();
+        draw_menu(ctx, &t, egui::Id::new("channel_list_menu"), at, &rows, 0, &mut picked, &mut rects);
+        let now = ctx.cumulative_pass_nr();
+        let outside = now > opened + 1
+            && ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rects.iter().any(|r: &Rect| r.contains(p))));
+        if picked.is_some() || outside || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.channel_list_menu = None;
         }
         if let Some(act) = picked {
             self.guild_act(g, act);
@@ -428,7 +481,7 @@ impl Altair {
                 self.api_get_once("us:settings", "/users/@me/settings");
                 self.guild_dialog = Some(GuildDialog::Privacy { guild: g });
             }
-            GuildAct::Notifications => self.guild_dialog = Some(GuildDialog::Notifications { guild: g, override_pick: false }),
+            GuildAct::Notifications => self.guild_dialog = Some(GuildDialog::Notifications { guild: g }),
             GuildAct::PerServerProfile => self.open_profile_editor(Some(g)),
             GuildAct::CreateChannel | GuildAct::CreateCategory => {
                 self.server_dialog = Some(crate::features::ServerDialog::CreateChannel {
@@ -538,9 +591,10 @@ impl Altair {
                 states.push(json!({ "channel_id": ch.to_string(), "message_id": msg.to_string(), "read_state_type": 0 }));
             }
         }
-        // Discord's client sends at most 100 per request.
-        for chunk in states.chunks(100) {
-            self.api("gm:ack", Method::POST, "/read-states/ack-bulk", Some(json!({ "read_states": chunk })));
+        // Discord's client sends at most 100 per request, one after another.
+        if !states.is_empty() {
+            self.api_results.remove("gm:ack");
+            self.backend.send(crate::backend::Command::AckBulk(states.chunks(100).map(|chunk| json!(chunk)).collect()));
         }
     }
 
@@ -586,6 +640,7 @@ impl Altair {
         self.guild_menu_ui(ctx);
         self.folder_menu_ui(ctx);
         self.channel_menu_ui(ctx);
+        self.channel_list_menu_ui(ctx);
         self.folder_dialog_ui(ctx);
         for tag in ["gm:move", "gm:ack", "gm:privacy", "gm:raid", "gm:incident"] {
             match self.api_take(tag) {
@@ -604,7 +659,7 @@ impl Altair {
             return;
         }
         let close = match &mut d {
-            GuildDialog::Notifications { guild, override_pick } => self.notifications_dialog(ctx, *guild, override_pick),
+            GuildDialog::Notifications { guild } => self.notifications_dialog(ctx, *guild),
             GuildDialog::Privacy { guild } => self.privacy_dialog(ctx, *guild),
             GuildDialog::Security { guild, invites, dms, hours } => self.security_dialog(ctx, *guild, invites, dms, hours),
             GuildDialog::ReportRaid { guild, picked } => self.raid_dialog(ctx, *guild, picked),
@@ -668,14 +723,15 @@ impl Altair {
 
     // ---- Notification Settings -----------------------------------------------------
 
-    fn notifications_dialog(&mut self, ctx: &egui::Context, g: Id, override_pick: &mut bool) -> bool {
+    fn notifications_dialog(&mut self, ctx: &egui::Context, g: Id) -> bool {
         let t = self.theme.clone();
         let name = self.store.guilds.get(&g).map(|gs| gs.guild.name.clone()).unwrap_or_default();
         let n = self.store.guild_notify.get(&g).cloned().unwrap_or_default();
         let level = self.store.notify_level.get(&g).copied().unwrap_or(0);
         let muted = self.store.muted_guilds.contains(&g);
         let overrides: Vec<(Id, String, Option<u8>, bool)> = self.notify_overrides(g);
-        let pickable: Vec<(Id, String)> = if *override_pick { self.override_candidates(g, &overrides) } else { Vec::new() };
+        // (The channels to pick from are listed only while the list is open.)
+        let this: &Self = self;
         let mut acts: Vec<GuildAct> = Vec::new();
         let mut channel_patch: Option<(Id, Value)> = None;
         let mut done = false;
@@ -729,18 +785,13 @@ impl Altair {
                 ui.add_space(4.0);
                 ui.label(RichText::new(crate::i18n::tr("Add a channel to override its default notification settings")).size(13.0).color(t.text_muted));
                 ui.add_space(8.0);
-                if *override_pick {
-                    crate::ui::select::Select::from_id_salt("gm_override_pick").width(ui.available_width()).selected_text(crate::i18n::tr("Select a channel or category…")).show_ui(ui, |ui| {
-                        for (id, label) in &pickable {
-                            if crate::ui::select::option(ui, false, label).clicked() {
-                                channel_patch = Some((*id, json!({ "message_notifications": level })));
-                                *override_pick = false;
-                            }
+                crate::ui::select::Select::from_id_salt("gm_override_pick").width(ui.available_width()).selected_text(crate::i18n::tr("Select a channel or category…")).show_ui(ui, |ui| {
+                    for (id, label) in this.override_candidates(g, &overrides) {
+                        if crate::ui::select::option(ui, false, label).clicked() {
+                            channel_patch = Some((id, json!({ "message_notifications": level })));
                         }
-                    });
-                } else if ui.button(crate::i18n::tr("Select a channel or category…")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    *override_pick = true;
-                }
+                    }
+                });
                 if !overrides.is_empty() {
                     ui.add_space(10.0);
                     egui::Grid::new("gm_overrides").num_columns(6).spacing(vec2(14.0, 8.0)).show(ui, |ui| {
@@ -758,7 +809,7 @@ impl Altair {
                             if check_box(ui, &t, *ch_muted) {
                                 channel_patch = Some((*id, json!({ "muted": !ch_muted })));
                             }
-                            let x = ui.add(egui::Button::new(RichText::new(icon::CLOSE).font(crate::style::icon_font(11.0)).color(t.interactive_normal)).frame(false));
+                            let x = super::button::icon_button(ui, &t, icon::CLOSE, super::button::Size::Xs, "Remove");
                             if x.on_hover_text(crate::i18n::trf("Remove notification override for {label}", &[("label", label)])).clicked() {
                                 // Discord: back to the server default, not muted.
                                 channel_patch = Some((*id, json!({ "message_notifications": 3, "muted": false })));
@@ -1303,18 +1354,14 @@ fn paint_radio(ui: &Ui, t: &Theme, c: Pos2, on: bool) {
 /// button and the body. Returns true when closed by ×, Escape or a click on
 /// the dimmed app.
 fn dialog(ctx: &egui::Context, t: &Theme, title: &str, subtitle: Option<&str>, width: f32, body: impl FnOnce(&mut Ui)) -> bool {
-    let screen = ctx.screen_rect();
-    egui::Area::new(egui::Id::new("guild_dialog_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-        ui.allocate_exact_size(screen.size(), Sense::click());
-        ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(150));
-    });
+    crate::style::backdrop(ctx, "guild_dialog_dim", Order::Foreground, 150);
     let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
     let area = egui::Area::new(egui::Id::new("guild_dialog")).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
         Frame::none()
             .fill(t.surface_high)
             .rounding(12.0)
             .stroke(Stroke::new(1.0_f32, super::modal_border(t)))
-            .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+            .shadow(POPOUT_SHADOW)
             .inner_margin(Margin::same(24.0))
             .show(ui, |ui| {
                 ui.set_width(width);
@@ -1378,13 +1425,11 @@ fn check_box(ui: &mut Ui, t: &Theme, on: bool) -> bool {
 }
 
 fn primary(ui: &mut Ui, t: &Theme, text: &str) -> egui::Response {
-    let text = crate::i18n::tr(text);
-    ui.add(egui::Button::new(bold(text).size(14.0).color(Color32::WHITE)).fill(t.accent).rounding(8.0).min_size(vec2(96.0, 38.0))).on_hover_cursor(egui::CursorIcon::PointingHand)
+    super::button::Button::primary(text).show(ui, t)
 }
 
 fn secondary(ui: &mut Ui, t: &Theme, text: &str) -> egui::Response {
-    let text = crate::i18n::tr(text);
-    ui.add(egui::Button::new(bold(text).size(14.0).color(t.header_primary)).fill(crate::style::overlay(0.12)).rounding(8.0).min_size(vec2(96.0, 38.0))).on_hover_cursor(egui::CursorIcon::PointingHand)
+    super::button::Button::secondary(text).show(ui, t)
 }
 
 /// A dialog's button row, right-aligned (only as tall as its buttons).

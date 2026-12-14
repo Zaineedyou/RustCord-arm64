@@ -5,7 +5,7 @@
 
 use crate::app::Altair;
 use crate::backend::Command;
-use crate::style::{icon, icon_font, medium, Theme};
+use crate::style::{bold_font, icon, icon_font, medium, Theme};
 use discord::model::{Component, Id, SelectOption, Upload, UploadData};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Key, Margin, Order, Rect, RichText, Sense, Stroke, Ui};
 use serde_json::{json, Value};
@@ -168,10 +168,6 @@ pub struct BotModal {
 fn new_nonce() -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     Id::from_timestamp_ms(now).0.to_string()
-}
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
 }
 
 /// Discord's three pulsing dots (a button or form waiting for its app).
@@ -349,11 +345,7 @@ impl Altair {
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
         let mut submit = false;
         let screen = ctx.screen_rect();
-        egui::Area::new(egui::Id::new("bot_modal_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (_, r) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(178));
-            close |= r.clicked();
-        });
+        close |= crate::style::backdrop(ctx, "bot_modal_dim", Order::Foreground, 178).clicked();
         egui::Area::new(egui::Id::new("bot_modal")).order(Order::Foreground).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             ui.ctx().move_to_top(ui.layer_id());
             Frame::none()
@@ -374,7 +366,7 @@ impl Altair {
                         x += 36.0;
                     }
                     let p = ui.painter_at(Rect::from_min_max(pos2(x, head.top()), pos2(head.right() - 44.0, head.bottom())));
-                    super::paint_text_emoji(ui, &p, pos2(x, head.center().y), &modal.title, strong(24.0), t.header_primary);
+                    super::paint_text_emoji(ui, &p, pos2(x, head.center().y), &modal.title, bold_font(24.0), t.header_primary);
                     let xr = Rect::from_center_size(pos2(head.right() - 4.0, head.top() + 4.0), vec2(40.0, 40.0));
                     let xb = ui.interact(xr, egui::Id::new("bot_modal_close"), Sense::click());
                     if xb.hovered() {
@@ -597,7 +589,7 @@ fn warning(ui: &mut Ui, t: &Theme, app: &str) {
                 let c = pos2(r.left() + 8.0, r.center().y);
                 let tri = vec![pos2(c.x, c.y - 7.0), pos2(c.x + 8.0, c.y + 6.5), pos2(c.x - 8.0, c.y + 6.5)];
                 ui.painter().add(egui::Shape::convex_polygon(tri, Color32::from_rgb(240, 178, 50), Stroke::NONE));
-                ui.painter().text(pos2(c.x, c.y + 1.5), Align2::CENTER_CENTER, "!", strong(10.0), Color32::from_rgb(40, 30, 0));
+                ui.painter().text(pos2(c.x, c.y + 1.5), Align2::CENTER_CENTER, "!", bold_font(10.0), Color32::from_rgb(40, 30, 0));
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                     let text = |s: &str| RichText::new(s).size(14.0).line_height(Some(18.0)).color(t.header_primary);
@@ -683,7 +675,7 @@ fn field_ui(ui: &mut Ui, t: &Theme, index: usize, f: &mut Field, focus: &mut boo
                             }
                             let p = ui.painter_at(r.shrink2(vec2(8.0, 0.0)));
                             let y = if o.description.is_some() { r.top() + 17.0 } else { r.center().y };
-                            super::paint_text_emoji(ui, &p, pos2(r.left() + 10.0, y), &o.label, strong(14.0), t.header_primary);
+                            super::paint_text_emoji(ui, &p, pos2(r.left() + 10.0, y), &o.label, bold_font(14.0), t.header_primary);
                             if let Some(d) = &o.description {
                                 super::paint_text_emoji(ui, &p, pos2(r.left() + 10.0, r.top() + 39.0), d, FontId::proportional(14.0), t.text_muted);
                             }

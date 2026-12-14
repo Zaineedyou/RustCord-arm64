@@ -3,7 +3,7 @@
 //! app-wide keys themselves. Ctrl on Windows and Linux is ⌘ on macOS.
 
 use crate::app::{Altair, Screen, FAVORITES};
-use crate::style::{overlay, Theme};
+use crate::style::{bold_font, overlay, Theme};
 use discord::model::{channel_kind, Id};
 use eframe::egui::{
     self, load::Bytes, pos2, vec2, Align2, Color32, CursorIcon, FontId, ImageSource, Key, Modifiers, Order, Rect, Rounding, Sense, Stroke, Ui,
@@ -503,7 +503,9 @@ impl Altair {
     fn focus_search(&self, ctx: &egui::Context) {
         if self.settings_open {
             if !super::connections::dialog_open(ctx) {
-                ctx.memory_mut(|m| m.request_focus(egui::Id::new("settings_search_edit")));
+                // (The Plugins page has a search of its own.)
+                let id = if self.settings_tab == crate::app::SettingsTab::Plugins { super::plugin_search::edit_id() } else { egui::Id::new("settings_search_edit") };
+                ctx.memory_mut(|m| m.request_focus(id));
             }
             return;
         }
@@ -733,10 +735,6 @@ fn sprite_uri(name: &str) -> String {
     format!("bytes://keyboard-combos-{name}.svg")
 }
 
-fn semibold(size: f32) -> FontId {
-    FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
-}
-
 /// Title, subtitle and dance arrows; returns their height.
 fn combos_header(ui: &mut Ui, t: &Theme, w: f32) -> f32 {
     let sub = ui.fonts(|f| {
@@ -804,7 +802,7 @@ fn key_width(ui: &Ui, k: KeyToken) -> f32 {
     if is_arrow(k) && !MAC {
         return 24.0;
     }
-    let text = ui.fonts(|f| f.layout_no_wrap(key_text(k, MAC).into(), semibold(12.0), Color32::WHITE).size().x);
+    let text = ui.fonts(|f| f.layout_no_wrap(key_text(k, MAC).into(), bold_font(12.0), Color32::WHITE).size().x);
     (text + 14.0).max(14.0)
 }
 
@@ -839,7 +837,7 @@ fn paint_combo(ui: &Ui, t: &Theme, at: egui::Pos2, combo: &[KeyToken]) {
                 .rotate(turn, vec2(0.5, 0.5))
                 .paint_at(ui, Rect::from_min_size(pos2(r.left() + 7.0, r.top() + 4.0), vec2(10.0, 10.0)));
         } else {
-            p.text(pos2(r.center().x, r.top() + 10.0), Align2::CENTER_CENTER, key_text(k, MAC), semibold(12.0), t.interactive_active);
+            p.text(pos2(r.center().x, r.top() + 10.0), Align2::CENTER_CENTER, key_text(k, MAC), bold_font(12.0), t.interactive_active);
         }
         x += kw + 3.0;
     }
@@ -902,7 +900,7 @@ fn layout_groups(ui: &Ui, t: &Theme, w: f32) -> (Vec<Group>, f32) {
     let mut y = 0.0;
     for (name, list) in groups(MAC) {
         let top = y;
-        let heading = ui.painter().layout_no_wrap(crate::i18n::tr(name).into(), semibold(20.0), t.header_primary);
+        let heading = ui.painter().layout_no_wrap(crate::i18n::tr(name).into(), bold_font(20.0), t.header_primary);
         y += 24.0 + 24.0 + 8.0 + 8.0;
         let n = grid_columns(avail);
         let widest: Vec<f32> = (0..n)

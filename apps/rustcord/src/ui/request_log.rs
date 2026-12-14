@@ -6,10 +6,11 @@
 //! Recording lives in `discord::reqlog` and only runs while the experiment
 //! is on; the log is in memory only.
 
+use super::button::{Button, Look, Size};
 use crate::app::Altair;
-use crate::style::{medium, overlay, Theme};
+use crate::style::{bold_font, medium, overlay, Theme};
 use discord::reqlog::{self, Entry, Kind};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Order, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Order, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui};
 use std::time::Duration;
 
 const GREEN: Color32 = Color32::from_rgb(0x23, 0xa5, 0x5a);
@@ -30,10 +31,6 @@ impl Default for RequestLog {
     fn default() -> Self {
         Self { open: false, filter: String::new(), api: true, media: false, paused: None }
     }
-}
-
-fn semibold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
 }
 
 fn size(bytes: u64) -> String {
@@ -111,7 +108,7 @@ impl Altair {
             spread: 0.0,
             color: Color32::from_black_alpha(140),
         });
-        egui::Window::new(RichText::new(crate::i18n::tr("Request Log")).font(semibold(16.0)).color(t.header_primary))
+        egui::Window::new(RichText::new(crate::i18n::tr("Request Log")).font(bold_font(16.0)).color(t.header_primary))
             .id(egui::Id::new("request_log"))
             .order(Order::Tooltip)
             .open(&mut open)
@@ -145,7 +142,7 @@ impl Altair {
                 if i > 0 {
                     ui.add_space(14.0);
                 }
-                ui.label(RichText::new(value.to_string()).font(semibold(15.0)).color(color));
+                ui.label(RichText::new(value.to_string()).font(bold_font(15.0)).color(color));
                 ui.label(RichText::new(crate::i18n::tr(label)).size(13.0).color(t.text_muted));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -179,9 +176,11 @@ impl Altair {
             ui.checkbox(&mut st.api, "API");
             ui.checkbox(&mut st.media, crate::i18n::tr("Pictures & media"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                clear = ui.button(crate::i18n::tr("Clear")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                clear = Button::secondary("Clear").size(Size::Sm).show(ui, t).clicked();
+                // Pausing is a toggle: the blurple button while paused.
                 let paused = st.paused.is_some();
-                if ui.selectable_label(paused, crate::i18n::tr(if paused { "Paused" } else { "Pause" })).clicked() {
+                let (look, label) = if paused { (Look::Primary, "Paused") } else { (Look::Secondary, "Pause") };
+                if Button::new(look, label).size(Size::Sm).show(ui, t).clicked() {
                     st.paused = if paused { None } else { Some(reqlog::latest()) };
                 }
             });
@@ -199,13 +198,13 @@ impl Altair {
         let (head, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
         let mut x = head.left() + 6.0;
         for (label, w) in cols {
-            ui.painter().text(pos2(x, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr(label), semibold(12.0), t.text_muted);
+            ui.painter().text(pos2(x, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr(label), bold_font(12.0), t.text_muted);
             x += w;
         }
-        ui.painter().text(pos2(x, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Request"), semibold(12.0), t.text_muted);
+        ui.painter().text(pos2(x, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Request"), bold_font(12.0), t.text_muted);
         let mut rx = head.right() - 6.0;
         for (label, w) in right.iter().rev() {
-            ui.painter().text(pos2(rx, head.center().y), Align2::RIGHT_CENTER, crate::i18n::tr(label), semibold(12.0), t.text_muted);
+            ui.painter().text(pos2(rx, head.center().y), Align2::RIGHT_CENTER, crate::i18n::tr(label), bold_font(12.0), t.text_muted);
             rx -= w;
         }
         ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0_f32, t.border_subtle));

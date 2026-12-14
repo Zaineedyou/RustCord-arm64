@@ -103,7 +103,10 @@ impl Altair {
         // Each layer decoded as wide as the card is on screen, not at its own size.
         let card_px = rect.width() * ctx.pixels_per_point();
         let key = |src: &str| crate::video::effect_key(src, card_px);
-        let ready = layers.iter().filter_map(|l| l["src"].as_str()).all(|src| crate::video::frame_at(&ctx, &key(src), 0, false).is_some());
+        // (Asked for past its end: a played-through clip asks for no redraw.
+        // At 0 it asked for one every 33 ms, so a card whose effect had long
+        // finished redrew at 30 fps for as long as it stayed open.)
+        let ready = layers.iter().filter_map(|l| l["src"].as_str()).all(|src| crate::video::frame_at(&ctx, &key(src), u64::MAX, false).is_some());
         let clock = ctx.data(|d| d.get_temp::<Clock>(clock_id)).filter(|c| ready && c.0 == sku.0 && c.1 == opening);
         let Some((_, _, start)) = clock else {
             ctx.data_mut(|d| d.insert_temp::<Clock>(clock_id, (sku.0, opening, now)));

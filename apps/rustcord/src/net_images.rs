@@ -40,10 +40,34 @@ enum Entry {
     Failed(String, Instant),
 }
 
-/// Altair's own URI tweaks live in the fragment (`#.gif`, `#still`): the server
+/// Altair's own URI tweaks live in the fragment (`#.gif`, `#still`, `#fit=`): the server
 /// never sees it, so cache and fetch by the URL without it.
 fn without_fragment(uri: &str) -> &str {
     uri.split('#').next().unwrap_or(uri)
+}
+
+/// A downloaded SVG, drawn by [`crate::svg`] at the size it's shown at.
+fn is_svg(uri: &str) -> bool {
+    without_fragment(uri).split('?').next().unwrap_or(uri).ends_with(".svg")
+}
+
+/// `#fit=<w>x<h>`: a picture drawn at most that big (in pixels), however big
+/// the file is. It's decoded, then shrunk to just cover that size, so a 4560 px
+/// wide banner shown 1200 px wide doesn't take 28 MB of RAM and more on the GPU.
+fn fit_of(uri: &str) -> Option<(u32, u32)> {
+    let (_, tweak) = uri.rsplit_once("#fit=")?;
+    let (w, h) = tweak.split_once('x')?;
+    Some((w.parse().ok().filter(|w| *w > 0)?, h.parse().ok().filter(|h| *h > 0)?))
+}
+
+/// `picture` shrunk (never grown) until it just covers `w` × `h`.
+fn shrink_to_cover(picture: image::DynamicImage, (w, h): (u32, u32)) -> image::DynamicImage {
+    let scale = (w as f32 / picture.width() as f32).max(h as f32 / picture.height() as f32);
+    if scale >= 1.0 {
+        return picture;
+    }
+    let size = |n: u32| ((n as f32 * scale).round() as u32).max(1);
+    picture.resize_exact(size(picture.width()), size(picture.height()), image::imageops::FilterType::Triangle)
 }
 
 /// Per-frame URIs of animations → the animation: `x.gif#12` → `x.gif`
@@ -57,8 +81,8 @@ fn gif_base(uri: &str) -> Option<&str> {
     base.contains(".gif").then_some(base)
 }
 
-/// Decodes downloaded images (PNG / JPEG / WebP, and the first frame of a
-/// GIF) on background threads. egui_extras decodes on the UI thread, which
+/// Decodes downloaded images (PNG / JPEG / WebP / SVG, and the first frame
+/// of a GIF) on background threads. egui_extras decodes on the UI thread, which
 /// stutters when a channel's avatars, emoji and pictures arrive at once.
 ///
 /// GIFs only ever play through the shared player (`video`, see
@@ -75,10 +99,13 @@ pub struct FastImages {
 /// Pictures waiting to be decoded. The smallest file goes first: an avatar
 /// or emoji (a few KB) no longer waits behind big pictures and banners that
 /// take a hundred times longer, as it did first come, first served.
-type Jobs = Arc<(Mutex<Vec<(String, Arc<[u8]>)>>, std::sync::Condvar)>;
+type Jobs = Arc<(Mutex<Vec<Job>>, std::sync::Condvar)>;
+
+/// A file to decode: its address, bytes, and (for an SVG) the size to draw it at.
+type Job = (String, Arc<[u8]>, SizeHint);
 
 /// The next picture to decode (the smallest), waiting for one if none is queued.
-fn next_job(jobs: &Jobs) -> (String, Arc<[u8]>) {
+fn next_job(jobs: &Jobs) -> Job {
     let (queue, ready) = &**jobs;
     let mut q = queue.lock().expect("decode queue");
     loop {
@@ -90,7 +117,8 @@ fn next_job(jobs: &Jobs) -> (String, Arc<[u8]>) {
 }
 
 enum Decoded {
-    Pending,
+    /// Queued or decoding; when it was last asked for.
+    Pending(Instant),
     /// The pixels, and when they were last asked for.
     Ready(Arc<egui::ColorImage>, Instant),
     Failed(String),
@@ -102,6 +130,13 @@ enum Decoded {
 /// dozens, 13 MB apiece for big attachments) used to stay for good; now it
 /// goes after this long unasked-for, and is decoded again if it comes back.
 const DECODED_TTL: Duration = Duration::from_secs(12);
+
+/// A queued picture nobody has asked for in this long (it scrolled out of
+/// view, its popout closed) is skipped instead of decoded: a channel
+/// scrolled through quickly queued every picture it passed, and the two
+/// decoders worked through all of them after the fact. Asked for again, it
+/// is queued again.
+const UNWANTED_AFTER: Duration = Duration::from_secs(2);
 
 /// The decoded-pictures cache, for [`drop_stale_decoded`].
 static DECODED: std::sync::OnceLock<Arc<Mutex<HashMap<String, Decoded>>>> = std::sync::OnceLock::new();
@@ -120,9 +155,19 @@ pub fn drop_stale_decoded() {
 /// Straight-alpha RGBA bytes as egui's pixels, converted where they are: a
 /// picture is never in memory twice over (a big attachment: 8 MB more for
 /// the copy, on each decoder thread).
+///
+/// The colours are premultiplied as they're stored, the way browsers do it
+/// (egui's own `from_rgba_unmultiplied` does it in linear light, which
+/// lifts faint pixels: the near-invisible dither around Discord's Nitro
+/// artwork showed as a grey box).
 pub fn rgba_into_image(size: [usize; 2], mut rgba: Vec<u8>) -> egui::ColorImage {
     for px in rgba.as_chunks_mut::<4>().0 {
-        *px = egui::Color32::from_rgba_unmultiplied(px[0], px[1], px[2], px[3]).to_array();
+        let a = u16::from(px[3]);
+        if a < 255 {
+            for c in &mut px[..3] {
+                *c = ((u16::from(*c) * a + 127) / 255) as u8;
+            }
+        }
     }
     let pixels = bytemuck::allocation::try_cast_vec(rgba).unwrap_or_else(|(_, rgba)| bytemuck::cast_slice(&rgba).to_vec());
     egui::ColorImage { size, pixels }
@@ -176,9 +221,31 @@ impl FastImages {
         for i in 0..2 {
             let (jobs, cache, ctx) = (jobs.clone(), cache.clone(), ctx.clone());
             let _ = std::thread::Builder::new().name(format!("altair-decode-{i}")).spawn(move || loop {
-                let (uri, bytes) = next_job(&jobs);
+                let (uri, bytes, hint) = next_job(&jobs);
+                let wanted = cache.lock().is_ok_and(|mut c| match c.get(&uri) {
+                    Some(Decoded::Pending(asked)) if asked.elapsed() < UNWANTED_AFTER => true,
+                    Some(Decoded::Pending(_)) => {
+                        c.remove(&uri);
+                        false
+                    }
+                    _ => false,
+                });
+                if !wanted {
+                    // (One still on screen that went unasked only because no
+                    // frame was drawn asks again on the next and is queued again.)
+                    ctx.request_repaint();
+                    continue;
+                }
                 let decoded = survive_panic("picture", || {
-                    let rgba = decode_limited(&bytes).map_err(|e| e.to_string())?.into_rgba8();
+                    if is_svg(&uri) {
+                        return crate::svg::rasterize(&bytes, hint);
+                    }
+                    let picture = decode_limited(&bytes).map_err(|e| e.to_string())?;
+                    let rgba = match fit_of(&uri) {
+                        Some(box_size) => shrink_to_cover(picture, box_size),
+                        None => picture,
+                    }
+                    .into_rgba8();
                     let size = [rgba.width() as usize, rgba.height() as usize];
                     // An avatar: its dominant colour, for profiles without a banner.
                     if crate::palette::wants(&uri) {
@@ -193,7 +260,7 @@ impl FastImages {
                     Err(e) => Decoded::Failed(e),
                 };
                 if let Ok(mut c) = cache.lock() {
-                    if matches!(c.get(&uri), Some(Decoded::Pending)) {
+                    if matches!(c.get(&uri), Some(Decoded::Pending(_))) {
                         c.insert(uri, decoded);
                     }
                 }
@@ -212,12 +279,11 @@ impl ImageLoader for FastImages {
         egui::generate_loader_id!(FastImages)
     }
 
-    fn load(&self, ctx: &egui::Context, uri: &str, _: SizeHint) -> ImageLoadResult {
+    fn load(&self, ctx: &egui::Context, uri: &str, hint: SizeHint) -> ImageLoadResult {
         let web = uri.starts_with("https://");
-        // The player's frames and SVGs aren't this loader's. (A GIF is: its first frame.)
-        let path = without_fragment(uri).split('?').next().unwrap_or(uri);
+        // The player's frames aren't this loader's. (A GIF is: its first frame.)
         let video_frame = crate::video::split_frame_uri(uri).is_some();
-        if !web || video_frame || path.ends_with(".svg") {
+        if !web || video_frame {
             return Err(LoadError::NotSupported);
         }
         match self.cache.lock().expect("decoded").get_mut(uri) {
@@ -225,16 +291,19 @@ impl ImageLoader for FastImages {
                 *asked = Instant::now();
                 return Ok(ImagePoll::Ready { image: img.clone() });
             }
-            Some(Decoded::Pending) => return Ok(ImagePoll::Pending { size: None }),
+            Some(Decoded::Pending(asked)) => {
+                *asked = Instant::now();
+                return Ok(ImagePoll::Pending { size: None });
+            }
             Some(Decoded::Failed(e)) => return Err(LoadError::Loading(e.clone())),
             None => {}
         }
         match ctx.try_load_bytes(uri)? {
             BytesPoll::Pending { size } => Ok(ImagePoll::Pending { size }),
             BytesPoll::Ready { bytes, .. } => {
-                self.cache.lock().expect("decoded").insert(uri.to_string(), Decoded::Pending);
+                self.cache.lock().expect("decoded").insert(uri.to_string(), Decoded::Pending(Instant::now()));
                 let (queue, ready) = &*self.jobs;
-                queue.lock().expect("decode queue").push((uri.to_string(), shared_bytes(bytes)));
+                queue.lock().expect("decode queue").push((uri.to_string(), shared_bytes(bytes), hint));
                 ready.notify_one();
                 Ok(ImagePoll::Pending { size: None })
             }
@@ -245,11 +314,18 @@ impl ImageLoader for FastImages {
         if let Ok(mut c) = self.cache.lock() {
             c.remove(uri);
         }
+        // (And its queued copy of the file, if it was still waiting.)
+        if let Ok(mut q) = self.jobs.0.lock() {
+            q.retain(|(u, _, _)| u != uri);
+        }
     }
 
     fn forget_all(&self) {
         if let Ok(mut c) = self.cache.lock() {
             c.clear();
+        }
+        if let Ok(mut q) = self.jobs.0.lock() {
+            q.clear();
         }
     }
 
@@ -265,7 +341,10 @@ impl ImageLoader for FastImages {
 /// `video`), which frame of the clip it currently holds.
 struct Texture {
     handle: egui::TextureHandle,
+    /// For its time-out: moved on by time with nothing drawn (see `sweep`).
     used: Instant,
+    /// When it was really last drawn (for [`drop_used_between`]).
+    seen: Instant,
     frame: Option<usize>,
 }
 
@@ -282,9 +361,42 @@ pub struct LruTextures {
     last_sweep: Mutex<Instant>,
 }
 
+/// The texture cache, for [`drop_used_between`].
+static TEXTURES: std::sync::OnceLock<Arc<LruTextures>> = std::sync::OnceLock::new();
+
+/// Drop what was last used within the `stretches` (from, to) and not since:
+/// the pictures of menus, popouts or players that have just closed (see
+/// `decompress`). What is on screen now was drawn after them, so it stays.
+/// Emoji keep their long time-out, so pickers still open at once, and so do
+/// files that aren't on disk (attachments, and files too big for it), which
+/// would otherwise have to be downloaded again. Decoded clips are left to
+/// their own release (`video::release_idle`, 10 s without playing): one can
+/// be in use with no texture drawn (a profile effect between its layers).
+/// Returns the textures dropped.
+pub fn drop_used_between(ctx: &egui::Context, stretches: &[(Instant, Instant)]) -> usize {
+    let within = |t: Instant| stretches.iter().any(|&(from, to)| t >= from && t <= to);
+    if let Some(cache) = DECODED.get() {
+        if let Ok(mut c) = cache.lock() {
+            c.retain(|uri, d| !matches!(d, Decoded::Ready(_, asked) if within(*asked) && !is_emoji(uri)));
+        }
+    }
+    if let Some(cache) = FILES.get() {
+        let on_disk = crate::paths::cache_dir().is_some();
+        if let Ok(mut c) = cache.lock() {
+            c.retain(|url, e| {
+                !matches!(e, Entry::Ready(bytes, _, used)
+                    if within(*used) && on_disk && keep_on_disk(url) && bytes.len() <= DISK_MAX_FILE && !is_emoji(url))
+            });
+        }
+    }
+    let Some(textures) = TEXTURES.get() else { return 0 };
+    textures.evict(ctx, |uri, tex| !is_emoji(uri) && within(tex.seen), false)
+}
+
 impl LruTextures {
     pub fn install(ctx: &egui::Context) {
-        ctx.add_texture_loader(Arc::new(Self { cache: Default::default(), last_sweep: Mutex::new(Instant::now()) }));
+        let textures = TEXTURES.get_or_init(|| Arc::new(Self { cache: Default::default(), last_sweep: Mutex::new(Instant::now()) }));
+        ctx.add_texture_loader(textures.clone());
     }
 
     fn forget_decoded(ctx: &egui::Context, uri: &str) {
@@ -316,15 +428,22 @@ impl LruTextures {
         }
         drop_stale_decoded();
         crate::video::release_idle();
+        // Emoji are small and come back all the time (pickers, reactions):
+        // kept much longer so pickers open at once.
+        self.evict(ctx, |uri, tex| tex.used.elapsed() >= if is_emoji(uri) { EMOJI_TTL } else { TEXTURE_TTL }, true);
+    }
+
+    /// Free the textures `drop` picks, and (`clips`) the decoded animations
+    /// behind them that no texture left still shows. Returns how many went.
+    fn evict(&self, ctx: &egui::Context, drop: impl Fn(&str, &Texture) -> bool, clips: bool) -> usize {
+        let mut gone = 0;
         let mut gone_clips = HashSet::new();
         let still_used: HashSet<String> = {
             let mut cache = self.cache.lock().expect("textures");
             cache.retain(|(uri, _), tex| {
-                // Emoji are small and come back all the time (pickers,
-                // reactions): keep them much longer so pickers open at once.
-                let ttl = if is_emoji(uri) { EMOJI_TTL } else { TEXTURE_TTL };
-                let keep = tex.used.elapsed() < ttl;
+                let keep = !drop(uri, tex);
                 if !keep {
+                    gone += 1;
                     if tex.frame.is_some() {
                         gone_clips.insert(uri.clone());
                     } else if let Some(b) = gif_base(uri) {
@@ -335,9 +454,12 @@ impl LruTextures {
             });
             cache.iter().filter_map(|((u, _), tex)| if tex.frame.is_some() { Some(u.clone()) } else { gif_base(u).map(String::from) }).collect()
         };
-        for b in gone_clips.difference(&still_used) {
-            Self::forget_decoded(ctx, b);
+        if clips {
+            for b in gone_clips.difference(&still_used) {
+                Self::forget_decoded(ctx, b);
+            }
         }
+        gone
     }
 }
 
@@ -367,7 +489,7 @@ impl TextureLoader for LruTextures {
             let mut cache = self.cache.lock().expect("textures");
             match cache.get_mut(&key) {
                 Some(tex) => {
-                    tex.used = Instant::now();
+                    (tex.used, tex.seen) = (Instant::now(), Instant::now());
                     Some((SizedTexture::from_handle(&tex.handle), tex.frame))
                 }
                 None => None,
@@ -407,7 +529,7 @@ impl TextureLoader for LruTextures {
             ImagePoll::Ready { image } => {
                 let handle = ctx.load_texture(base, image, options);
                 let texture = SizedTexture::from_handle(&handle);
-                self.cache.lock().expect("textures").insert(key, Texture { handle, used: Instant::now(), frame });
+                self.cache.lock().expect("textures").insert(key, Texture { handle, used: Instant::now(), seen: Instant::now(), frame });
                 // The pixels are on the GPU now: drop the decoded copy. An
                 // animation keeps its decoded frames until `sweep` frees it.
                 if frame.is_none() && gif_base(uri).is_none() {
@@ -719,6 +841,11 @@ impl BytesLoader for NetImages {
                 }
             }
             let _permit = permits.acquire_owned().await;
+            // Forgotten while it waited its turn (its popout closed, the
+            // memory flush): nothing to fetch it for.
+            if !cache.lock().is_ok_and(|c| matches!(c.get(&url), Some(Entry::Pending))) {
+                return;
+            }
             let sent = std::time::Instant::now();
             let result = async {
                 let mut resp = client.get(&url).send().await.map_err(Fetch::Net)?.error_for_status().map_err(Fetch::Net)?;
@@ -776,14 +903,18 @@ impl BytesLoader for NetImages {
             if let Ok(mut c) = cache.lock() {
                 // Only store if nobody called forget() in the meantime.
                 if matches!(c.get(&url), Some(Entry::Pending)) {
-                    c.insert(url, entry);
+                    c.insert(url.clone(), entry);
                 }
-                // Keep within budget: drop the least recently used files.
+                // Keep within budget: drop the least recently used files, but
+                // never the one that just came. A file over three quarters of
+                // the budget (36-64 MB) used to drop itself here before its
+                // decoder could take it, and was downloaded again, endlessly.
                 let size = |e: &Entry| if let Entry::Ready(b, _, _) = e { b.len() } else { 0 };
                 let mut total: usize = c.values().map(size).sum();
                 if total > BYTES_BUDGET {
                     let mut by_age: Vec<(Instant, String, usize)> = c
                         .iter()
+                        .filter(|(k, _)| **k != url)
                         .filter_map(|(k, e)| if let Entry::Ready(b, _, t) = e { Some((*t, k.clone(), b.len())) } else { None })
                         .collect();
                     by_age.sort_by_key(|(t, _, _)| *t);
@@ -829,9 +960,35 @@ mod decode_order_tests {
     fn the_smallest_picture_is_decoded_first() {
         let jobs: Jobs = Default::default();
         for (name, size) in [("banner", 900), ("avatar", 9), ("picture", 90)] {
-            jobs.0.lock().unwrap().push((name.to_string(), Arc::from(vec![0u8; size])));
+            jobs.0.lock().unwrap().push((name.to_string(), Arc::from(vec![0u8; size]), SizeHint::default()));
         }
         let order: Vec<String> = (0..3).map(|_| next_job(&jobs).0).collect();
         assert_eq!(order, ["avatar", "picture", "banner"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fit_of, shrink_to_cover};
+
+    #[test]
+    fn a_fitted_picture_shrinks_to_cover_its_box() {
+        assert_eq!(fit_of("https://cdn.discordapp.com/a.webp#fit=1600x534"), Some((1600, 534)));
+        assert_eq!(fit_of("https://cdn.discordapp.com/a.webp#still"), None);
+        assert_eq!(fit_of("https://cdn.discordapp.com/a.webp#fit=0x5"), None);
+        let banner = image::DynamicImage::new_rgba8(4560, 1520);
+        let fitted = shrink_to_cover(banner, (1600, 534));
+        // (Covering: the box's height decides here, the width runs over.)
+        assert_eq!((fitted.width(), fitted.height()), (1602, 534));
+        let small = shrink_to_cover(image::DynamicImage::new_rgba8(546, 570), (1600, 534));
+        assert_eq!((small.width(), small.height()), (546, 570));
+    }
+
+    #[test]
+    fn colours_are_premultiplied_like_a_browser_does() {
+        let image = super::rgba_into_image([3, 1], vec![255, 255, 255, 1, 200, 100, 50, 128, 10, 20, 30, 255]);
+        let px: Vec<[u8; 4]> = image.pixels.iter().map(|c| c.to_array()).collect();
+        // (In linear light the faint white would come out as 13, not 1.)
+        assert_eq!(px, vec![[1, 1, 1, 1], [100, 50, 25, 128], [10, 20, 30, 255]]);
     }
 }

@@ -44,7 +44,7 @@ impl RustCord {
     /// Put the game detected running in your presence, unless "Share my
     /// activity" is off. Only sends when it changed.
     pub fn sync_detected_game(&mut self) {
-        let share = self.discord_setting("show_current_game", true);
+        let share = self.sharing_activity();
         let now = self.games.playing.as_ref().filter(|_| share).map(Playing::activity);
         if self.games.sent.as_ref() == Some(&now) {
             return;

@@ -5,16 +5,11 @@
 
 use crate::app::{Altair, SettingsTab};
 use crate::i18n::tr;
-use crate::style::{medium, rgba, Theme};
+use crate::style::{bold_font, medium, rgba, Theme};
 use discord::model::Id;
 use eframe::egui::{
-    self, pos2, text::LayoutJob, vec2, Align2, Color32, CursorIcon, FontFamily, FontId, Painter, Pos2, Rect, Rounding, Sense, Stroke, TextFormat, Ui,
+    self, pos2, text::LayoutJob, vec2, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Rounding, Sense, Stroke, TextFormat, Ui,
 };
-
-/// gg sans Semibold.
-fn bold_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
-}
 
 /// Left column: 24 px in, 320 px wide. Right: 24 px in, the 312 px sample.
 const LEFT_W: f32 = 368.0;

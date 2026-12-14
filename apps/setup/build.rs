@@ -47,6 +47,7 @@ END
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../rustcord/assets/rustcord.svg");
     println!("cargo:rerun-if-changed=setup.manifest");
     println!("cargo:rerun-if-changed=../rustcord/assets/rustcord.ico");
     let manifest_dir = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());

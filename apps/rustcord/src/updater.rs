@@ -282,14 +282,15 @@ impl Install {
 
     /// The release file this install updates from.
     fn asset(&self, version: &str) -> String {
-        match self {
+        let which = match self {
             #[cfg(windows)]
-            Self::Windows(_) => format!("RustCordSetup-{version}.exe"),
+            Self::Windows(_) => 0,
             #[cfg(target_os = "linux")]
-            Self::Linux(_) => format!("RustCord-{version}-linux-x86_64.tar.gz"),
+            Self::Linux(_) => 1,
             #[cfg(target_os = "macos")]
-            Self::Mac(_) => format!("RustCord-{version}-macos-universal.dmg"),
-        }
+            Self::Mac(_) => 2,
+        };
+        std::mem::take(&mut release_files(version)[which])
     }
 
     /// Removes what the last update left behind: the program it moved aside
@@ -298,7 +299,9 @@ impl Install {
         match self {
             #[cfg(windows)]
             Self::Windows(dir) => {
-                let _ = std::fs::remove_file(dir.join("rustcord.old"));
+                for old in ["rustcord.old", "rustcord.old2"] {
+                    let _ = std::fs::remove_file(dir.join(old));
+                }
             }
             #[cfg(target_os = "linux")]
             Self::Linux(exe) => {
@@ -523,14 +526,20 @@ fn run(status: &Mutex<Status>, wake: &Receiver<()>, ctx: &eframe::egui::Context,
     }
 }
 
-/// The release a `/releases/tag/<tag>` page is for, with its installer and
-/// checksum where releases keep them (the installer is still checked
-/// against that checksum).
+/// The files a release updates each system from: the Windows installer,
+/// the Linux archive and the macOS disk image.
+fn release_files(version: &str) -> [String; 3] {
+    [format!("RustCordSetup-{version}.exe"), format!("RustCord-{version}-linux-x86_64.tar.gz"), format!("RustCord-{version}-macos-universal.dmg")]
+}
+
+/// The release a `/releases/tag/<tag>` page is for, with every system's
+/// download, checksum and signature where releases keep them (each download
+/// is still checked against its checksum and signature).
 fn release_at(page: &str) -> Option<serde_json::Value> {
     let tag = page.strip_prefix(RELEASES_PAGE)?.strip_prefix("/tag/")?.split(['?', '#']).next().filter(|t| !t.is_empty() && !t.contains('/'))?;
-    let setup = format!("RustCordSetup-{}.exe", tag.trim_start_matches('v'));
     let asset = |name: String| serde_json::json!({ "name": name, "browser_download_url": format!("{DOWNLOADS}{tag}/{name}"), "size": 0 });
-    Some(serde_json::json!({ "tag_name": tag, "assets": [asset(format!("{setup}.sha256")), asset(format!("{setup}.sig")), asset(setup)] }))
+    let assets: Vec<serde_json::Value> = release_files(tag.trim_start_matches('v')).into_iter().flat_map(|file| [asset(format!("{file}.sha256")), asset(format!("{file}.sig")), asset(file)]).collect();
+    Some(serde_json::json!({ "tag_name": tag, "assets": assets }))
 }
 
 /// What an installer's signature covers: its version and its SHA-256
@@ -769,6 +778,9 @@ mod tests {
         let urls: Vec<&str> = r["assets"].as_array().unwrap().iter().filter_map(|a| a["browser_download_url"].as_str()).collect();
         assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCordSetup-0.4.48.exe"));
         assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCordSetup-0.4.48.exe.sha256"));
+        // Linux and macOS update from the same page.
+        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCord-0.4.48-linux-x86_64.tar.gz.sig"));
+        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));
         // (Not redirected: no tag, no release.)
         assert!(release_at("https://github.com/VRonGitHub/RustCord/releases/latest").is_none());
         assert!(release_at("https://example.com/releases/tag/v9").is_none());

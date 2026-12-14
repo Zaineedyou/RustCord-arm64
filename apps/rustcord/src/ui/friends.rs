@@ -1,39 +1,30 @@
 //! Home → Friends page (Online / All / Pending / Add Friend tabs, with the
 //! Active Now column) and Home → Message Requests.
 
-use super::{paint_avatar, paint_status_dot, paint_tag_chip, status_label};
+use super::{over, paint_avatar, paint_status_dot, paint_tag_chip, status_label};
 use crate::app::Altair;
 use crate::features::FriendsTab;
-use crate::style::{bold, icon, icon_font, overlay, Theme};
+use crate::style::{bold_font, icon, icon_font, overlay, Theme};
 use discord::model::{Activity, Id, User};
 use eframe::egui::{
-    self, epaint::Shadow, pos2, vec2, Align2, CentralPanel, Color32, FontId, Frame, Key, Margin, Order, Rect, Response,
+    self, pos2, vec2, Align2, CentralPanel, Color32, FontId, Frame, Key, Margin, Rect, Response,
     RichText, ScrollArea, Sense, SidePanel, Stroke, TopBottomPanel, Ui,
 };
 
-/// Width of Discord's "Active Now" column.
-const ACTIVE_NOW_W: f32 = 360.0;
+/// Discord's ChatIcon, filled: a round speech bubble, its bottom-left corner square.
+fn paint_chat_bubble(p: &egui::Painter, bubble: Rect, color: Color32) {
+    let r = bubble.height() / 2.0;
+    p.rect_filled(bubble, egui::Rounding { nw: r, ne: r, sw: r * 0.22, se: r }, color);
+}
+
+/// Discord's "Active Now" column: 420 px beside a 1920 px window, 360 at
+/// 1280 (both measured). shortcut: the 30% of the page in between is a
+/// guess; measure Discord at about 1600 px to upgrade.
+fn active_now_width(page: f32) -> f32 {
+    (page * 0.3).clamp(360.0, 420.0)
+}
 /// Below this content width the column is hidden, like Discord.
 const ACTIVE_NOW_MIN: f32 = 900.0;
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
-}
-
-fn shadow() -> Shadow {
-    Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) }
-}
-
-/// `top` painted over an opaque `base` (for status-dot rings on hover).
-fn over(base: Color32, top: Color32) -> Color32 {
-    let k = 255 - top.a() as u16;
-    let mix = |b: u8, t: u8| (t as u16 + b as u16 * k / 255).min(255) as u8;
-    Color32::from_rgb(mix(base.r(), top.r()), mix(base.g(), top.g()), mix(base.b(), top.b()))
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
 
 /// "just now", "20m", "3h", "1d": how long an activity has been going.
 fn ago(ms: u64) -> String {
@@ -83,7 +74,7 @@ enum Pill {
 /// One of the header's pill tabs, with an optional red count badge.
 fn pill(ui: &mut Ui, t: &Theme, label: &str, kind: Pill, badge: usize) -> Response {
     let galley = ui.painter().layout_no_wrap(crate::i18n::tr(label).to_string(), crate::style::medium(16.0), Color32::PLACEHOLDER);
-    let badge_g = (badge > 0).then(|| ui.painter().layout_no_wrap(badge.to_string(), strong(12.0), Color32::WHITE));
+    let badge_g = (badge > 0).then(|| ui.painter().layout_no_wrap(badge.to_string(), bold_font(12.0), Color32::WHITE));
     let badge_w = badge_g.as_ref().map_or(0.0, |g| (g.size().x + 9.0).max(16.0));
     let w = 24.0 + galley.size().x + if badge_w > 0.0 { badge_w + 8.0 } else { 0.0 };
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
@@ -125,6 +116,8 @@ fn round_button(ui: &mut Ui, t: &Theme, center: egui::Pos2, id: egui::Id, glyph:
         _ => t.interactive_normal,
     };
     match glyph {
+        // Discord's Message button is its filled bubble (17 × 16), not the font's outline.
+        Some(g) if g == icon::MESSAGE => paint_chat_bubble(ui.painter(), Rect::from_center_size(center + vec2(0.0, 0.5), vec2(17.0, 16.0)), color),
         Some(g) => {
             ui.painter().text(center, Align2::CENTER_CENTER, g, icon_font(20.0), color);
         }
@@ -138,12 +131,29 @@ fn round_button(ui: &mut Ui, t: &Theme, center: egui::Pos2, id: egui::Id, glyph:
     b.on_hover_text(crate::i18n::tr(tip))
 }
 
+/// A friend menu row.
+#[derive(Clone, Copy)]
+enum FriendAct {
+    Profile,
+    Message,
+    /// Start a call in your DM with them: with the camera on, or voice only.
+    Call(bool),
+    AddNote,
+    Nickname,
+    Invite(Id),
+    Remove,
+    Ignore(bool),
+    Block(bool),
+    CopyId,
+}
+
 enum FriendAction {
     Message(Id),
     Accept(Id),
     Remove(Id),
     Profile(Id, egui::Pos2),
-    Menu(Id, egui::Pos2),
+    /// A friend's menu: right-click's full one, or the ⋮ button's short one.
+    Menu(Id, egui::Pos2, bool),
     Guild(Id),
     Tab(FriendsTab),
     DismissNotice,
@@ -249,6 +259,11 @@ impl Altair {
     pub fn friends_ui(&mut self, ui: &mut Ui) {
         let t = self.theme.clone();
         let pending = self.pending_friend_badge() as usize;
+        // Discord's Pending tab is there only while you have requests, sent or received.
+        let any_requests = self.store.relationships.values().any(|r| r.kind == 3 || r.kind == 4);
+        if !any_requests && self.friends_tab == FriendsTab::Pending {
+            self.friends_tab = FriendsTab::Online;
+        }
         let mut action = None;
         TopBottomPanel::top("friends_header")
             .exact_height(48.0)
@@ -259,11 +274,14 @@ impl Altair {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(RichText::new(icon::FRIENDS).font(icon_font(20.0)).color(t.text_muted));
-                    ui.label(RichText::new(crate::i18n::tr("Friends")).font(strong(16.0)).color(t.header_primary));
+                    ui.label(RichText::new(crate::i18n::tr("Friends")).font(bold_font(16.0)).color(t.header_primary));
                     let (dot, _) = ui.allocate_exact_size(vec2(12.0, 32.0), Sense::hover());
                     ui.painter().circle_filled(dot.center(), 2.0, t.interactive_muted);
                     ui.spacing_mut().item_spacing.x = 16.0;
                     for (tab, label, badge) in [(FriendsTab::Online, "Online", 0), (FriendsTab::All, "All", 0), (FriendsTab::Pending, "Pending", pending)] {
+                        if tab == FriendsTab::Pending && !any_requests {
+                            continue;
+                        }
                         let kind = if self.friends_tab == tab { Pill::Selected } else { Pill::Normal };
                         if pill(ui, &t, label, kind, badge).clicked() {
                             action = Some(FriendAction::Tab(tab));
@@ -278,7 +296,7 @@ impl Altair {
 
         if ui.available_width() >= ACTIVE_NOW_MIN {
             SidePanel::right("active_now")
-                .exact_width(ACTIVE_NOW_W)
+                .exact_width(active_now_width(ui.available_width()))
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(Frame::none().fill(t.page(t.bg_primary)).inner_margin(Margin { left: 17.0, right: 16.0, top: 14.0, bottom: 0.0 }))
@@ -469,7 +487,7 @@ impl Altair {
         let painter = ui.painter_at(Rect::from_min_max(rect.min, pos2(text_right, rect.bottom())));
         let x = av.right() + 12.0;
         let name_y = rect.center().y - 9.0;
-        let name_r = super::paint_text_emoji(ui, &painter, pos2(x, name_y), &row.name, strong(16.0), t.header_primary);
+        let name_r = super::paint_text_emoji(ui, &painter, pos2(x, name_y), &row.name, bold_font(16.0), t.header_primary);
         let mut right = name_r.right();
         if let Some(r) = super::paint_bot_badge(&painter, right + 4.0, name_y, &row.user, t) {
             right = r;
@@ -508,7 +526,7 @@ impl Altair {
             1 => {
                 let more = round_button(ui, t, center(0.0), id(0), None, "More", None, hovered);
                 if more.clicked() {
-                    action = Some(FriendAction::Menu(row.id, more.rect.left_bottom() + vec2(0.0, 4.0)));
+                    action = Some(FriendAction::Menu(row.id, more.rect.left_bottom() + vec2(0.0, 4.0), false));
                 }
                 if round_button(ui, t, center(1.0), id(1), Some(icon::CHAT), "Message", None, hovered).clicked() {
                     action = Some(FriendAction::Message(row.id));
@@ -541,7 +559,7 @@ impl Altair {
             });
         }
         if action.is_none() && resp.secondary_clicked() {
-            action = Some(FriendAction::Menu(row.id, resp.interact_pointer_pos().unwrap_or(rect.center())));
+            action = Some(FriendAction::Menu(row.id, resp.interact_pointer_pos().unwrap_or(rect.center()), true));
         }
         (action, hovered)
     }
@@ -556,8 +574,9 @@ impl Altair {
                     self.open_profile(u, None, at + vec2(12.0, -40.0));
                 }
             }
-            Some(FriendAction::Menu(id, at)) => {
-                self.friend_menu = Some((id, at, self.ctx.cumulative_pass_nr(), false));
+            Some(FriendAction::Menu(id, at, full)) => {
+                self.friend_menu = Some((id, at, self.ctx.cumulative_pass_nr(), full));
+                self.ctx.data_mut(|d| d.remove::<Vec<usize>>(super::guild_menu::sub_path_id()));
             }
             Some(FriendAction::Guild(g)) => {
                 self.friends_open = false;
@@ -578,106 +597,103 @@ impl Altair {
         }
     }
 
-    /// The ⋮ menu on a friend row (and its "Remove Friend" confirmation).
+    /// A friend row's menus, as Discord's: the ⋮ button's (calls and Remove
+    /// Friend) and right-click's (its user menu).
     fn friend_menu_ui(&mut self, ctx: &egui::Context) {
-        let Some((user, pos, opened, confirm)) = self.friend_menu else { return };
+        let Some((user, pos, opened, full)) = self.friend_menu else { return };
         let t = self.theme.clone();
-        let name = self.friend_name(user);
-        let nickname_row = self.friend_nickname_row(user);
-        // 0 profile, 1 message, 2 remove (asks), 3 confirmed remove, 4 cancel, 5 copy id, 6 friend nickname
-        let mut pick: Option<u8> = None;
-        let area = egui::Area::new(egui::Id::new("friend_menu"))
-            .order(Order::Foreground)
-            .fixed_pos(pos)
-            .constrain(true)
-            .show(ctx, |ui| {
-                Frame::none()
-                    .fill(t.bg_floating)
-                    .rounding(8.0)
-                    .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                    .shadow(shadow())
-                    .inner_margin(Margin::same(if confirm { 16.0 } else { 6.0 }))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        if confirm {
-                            ui.set_width(300.0);
-                            ui.label(RichText::new(crate::i18n::trf("Remove '{name}'", &[("name", &name)])).font(strong(18.0)).color(t.header_primary));
-                            ui.add_space(8.0);
-                            ui.add(egui::Label::new(RichText::new(crate::i18n::trf("Are you sure you want to remove {name} from your friends?", &[("name", &name)])).size(14.0).color(t.text_normal)).wrap());
-                            ui.add_space(16.0);
-                            ui.horizontal(|ui| {
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let remove = egui::Button::new(bold(crate::i18n::tr("Remove Friend")).size(14.0).color(Color32::WHITE)).fill(t.danger).rounding(8.0).min_size(vec2(0.0, 36.0));
-                                    if ui.add(remove).clicked() {
-                                        pick = Some(3);
-                                    }
-                                    ui.add_space(4.0);
-                                    let cancel = egui::Button::new(bold(crate::i18n::tr("Cancel")).size(14.0).color(t.header_primary)).fill(overlay(0.2)).rounding(8.0).min_size(vec2(0.0, 36.0));
-                                    if ui.add(cancel).clicked() {
-                                        pick = Some(4);
-                                    }
-                                });
-                            });
-                            return;
-                        }
-                        ui.set_width(188.0);
-                        let mut row = |ui: &mut Ui, glyph: &str, label: &str, danger: bool, n: u8| {
-                            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
-                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let color = if danger { t.danger } else if resp.hovered() { t.header_primary } else { t.interactive_normal };
-                            if resp.hovered() {
-                                ui.painter().rect_filled(r, 4.0, if danger { t.danger.gamma_multiply(0.15) } else { overlay(0.16) });
-                            }
-                            ui.painter().text(r.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, crate::i18n::tr(label), strong(14.0), color);
-                            ui.painter().text(r.right_center() - vec2(14.0, 0.0), Align2::CENTER_CENTER, glyph, icon_font(15.0), color);
-                            if resp.clicked() {
-                                pick = Some(n);
-                            }
-                        };
-                        row(ui, icon::PROFILE, "Profile", false, 0);
-                        row(ui, icon::MESSAGE, "Message", false, 1);
-                        if let Some(label) = nickname_row {
-                            row(ui, icon::EDIT, label, false, 6);
-                        }
-                        row(ui, icon::ID, "Copy User ID", false, 5);
-                        ui.add_space(4.0);
-                        let y = ui.cursor().top();
-                        ui.painter().hline(ui.max_rect().x_range().shrink(4.0), y, Stroke::new(1.0_f32, t.border_subtle));
-                        ui.add_space(4.0);
-                        row(ui, icon::CLOSE, crate::i18n::tr("Remove Friend"), true, 2);
-                    });
-            });
-        match pick {
-            None => {
-                let outside = area.response.clicked_elsewhere() && ctx.cumulative_pass_nr() > opened + 1;
-                if outside || ctx.input(|i| i.key_pressed(Key::Escape)) {
-                    self.friend_menu = None;
-                }
-            }
-            Some(0) => {
-                self.friend_menu = None;
-                if let Some(u) = self.store.users.get(&user).cloned() {
+        let rows = self.friend_menu_rows(user, full);
+        let mut picked = None;
+        let mut rects = Vec::new();
+        super::guild_menu::draw_menu(ctx, &t, egui::Id::new(("friend_menu", full)), pos, &rows, 0, &mut picked, &mut rects);
+        let outside = ctx.cumulative_pass_nr() > opened + 1 && ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rects.iter().any(|r: &Rect| r.contains(p))));
+        if picked.is_some() || outside || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.friend_menu = None;
+        }
+        let Some(act) = picked else { return };
+        let person = self.store.users.get(&user).cloned();
+        match act {
+            FriendAct::Profile => {
+                if let Some(u) = person {
                     self.open_profile(u, None, pos + vec2(-320.0, -40.0));
                 }
             }
-            Some(1) => {
-                self.friend_menu = None;
-                self.open_dm_with(user, String::new());
+            FriendAct::Message => self.open_dm_with(user, String::new()),
+            FriendAct::Call(video) => self.call_friend(user, video),
+            // The full profile holds the note, as the other user menus' Add Note.
+            FriendAct::AddNote => {
+                if let Some(u) = person {
+                    self.open_full_profile(u, None);
+                }
             }
-            Some(2) => self.friend_menu = Some((user, pos, ctx.cumulative_pass_nr(), true)),
-            Some(3) => {
-                self.friend_menu = None;
-                self.relationship(user, false, "Context Menu");
-            }
-            Some(5) => {
-                self.friend_menu = None;
+            FriendAct::Nickname => self.open_friend_nickname(user),
+            FriendAct::Invite(server) => self.invite_from_profile(user, server),
+            FriendAct::Remove => self.remove_friend = Some((user, person.map(|u| u.username).unwrap_or_default())),
+            FriendAct::Ignore(on) => self.backend.send(crate::backend::Command::Ignore { user, on }),
+            FriendAct::Block(on) => self.set_blocked(user, on),
+            FriendAct::CopyId => {
                 ctx.copy_text(user.to_string());
+                self.toast(crate::i18n::tr("User ID copied."), false);
             }
-            Some(6) => {
-                self.friend_menu = None;
-                self.open_friend_nickname(user);
+        }
+    }
+
+    /// Discord's friend menus (2026-12-05). The ⋮ button: Start Video Call,
+    /// Start Voice Call, Remove Friend. Right-click: Profile, Message, Start a
+    /// Call, Add Note, the nickname; Invite to Server, Remove Friend, Ignore,
+    /// Block; Copy User ID.
+    fn friend_menu_rows(&self, user: Id, full: bool) -> Vec<super::guild_menu::Row<FriendAct>> {
+        use super::guild_menu::{item, Row};
+        let red = |label: &str, act| Row::Item { glyph: None, label: label.into(), sub: None, act, danger: true, enabled: true };
+        if !full {
+            return vec![item(None, "Start Video Call", FriendAct::Call(true)), item(None, "Start Voice Call", FriendAct::Call(false)), red("Remove Friend", FriendAct::Remove)];
+        }
+        let rel = self.store.relationships.get(&user);
+        let (friend, blocked, ignored) = (rel.is_some_and(|r| r.kind == 1), rel.is_some_and(|r| r.kind == 2), rel.is_some_and(|r| r.user_ignored));
+        let mut rows = vec![
+            item(None, "Profile", FriendAct::Profile),
+            item(None, "Message", FriendAct::Message),
+            item(None, "Start a Call", FriendAct::Call(false)),
+            Row::Item { glyph: None, label: "Add Note".into(), sub: Some("Only visible to you".into()), act: FriendAct::AddNote, danger: false, enabled: true },
+        ];
+        if let Some(label) = self.friend_nickname_row(user) {
+            rows.push(item(None, label, FriendAct::Nickname));
+        }
+        rows.push(Row::Sep);
+        // Servers you can invite them to that they aren't known to be in.
+        let servers: Vec<Row<FriendAct>> = self
+            .store
+            .guild_order
+            .iter()
+            .filter(|g| !self.store.members.contains_key(&(**g, user)) && self.store.has_perm(**g, discord::model::permissions::CREATE_INSTANT_INVITE) && self.store.first_text_channel(Some(**g)).is_some())
+            .filter_map(|g| Some(item(None, &self.store.guilds.get(g)?.guild.name, FriendAct::Invite(*g))))
+            .collect();
+        if !servers.is_empty() {
+            rows.push(Row::Sub { glyph: None, label: "Invite to Server".into(), sub: None, rows: servers });
+        }
+        if friend {
+            rows.push(item(None, "Remove Friend", FriendAct::Remove));
+        }
+        if !blocked {
+            rows.push(item(None, if ignored { "Unignore" } else { "Ignore" }, FriendAct::Ignore(!ignored)));
+        }
+        rows.push(red(if blocked { "Unblock" } else { "Block" }, FriendAct::Block(!blocked)));
+        rows.push(Row::Sep);
+        rows.push(item(Some(icon::ID), "Copy User ID", FriendAct::CopyId));
+        rows
+    }
+
+    /// The friend menus' calls, in your DM with them as Discord's.
+    fn call_friend(&mut self, user: Id, video: bool) {
+        let dm = self.store.channels.values().find(|c| c.kind == discord::model::channel_kind::DM && c.recipients.first().is_some_and(|u| u.id == user)).map(|c| c.id);
+        match dm {
+            Some(ch) if video => self.start_dm_video_call(ch),
+            Some(ch) => self.start_dm_call(ch),
+            // No DM yet: open one, and the call starts once it's there.
+            None => {
+                self.open_dm_with(user, String::new());
+                self.pending_dm_call = Some((user, video));
             }
-            Some(_) => self.friend_menu = None,
         }
     }
 
@@ -724,13 +740,13 @@ impl Altair {
         let mut action = None;
         ui.spacing_mut().item_spacing.y = 0.0;
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-        ui.painter().text(r.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Active Now"), strong(20.0), t.header_primary);
+        ui.painter().text(r.left_center(), Align2::LEFT_CENTER, crate::i18n::tr("Active Now"), bold_font(20.0), t.header_primary);
         ui.add_space(12.0);
         let (voice, games) = self.active_now_cards();
         if voice.is_empty() && games.is_empty() {
             ui.add_space(4.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(crate::i18n::tr("It's quiet for now...")).font(strong(16.0)).color(t.header_primary));
+                ui.label(RichText::new(crate::i18n::tr("It's quiet for now...")).font(bold_font(16.0)).color(t.header_primary));
                 ui.add_space(4.0);
                 ui.add(
                     egui::Label::new(
@@ -743,7 +759,7 @@ impl Altair {
             });
             return None;
         }
-        let now = now_ms();
+        let now = crate::app::now_ms();
         let mut ticking = false;
         let mut shown_parties: Vec<String> = Vec::new();
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -811,7 +827,7 @@ impl Altair {
             if i > 0 {
                 x = painter.text(pos2(x, y), Align2::LEFT_CENTER, ", ", FontId::proportional(16.0), t.header_primary).right();
             }
-            x = super::paint_text_emoji(ui, &painter, pos2(x, y), &self.friend_name(*u), strong(16.0), t.header_primary).right();
+            x = super::paint_text_emoji(ui, &painter, pos2(x, y), &self.friend_name(*u), bold_font(16.0), t.header_primary).right();
         }
         let others = v.friends.len().saturating_sub(2);
         if others > 0 {
@@ -838,7 +854,7 @@ impl Altair {
             let avatars = v.members.len().min(3);
             let text_right = body.right() - 16.0 - avatars as f32 * 22.0 - 8.0;
             let p = ui.painter_at(Rect::from_min_max(body.min, pos2(text_right, body.bottom())));
-            super::paint_text_emoji(ui, &p, pos2(icon_r.right() + 12.0, icon_r.top() + 8.0), &guild.name, strong(14.0), t.header_primary);
+            super::paint_text_emoji(ui, &p, pos2(icon_r.right() + 12.0, icon_r.top() + 8.0), &guild.name, bold_font(14.0), t.header_primary);
             super::paint_text_emoji(ui, &p, pos2(icon_r.right() + 12.0, icon_r.top() + 25.0), &channel, FontId::proportional(12.0), t.text_muted);
             // Who's in there, right-aligned and overlapping.
             for (i, u) in v.members.iter().take(3).enumerate() {
@@ -894,7 +910,7 @@ impl Altair {
         }
         let p = ui.painter_at(Rect::from_min_max(header.min, pos2(text_right, header.bottom())));
         let x = av.right() + 12.0;
-        super::paint_text_emoji(ui, &p, pos2(x, header.top() + 25.0), &name, strong(16.0), t.header_primary);
+        super::paint_text_emoji(ui, &p, pos2(x, header.top() + 25.0), &name, bold_font(16.0), t.header_primary);
         let sub = match (g.act.kind, start) {
             (2, _) => crate::i18n::trf("Listening to {name}", &[("name", &g.act.name)]),
             (3, _) => crate::i18n::trf("Watching {name}", &[("name", &g.act.name)]),
@@ -919,7 +935,7 @@ impl Altair {
         let x = art.right() + 12.0;
         let mut y = art.top() + 9.0;
         let title = if rich { g.act.details.clone().unwrap_or_else(|| g.act.name.clone()) } else { g.act.name.clone() };
-        super::paint_text_emoji(ui, &p, pos2(x, y), &title, strong(14.0), t.header_primary);
+        super::paint_text_emoji(ui, &p, pos2(x, y), &title, bold_font(14.0), t.header_primary);
         y += 17.0;
         let small = FontId::proportional(12.0);
         if rich {
@@ -957,7 +973,7 @@ impl Altair {
         let mut send = false;
         let mut explore = false;
         CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary)).inner_margin(Margin::symmetric(30.0, 20.0))).show_inside(ui, |ui| {
-            ui.label(RichText::new(crate::i18n::tr("Add Friend")).font(strong(20.0)).color(t.header_primary));
+            ui.label(RichText::new(crate::i18n::tr("Add Friend")).font(bold_font(20.0)).color(t.header_primary));
             ui.add_space(8.0);
             ui.label(RichText::new(crate::i18n::tr("You can add friends with their Discord usernames.")).size(14.0).color(t.text_muted));
             ui.add_space(16.0);
@@ -980,9 +996,7 @@ impl Altair {
                         send |= field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let ok = !self.add_friend_input.trim().is_empty();
-                            let (fill, fg) = if ok { (t.accent, Color32::WHITE) } else { (t.accent.gamma_multiply(0.5), crate::style::rgba(255, 255, 255, 140)) };
-                            let button = egui::Button::new(RichText::new(crate::i18n::tr("Send Friend Request")).font(strong(14.0)).color(fg)).fill(fill).rounding(8.0).min_size(vec2(0.0, 32.0));
-                            send |= ui.add_enabled(ok, button).clicked();
+                            send |= super::button::Button::primary("Send Friend Request").size(super::button::Size::Sm).enabled(ok).show(ui, &t).clicked();
                         });
                     });
                 });
@@ -990,7 +1004,7 @@ impl Altair {
             let y = ui.cursor().top();
             ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0_f32, t.border_subtle));
             ui.add_space(24.0);
-            ui.label(RichText::new(crate::i18n::tr("Other Places to Make Friends")).font(strong(20.0)).color(t.header_primary));
+            ui.label(RichText::new(crate::i18n::tr("Other Places to Make Friends")).font(bold_font(20.0)).color(t.header_primary));
             ui.add_space(8.0);
             ui.label(RichText::new(crate::i18n::tr("Don’t have a username on hand? Check out our list of public servers that includes everything from gaming to cooking, music, anime and more.")).size(16.0).color(t.text_normal));
             ui.add_space(16.0);
@@ -1001,7 +1015,7 @@ impl Altair {
             let tile = Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(32.0, 32.0));
             ui.painter().rect_filled(tile, 8.0, Color32::from_rgb(0x23, 0xa5, 0x5a));
             ui.painter().text(tile.center(), Align2::CENTER_CENTER, icon::SEARCH, icon_font(16.0), Color32::WHITE);
-            ui.painter().text(pos2(tile.right() + 12.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Explore Discoverable Servers"), strong(15.0), t.header_primary);
+            ui.painter().text(pos2(tile.right() + 12.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Explore Discoverable Servers"), bold_font(15.0), t.header_primary);
             ui.painter().text(pos2(rect.right() - 16.0, rect.center().y), Align2::CENTER_CENTER, icon::CHEVRON, icon_font(12.0), t.interactive_normal);
             explore = resp.clicked();
         });
@@ -1051,7 +1065,7 @@ impl Altair {
                             ui.horizontal_centered(|ui| {
                                 let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
                                 paint_avatar(ui, r, Some(user.avatar_or_default(48)), &name);
-                                ui.label(RichText::new(&name).font(strong(16.0)).color(t.header_primary));
+                                ui.label(RichText::new(&name).font(bold_font(16.0)).color(t.header_primary));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     let (r, b) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
                                     let b = b.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1086,7 +1100,7 @@ impl Altair {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.label(RichText::new(icon::MAIL).font(icon_font(18.0)).color(t.text_muted));
-                    ui.label(RichText::new(crate::i18n::tr("Message Requests")).font(strong(16.0)).color(t.header_primary));
+                    ui.label(RichText::new(crate::i18n::tr("Message Requests")).font(bold_font(16.0)).color(t.header_primary));
                     let (dot, _) = ui.allocate_exact_size(vec2(12.0, 32.0), Sense::hover());
                     ui.painter().circle_filled(dot.center(), 2.0, t.interactive_muted);
                     ui.spacing_mut().item_spacing.x = 16.0;
@@ -1100,7 +1114,7 @@ impl Altair {
                 });
             });
         let mut action: Option<(Id, Option<bool>)> = None;
-        let now = now_ms();
+        let now = crate::app::now_ms();
         CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary)).inner_margin(Margin { left: 14.0, right: 16.0, top: 16.0, bottom: 0.0 })).show_inside(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let title = if spam_tab { crate::i18n::trf("Spam — {n}", &[("n", &reqs.len())]) } else { crate::i18n::trf("Pending requests — {n}", &[("n", &reqs.len())]) };
@@ -1138,7 +1152,7 @@ impl Altair {
                     let decline_r = Rect::from_min_size(pos2(accept_r.left() - 8.0 - 76.0, accept_r.top()), vec2(76.0, 32.0));
                     let p = ui.painter_at(Rect::from_min_max(rect.min, pos2(decline_r.left() - 8.0, rect.bottom())));
                     let name_y = rect.center().y - 9.0;
-                    let mut x = super::paint_text_emoji(ui, &p, pos2(av.right() + 12.0, name_y), &name, strong(16.0), t.header_primary).right();
+                    let mut x = super::paint_text_emoji(ui, &p, pos2(av.right() + 12.0, name_y), &name, bold_font(16.0), t.header_primary).right();
                     if let Some((tag, badge)) = user.server_tag() {
                         x += 4.0 + paint_tag_chip(ui, &p, x + 4.0, name_y, &tag, badge.as_deref(), &t);
                     }
@@ -1160,10 +1174,10 @@ impl Altair {
                     super::paint_text_emoji(ui, &p, pos2(av.right() + 12.0, rect.center().y + 10.0), sub, FontId::proportional(14.0), t.text_muted);
                     let decline = ui.interact(decline_r, egui::Id::new(("req_decline", c.id.0)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                     ui.painter().rect(decline_r, 8.0, if decline.hovered() { overlay(0.2) } else { overlay(0.12) }, Stroke::new(1.0_f32, overlay(0.04)));
-                    ui.painter().text(decline_r.center(), Align2::CENTER_CENTER, crate::i18n::tr("Decline"), strong(14.0), t.header_primary);
+                    ui.painter().text(decline_r.center(), Align2::CENTER_CENTER, crate::i18n::tr("Decline"), bold_font(14.0), t.header_primary);
                     let accept = ui.interact(accept_r, egui::Id::new(("req_accept", c.id.0)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                     ui.painter().rect_filled(accept_r, 8.0, if accept.hovered() { t.accent_hover() } else { t.accent });
-                    ui.painter().text(accept_r.center(), Align2::CENTER_CENTER, crate::i18n::tr("Accept DM"), strong(14.0), Color32::WHITE);
+                    ui.painter().text(accept_r.center(), Align2::CENTER_CENTER, crate::i18n::tr("Accept DM"), bold_font(14.0), Color32::WHITE);
                     if decline.clicked() {
                         action = Some((c.id, Some(false)));
                     } else if accept.clicked() {
@@ -1198,8 +1212,8 @@ fn blocked_notice_ui(ui: &mut Ui, t: &Theme) -> Option<FriendAction> {
         ui.painter().rect_filled(rect, 4.0, t.bg_secondary);
         let c = pos2(rect.left() + 16.0 + 10.0, rect.center().y);
         ui.painter().circle_filled(c, 9.0, t.interactive_normal);
-        ui.painter().text(c, Align2::CENTER_CENTER, "i", strong(13.0), t.bg_secondary);
-        let font = strong(14.0);
+        ui.painter().text(c, Align2::CENTER_CENTER, "i", bold_font(13.0), t.bg_secondary);
+        let font = bold_font(14.0);
         let r = ui.painter().text(pos2(rect.left() + 48.0, rect.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Looking for accounts you’ve blocked or ignored? "), font.clone(), t.header_primary);
         let g = ui.painter().layout_no_wrap(crate::i18n::tr("Go to settings").into(), font, t.text_link);
         let link = Rect::from_min_size(pos2(r.right(), rect.center().y - g.size().y / 2.0), g.size());
@@ -1237,57 +1251,20 @@ impl Altair {
     pub fn stranger_confirm_ui(&mut self, ctx: &egui::Context) {
         let Some(user) = self.stranger_confirm else { return };
         let t = self.theme.clone();
-        const W: f32 = 398.0;
         // The Accept button holds the keyboard focus: Enter presses it (and the
         // message box, which sends on Enter, doesn't have it meanwhile).
-        let ok_id = egui::Id::new("stranger_confirm_ok");
-        let mut cancel = ctx.input(|i| i.key_pressed(Key::Escape));
-        let mut confirm = ctx.memory(|m| m.has_focus(ok_id)) && ctx.input(|i| i.key_pressed(Key::Enter));
-        cancel |= super::guild_pages::modal_frame(ctx, &t, "stranger_confirm", W, |ui| {
-            let mut job = egui::text::LayoutJob::single_section(
-                crate::i18n::tr(STRANGER_BODY).into(),
-                egui::TextFormat { font_id: FontId::proportional(16.0), color: t.header_secondary, line_height: Some(20.0), ..Default::default() },
-            );
-            job.wrap.max_width = W - 48.0;
-            let body = ui.fonts(|f| f.layout_job(job));
-            let h = 24.0 + 24.0 + 8.0 + body.size().y + 8.0 + 16.0 + 40.0 + 8.0 + 16.0;
-            let (r, _) = ui.allocate_exact_size(vec2(W, h), Sense::hover());
-            ui.painter().text(pos2(r.left() + 24.0, r.top() + 36.0), Align2::LEFT_CENTER, crate::i18n::tr(STRANGER_TITLE), strong(20.0), t.header_primary);
-            let x = Rect::from_min_size(pos2(r.right() - 8.0 - 40.0, r.top() + 8.0), vec2(40.0, 40.0));
-            let xr = ui.interact(x, egui::Id::new("stranger_confirm_close"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            if xr.hovered() {
-                ui.painter().rect_filled(x, 8.0, t.bg_hover);
-            }
-            ui.painter().text(x.center(), Align2::CENTER_CENTER, icon::CLOSE, icon_font(14.0), if xr.hovered() { t.header_primary } else { t.interactive_normal });
-            cancel |= xr.clicked();
-            ui.painter().galley(pos2(r.left() + 24.0, r.top() + 56.0), body, t.header_secondary);
-            let bw = (W - 48.0 - 8.0) / 2.0;
-            let no = Rect::from_min_size(pos2(r.left() + 24.0, r.bottom() - 24.0 - 40.0), vec2(bw, 40.0));
-            let yes = no.translate(vec2(bw + 8.0, 0.0));
-            let nr = ui.interact(no, egui::Id::new("stranger_confirm_cancel"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            ui.painter().rect(no, 8.0, overlay(if nr.hovered() { 0.2 } else { 0.12 }), Stroke::new(1.0_f32, crate::style::rgba(151, 151, 159, 10)));
-            ui.painter().text(no.center(), Align2::CENTER_CENTER, crate::i18n::tr("Cancel"), crate::style::medium(16.0), t.header_primary);
-            cancel |= nr.clicked();
-            let yr = ui.interact(yes, ok_id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            ui.painter().rect(yes, 8.0, if yr.hovered() { t.accent_hover() } else { t.accent }, Stroke::new(1.0_f32, crate::style::rgba(255, 255, 255, 20)));
-            ui.painter().text(yes.center(), Align2::CENTER_CENTER, crate::i18n::tr("Accept"), crate::style::medium(16.0), Color32::WHITE);
-            confirm |= yr.clicked();
-        });
+        let answer = super::button::Alert::new("stranger_confirm", crate::i18n::tr(STRANGER_TITLE), super::button::Button::primary("Accept")).subtitle(crate::i18n::tr(STRANGER_BODY)).enter_confirms().show(ctx, &t, |_| {});
+        let (confirm, cancel) = (answer.confirm, answer.cancel);
         if confirm && crate::diagnostics::dev_var("ALTAIR_DEV_VIEW").as_deref() == Ok("stranger-confirm") {
-            ctx.memory_mut(|m| m.surrender_focus(ok_id));
             self.stranger_confirm = None;
             self.toast(crate::i18n::tr("Accepted (test): nothing sent."), false);
         } else if confirm {
-            ctx.memory_mut(|m| m.surrender_focus(ok_id));
             self.stranger_confirm = None;
             log::info!("friends: accepting {user}'s request (confirmed as a stranger's)");
             self.show_relationship(user, true);
             self.backend.send(crate::backend::Command::AcceptStranger { user });
         } else if cancel {
-            ctx.memory_mut(|m| m.surrender_focus(ok_id));
             self.stranger_confirm = None;
-        } else {
-            ctx.memory_mut(|m| m.request_focus(ok_id));
         }
     }
 }

@@ -33,9 +33,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d.MM.y г., h:mm ч. a", "d.MM.y г., H:mm"], // ShortMonthDateTime
             ["d.MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y г."; 2], // MonthYear
             ["MM.y г."; 2], // ShortMonthYear
             ["EEE, d.MM"; 2], // ShortWeekdayDate
+            ["d.MM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -66,9 +66,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d. M. y h:mm a", "d. M. y H:mm"], // ShortMonthDateTime
             ["d. M."; 2], // DayMonth
             ["d. MMMM"; 2], // LongDayMonth
-            ["LLLL y"; 2], // MonthYear
             ["LLLL y"; 2], // ShortMonthYear
             ["EEE d. M."; 2], // ShortWeekdayDate
+            ["d. M."; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -99,9 +99,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d. MMM y, h.mm a", "d. MMM y, H.mm"], // ShortMonthDateTime
             ["d.M"; 2], // DayMonth
             ["d. MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d. MMM"; 2], // ShortWeekdayDate
+            ["d. MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -132,9 +132,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d. MMM y, h:mm a", "d. MMM y, H:mm"], // ShortMonthDateTime
             ["d.M."; 2], // DayMonth
             ["d. MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d. MMM"; 2], // ShortWeekdayDate
+            ["d. MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -142,7 +142,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: true,
         year_offset: 0,
         months: "Ιανουαρίου|Φεβρουαρίου|Μαρτίου|Απριλίου|Μαΐου|Ιουνίου|Ιουλίου|Αυγούστου|Σεπτεμβρίου|Οκτωβρίου|Νοεμβρίου|Δεκεμβρίου",
-        months_alone: "Ιανουάριος|Φεβρουάριος|Μάρτιος|Απρίλιος|Μάιος|Ιούνιος|Ιούλιος|Αύγουστος|Σεπτέμβριος|Οκτώβριος|Νοέμβριος|Δεκέμβριος",
+        months_alone: "",
         months_short: "Ιαν|Φεβ|Μαρ|Απρ|Μαΐ|Ιουν|Ιουλ|Αυγ|Σεπ|Οκτ|Νοε|Δεκ",
         months_short_alone: "",
         weekdays: "Κυριακή|Δευτέρα|Τρίτη|Τετάρτη|Πέμπτη|Παρασκευή|Σάββατο",
@@ -165,9 +165,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, HH:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["LLLL y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -198,9 +198,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["dd/MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -231,9 +231,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["MMM d, y, h:mm a", "MMM d, y, HH:mm"], // ShortMonthDateTime
             ["M/d"; 2], // DayMonth
             ["MMMM d"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, MMM d"; 2], // ShortWeekdayDate
+            ["MMM d"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -264,9 +264,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, HH:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d' de 'MMMM"; 2], // LongDayMonth
-            ["MMMM' de 'y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -297,9 +297,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d' de 'MMMM"; 2], // LongDayMonth
-            ["MMMM' de 'y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -307,7 +307,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: false,
         year_offset: 0,
         months: "tammikuuta|helmikuuta|maaliskuuta|huhtikuuta|toukokuuta|kesäkuuta|heinäkuuta|elokuuta|syyskuuta|lokakuuta|marraskuuta|joulukuuta",
-        months_alone: "tammikuu|helmikuu|maaliskuu|huhtikuu|toukokuu|kesäkuu|heinäkuu|elokuu|syyskuu|lokakuu|marraskuu|joulukuu",
+        months_alone: "",
         months_short: "",
         months_short_alone: "tammi|helmi|maalis|huhti|touko|kesä|heinä|elo|syys|loka|marras|joulu",
         weekdays: "",
@@ -330,9 +330,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d.M.y' klo 'h.mm a", "d.M.y' klo 'H.mm"], // ShortMonthDateTime
             ["d.M."; 2], // DayMonth
             ["d. MMMM"; 2], // LongDayMonth
-            ["LLLL y"; 2], // MonthYear
             ["LLL y"; 2], // ShortMonthYear
             ["EEE d.M."; 2], // ShortWeekdayDate
+            ["d.M."; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -363,9 +363,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["dd/MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -396,9 +396,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, HH:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -406,7 +406,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: false,
         year_offset: 0,
         months: "siječnja|veljače|ožujka|travnja|svibnja|lipnja|srpnja|kolovoza|rujna|listopada|studenoga|prosinca",
-        months_alone: "siječanj|veljača|ožujak|travanj|svibanj|lipanj|srpanj|kolovoz|rujan|listopad|studeni|prosinac",
+        months_alone: "",
         months_short: "sij|velj|ožu|tra|svi|lip|srp|kol|ruj|lis|stu|pro",
         months_short_alone: "",
         weekdays: "nedjelja|ponedjeljak|utorak|srijeda|četvrtak|petak|subota",
@@ -429,9 +429,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d. MMM y. hh:mm a", "d. MMM y. H:mm"], // ShortMonthDateTime
             ["dd. MM."; 2], // DayMonth
             ["d. MMMM"; 2], // LongDayMonth
-            ["LLLL y."; 2], // MonthYear
             ["MMM y."; 2], // ShortMonthYear
             ["EEE, d. MMM"; 2], // ShortWeekdayDate
+            ["d. MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -462,9 +462,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["y. MMM d. a h:mm", "y. MMM d. H:mm"], // ShortMonthDateTime
             ["M. d."; 2], // DayMonth
             ["MMMM d."; 2], // LongDayMonth
-            ["y. MMMM"; 2], // MonthYear
             ["y. MMM"; 2], // ShortMonthYear
             ["MMM d., EEE"; 2], // ShortWeekdayDate
+            ["MMM d."; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -495,9 +495,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h.mm a", "d MMM y, H.mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -528,9 +528,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["dd/MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -561,9 +561,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["y年M月d日 ah:mm", "y年M月d日 H:mm"], // ShortMonthDateTime
             ["M/d"; 2], // DayMonth
             ["M月d日"; 2], // LongDayMonth
-            ["y年M月"; 2], // MonthYear
             ["y年M月"; 2], // ShortMonthYear
             ["M月d日(EEE)"; 2], // ShortWeekdayDate
+            ["M月d日"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -594,9 +594,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["y년 MMMM d일 a h:mm", "y년 MMMM d일 HH:mm"], // ShortMonthDateTime
             ["M. d."; 2], // DayMonth
             ["MMMM d일"; 2], // LongDayMonth
-            ["y년 MMMM"; 2], // MonthYear
             ["y년 MMMM"; 2], // ShortMonthYear
             ["MMMM d일 (EEE)"; 2], // ShortWeekdayDate
+            ["MMMM d일"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -604,7 +604,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: false,
         year_offset: 0,
         months: "sausio|vasario|kovo|balandžio|gegužės|birželio|liepos|rugpjūčio|rugsėjo|spalio|lapkričio|gruodžio",
-        months_alone: "sausis|vasaris|kovas|balandis|gegužė|birželis|liepa|rugpjūtis|rugsėjis|spalis|lapkritis|gruodis",
+        months_alone: "",
         months_short: "",
         months_short_alone: "",
         weekdays: "sekmadienis|pirmadienis|antradienis|trečiadienis|ketvirtadienis|penktadienis|šeštadienis",
@@ -627,9 +627,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["y-MM-dd hh:mm a", "y-MM-dd H:mm"], // ShortMonthDateTime
             ["MM-d"; 2], // DayMonth
             ["MMMM d' d.'"; 2], // LongDayMonth
-            ["y' m. 'LLLL"; 2], // MonthYear
             ["y-MM"; 2], // ShortMonthYear
             ["MM-dd, EEE"; 2], // ShortWeekdayDate
+            ["MM-dd"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -660,9 +660,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["d-M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -693,9 +693,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d. MMM y, h:mm a", "d. MMM y, H:mm"], // ShortMonthDateTime
             ["d.M."; 2], // DayMonth
             ["d. MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d. MMM"; 2], // ShortWeekdayDate
+            ["d. MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -703,7 +703,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: false,
         year_offset: 0,
         months: "stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia",
-        months_alone: "styczeń|luty|marzec|kwiecień|maj|czerwiec|lipiec|sierpień|wrzesień|październik|listopad|grudzień",
+        months_alone: "",
         months_short: "sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru",
         months_short_alone: "",
         weekdays: "niedziela|poniedziałek|wtorek|środa|czwartek|piątek|sobota",
@@ -726,9 +726,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["d.MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["LLLL y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -759,9 +759,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d' de 'MMM' de 'y, h:mm a", "d' de 'MMM' de 'y, H:mm"], // ShortMonthDateTime
             ["dd/MM"; 2], // DayMonth
             ["d' de 'MMMM"; 2], // LongDayMonth
-            ["MMMM' de 'y"; 2], // MonthYear
             ["MMM' de 'y"; 2], // ShortMonthYear
             ["EEE, d' de 'MMM"; 2], // ShortWeekdayDate
+            ["d' de 'MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -792,9 +792,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y, h:mm a", "d MMM y, H:mm"], // ShortMonthDateTime
             ["dd.MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -802,7 +802,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: false,
         year_offset: 0,
         months: "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря",
-        months_alone: "январь|февраль|март|апрель|май|июнь|июль|август|сентябрь|октябрь|ноябрь|декабрь",
+        months_alone: "",
         months_short: "янв.|февр.|мар.|апр.|мая|июн.|июл.|авг.|сент.|окт.|нояб.|дек.",
         months_short_alone: "янв.|февр.|март|апр.|май|июнь|июль|авг.|сент.|окт.|нояб.|дек.",
         weekdays: "воскресенье|понедельник|вторник|среда|четверг|пятница|суббота",
@@ -825,9 +825,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y г., h:mm a", "d MMM y г., H:mm"], // ShortMonthDateTime
             ["dd.MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["LLLL y г."; 2], // MonthYear
             ["LLL y г."; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -858,9 +858,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y h:mm a", "d MMM y H:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -891,9 +891,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y h:mm a", "d MMM y H:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -924,9 +924,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y a h:mm", "d MMM y H:mm"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["d MMM EEE"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -934,7 +934,7 @@ pub(super) const LOCALES: [Locale; 32] = [
         hour12: false,
         year_offset: 0,
         months: "січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня",
-        months_alone: "січень|лютий|березень|квітень|травень|червень|липень|серпень|вересень|жовтень|листопад|грудень",
+        months_alone: "",
         months_short: "січ.|лют.|бер.|квіт.|трав.|черв.|лип.|серп.|вер.|жовт.|лист.|груд.",
         months_short_alone: "",
         weekdays: "неділя|понеділок|вівторок|середа|четвер|пʼятниця|субота",
@@ -957,9 +957,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["d MMM y р., h:mm a", "d MMM y р., H:mm"], // ShortMonthDateTime
             ["dd.MM"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["LLLL y р."; 2], // MonthYear
             ["MMM y р."; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -990,9 +990,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["h:mm a d MMM, y", "H:mm d MMM, y"], // ShortMonthDateTime
             ["d/M"; 2], // DayMonth
             ["d MMMM"; 2], // LongDayMonth
-            ["MMMM' năm 'y"; 2], // MonthYear
             ["MMM y"; 2], // ShortMonthYear
             ["EEE, d MMM"; 2], // ShortWeekdayDate
+            ["d MMM"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -1023,9 +1023,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["y年M月d日 ah:mm", "y年M月d日 H:mm"], // ShortMonthDateTime
             ["M/d"; 2], // DayMonth
             ["M月d日"; 2], // LongDayMonth
-            ["y年M月"; 2], // MonthYear
             ["y年M月"; 2], // ShortMonthYear
             ["M月d日EEE"; 2], // ShortWeekdayDate
+            ["M月d日"; 2], // ShortMonthDay
         ],
     },
     Locale {
@@ -1056,9 +1056,9 @@ pub(super) const LOCALES: [Locale; 32] = [
             ["y年M月d日 ah:mm", "y年M月d日 HH:mm"], // ShortMonthDateTime
             ["M/d"; 2], // DayMonth
             ["M月d日"; 2], // LongDayMonth
-            ["y年M月"; 2], // MonthYear
             ["y年M月"; 2], // ShortMonthYear
             ["M月d日EEE"; 2], // ShortWeekdayDate
+            ["M月d日"; 2], // ShortMonthDay
         ],
     },
 ];

@@ -16,16 +16,17 @@ use crate::backend::Command;
 use crate::emoji::twemoji_url;
 use crate::emoji_data::CATEGORIES;
 use crate::features::{EmojiAccess, EmojiPicker, EmojiRules, ExpressionPicker, ExpressionTab, GifPage, PickedEmoji, PickerTarget};
-use crate::style::{icon, icon_font, overlay, rgba, Theme, BOLD};
+use crate::style::{bold_font, icon, icon_font, overlay, rgba, POPOUT_SHADOW, Theme};
 use discord::model::{emoji_url, Gif, Guild, Id, Sticker};
 use discord::settings_proto::{decode_frecency, encode_favorite_gif_patch, FavoriteGif, Frecency};
 use eframe::egui::{
     self,
     load::{BytesPoll, ImageLoadResult, ImageLoader, ImagePoll, LoadError, SizeHint},
-    pos2, vec2, Align2, Color32, ColorImage, CursorIcon, FontFamily, FontId, Frame, Key, Order, Pos2, Rect, RichText, ScrollArea,
-    Sense, Shadow, Stroke, TextEdit, Ui, UiBuilder,
+    pos2, vec2, Align2, Color32, ColorImage, CursorIcon, FontId, Frame, Key, Order, Pos2, Rect, RichText, ScrollArea,
+    Sense, Stroke, TextEdit, Ui, UiBuilder,
 };
 use reqwest::Method;
+use serde::Deserialize;
 use serde_json::json;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -55,16 +56,6 @@ const GLYPH_STAR_FILLED: &str = "\u{E735}";
 const GOLD: Color32 = Color32::from_rgb(0xf0, 0xb2, 0x32);
 const FREQUENT_STICKERS: usize = 16;
 const FRECENCY_PATH: &str = "/users/@me/settings-proto/2";
-/// GIF categories (Discord's own picker asks for MP4 clips).
-const GIF_CATEGORIES_PATH: &str = "/gifs/trending?provider=tenor&locale=en-US&media_format=mp4";
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(BOLD.into()))
-}
-
-fn shadow() -> Shadow {
-    Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) }
-}
 
 /// The darker fill of the search box, server rail and footer.
 fn sunken(t: &Theme) -> Color32 {
@@ -128,7 +119,7 @@ fn tab_pills(ui: &Ui, t: &Theme, rect: Rect, tab: ExpressionTab) -> Option<Expre
     let mut out = None;
     for (tb, label) in [(ExpressionTab::Gifs, "GIFs"), (ExpressionTab::Stickers, "Stickers"), (ExpressionTab::Emoji, "Emoji")] {
         let label = crate::i18n::tr(label);
-        let w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), strong(14.0), Color32::WHITE).size().x) + 24.0;
+        let w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), bold_font(14.0), Color32::WHITE).size().x) + 24.0;
         let r = Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height()));
         x += w + 8.0;
         let resp = ui.interact(r, egui::Id::new(("expr_tab", label)), Sense::click());
@@ -145,7 +136,7 @@ fn tab_pills(ui: &Ui, t: &Theme, rect: Rect, tab: ExpressionTab) -> Option<Expre
         } else {
             t.interactive_normal
         };
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, label, strong(14.0), c);
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, label, bold_font(14.0), c);
         if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() && !on {
             out = Some(tb);
         }
@@ -154,9 +145,10 @@ fn tab_pills(ui: &Ui, t: &Theme, rect: Rect, tab: ExpressionTab) -> Option<Expre
 }
 
 /// Discord's picker search box: magnifier, hint, clear button, accent ring
-/// while typing. It keeps the cursor while the picker is open. Returns the
-/// text box's response and whether the text changed (typed or cleared).
-fn search_field(ui: &mut Ui, t: &Theme, text: &mut String, hint: &str, salt: &str, focus: bool) -> (egui::Response, bool) {
+/// while typing. It keeps the cursor while the picker is open. Returns
+/// whether the text changed (typed or cleared) and whether Enter was pressed
+/// in it.
+fn search_field(ui: &mut Ui, t: &Theme, text: &mut String, hint: &str, salt: &str, focus: bool) -> (bool, bool) {
     let rect = ui.max_rect();
     let id = egui::Id::new(("expr_search", salt));
     let focused = ui.memory(|m| m.has_focus(id));
@@ -176,6 +168,9 @@ fn search_field(ui: &mut Ui, t: &Theme, text: &mut String, hint: &str, salt: &st
             .margin(vec2(4.0, 0.0)),
     );
     let mut changed = r.changed();
+    // (Read before the cursor is put back: egui lets go of a one-line box on
+    // Enter, and once it has the cursor again it no longer says so.)
+    let submitted = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
     if focus || ui.memory(|m| m.focused().is_none()) {
         r.request_focus();
     }
@@ -189,7 +184,7 @@ fn search_field(ui: &mut Ui, t: &Theme, text: &mut String, hint: &str, salt: &st
             changed = true;
         }
     }
-    (r, changed)
+    (changed, submitted)
 }
 
 /// What a rail button / section header shows.
@@ -205,6 +200,11 @@ enum Badge {
     Initials(String),
     /// An emoji category: its first emoji.
     Emoji(String),
+    /// Emoji that need Nitro (a search's "Available with Nitro").
+    Nitro,
+    /// Nothing: a section with no header and no rail button (a search's
+    /// results, as Discord shows them).
+    None,
 }
 
 fn guild_badge(g: &Guild) -> Badge {
@@ -225,9 +225,13 @@ fn paint_badge(ui: &Ui, t: &Theme, r: Rect, b: &Badge, color: Color32) {
         Badge::Icon(u) => egui::Image::new(u.as_str()).rounding(r.width() * 0.3).show_loading_spinner(false).paint_at(ui, r),
         Badge::Initials(s) => {
             ui.painter().rect_filled(r, r.width() * 0.3, overlay(0.16));
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, s, strong((r.height() * 0.34).max(7.0)), t.header_primary);
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, s, bold_font((r.height() * 0.34).max(7.0)), t.header_primary);
         }
         Badge::Emoji(u) => egui::Image::new(u.as_str()).show_loading_spinner(false).paint_at(ui, r),
+        Badge::Nitro => {
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::NITRO, icon_font(r.height() * 0.72), color);
+        }
+        Badge::None => {}
     }
 }
 
@@ -246,6 +250,19 @@ struct Section<T> {
 }
 
 type Sections<T> = Arc<Vec<Section<T>>>;
+
+/// The keys of an emoji search's two sections (see `emoji_results`).
+const SEARCH_RESULTS: u64 = (1 << 62) + 2;
+const SEARCH_LOCKED: u64 = (1 << 62) + 3;
+
+/// A section's header height: none for one without a badge.
+fn header_height<T>(s: &Section<T>) -> f32 {
+    if matches!(s.badge, Badge::None) {
+        0.0
+    } else {
+        SECTION_HEADER
+    }
+}
 
 /// Sections are rebuilt only when what they're made from changes (not on
 /// every frame while the pointer moves).
@@ -284,7 +301,7 @@ fn grid_layout<T>(sections: &[Section<T>], width: f32, cols: usize, collapsed: &
     let mut y = 0.0;
     for s in sections {
         tops.push(y);
-        y += SECTION_HEADER;
+        y += header_height(s);
         if !collapsed.contains(&s.key) {
             y += s.items.len().div_ceil(cols) as f32 * cell;
         }
@@ -325,23 +342,25 @@ fn section_grid<T>(
                 continue;
             }
             let shut = collapsed.contains(&s.key);
-            let hr = Rect::from_min_size(origin + vec2(0.0, top), vec2(width, SECTION_HEADER));
-            let resp = ui.interact(hr, id.with(("header", s.key)), Sense::click());
-            let c = if resp.hovered() { t.interactive_hover } else { t.header_secondary };
-            let badge = Rect::from_center_size(pos2(hr.left() + 16.0, hr.top() + 16.0), vec2(16.0, 16.0));
-            paint_badge(ui, t, badge, &s.badge, c);
-            let painter = ui.painter_at(hr.with_max_x(hr.right() - 18.0));
-            let title = paint_text_emoji(ui, &painter, pos2(badge.right() + 4.0, hr.top() + 16.0), &s.title, strong(14.0), c);
-            let chevron = if shut { icon::CHEVRON } else { icon::CHEVRON_DOWN };
-            let cx = (title.right() + 10.0).min(hr.right() - 10.0);
-            ui.painter().text(pos2(cx, hr.top() + 17.0), Align2::CENTER_CENTER, chevron, icon_font(9.0), c);
-            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                toggled = Some(s.key);
+            let grid_top = top + header_height(s);
+            if !matches!(s.badge, Badge::None) {
+                let hr = Rect::from_min_size(origin + vec2(0.0, top), vec2(width, SECTION_HEADER));
+                let resp = ui.interact(hr, id.with(("header", s.key)), Sense::click());
+                let c = if resp.hovered() { t.interactive_hover } else { t.header_secondary };
+                let badge = Rect::from_center_size(pos2(hr.left() + 16.0, hr.top() + 16.0), vec2(16.0, 16.0));
+                paint_badge(ui, t, badge, &s.badge, c);
+                let painter = ui.painter_at(hr.with_max_x(hr.right() - 18.0));
+                let title = paint_text_emoji(ui, &painter, pos2(badge.right() + 4.0, hr.top() + 16.0), &s.title, bold_font(14.0), c);
+                let chevron = if shut { icon::CHEVRON } else { icon::CHEVRON_DOWN };
+                let cx = (title.right() + 10.0).min(hr.right() - 10.0);
+                ui.painter().text(pos2(cx, hr.top() + 17.0), Align2::CENTER_CENTER, chevron, icon_font(9.0), c);
+                if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    toggled = Some(s.key);
+                }
             }
             if shut {
                 continue;
             }
-            let grid_top = top + SECTION_HEADER;
             let rows = s.items.len().div_ceil(g.cols);
             let first = (((vp.min.y - grid_top) / g.cell).floor().max(0.0) as usize).min(rows);
             let last = (((vp.max.y - grid_top) / g.cell).ceil().max(0.0) as usize).min(rows);
@@ -361,32 +380,33 @@ fn section_grid<T>(
 }
 
 /// The column of section buttons on the left (Frequently Used, servers,
-/// categories). Only the buttons in view are drawn; the highlighted one
-/// (the section in view) is kept in sight as the grid scrolls. Returns one
-/// clicked.
+/// categories; none for a section without a badge). Only the buttons in
+/// view are drawn; the highlighted one (the section in view) is kept in
+/// sight as the grid scrolls. Returns the section of one clicked.
 fn rail<T>(ui: &mut Ui, t: &Theme, id: egui::Id, sections: &[Section<T>], active: usize) -> Option<usize> {
     const ROW: f32 = 40.0;
     let mut picked = None;
     let last_active = id.with("followed");
     let follow = ui.ctx().data(|d| d.get_temp::<usize>(last_active)) != Some(active);
     ui.ctx().data_mut(|d| d.insert_temp(last_active, active));
+    let shown: Vec<usize> = (0..sections.len()).filter(|i| !matches!(sections[*i].badge, Badge::None)).collect();
     ScrollArea::vertical()
         .id_salt(id)
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show_viewport(ui, |ui, vp| {
-            ui.set_height(sections.len() as f32 * ROW);
+            ui.set_height(shown.len() as f32 * ROW);
             let origin = ui.max_rect().min;
             let w = ui.max_rect().width();
-            let row = |i: usize| Rect::from_min_size(origin + vec2(0.0, i as f32 * ROW), vec2(w, ROW));
-            if follow {
-                ui.scroll_to_rect(row(active), None);
+            let row = |k: usize| Rect::from_min_size(origin + vec2(0.0, k as f32 * ROW), vec2(w, ROW));
+            if let Some(k) = shown.iter().position(|i| *i == active).filter(|_| follow) {
+                ui.scroll_to_rect(row(k), None);
             }
-            let first = ((vp.min.y / ROW).floor().max(0.0) as usize).min(sections.len());
-            let last = ((vp.max.y / ROW).ceil().max(0.0) as usize).min(sections.len());
-            for i in first..last {
+            let first = ((vp.min.y / ROW).floor().max(0.0) as usize).min(shown.len());
+            let last = ((vp.max.y / ROW).ceil().max(0.0) as usize).min(shown.len());
+            for (k, &i) in shown.iter().enumerate().take(last).skip(first) {
                 let s = &sections[i];
-                let r = row(i);
+                let r = row(k);
                 let resp = ui.interact(r, id.with(("rail", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = i == active;
                 let hot = resp.hovered();
@@ -395,7 +415,7 @@ fn rail<T>(ui: &mut Ui, t: &Theme, id: egui::Id, sections: &[Section<T>], active
                     ui.painter().rect_filled(bg, 8.0, if on { t.bg_selected } else { t.bg_hover });
                 }
                 let c = if on || hot { t.interactive_hover } else { t.interactive_normal };
-                let size = if matches!(s.badge, Badge::Recent | Badge::Favourite | Badge::Emoji(_)) { 22.0 } else { 28.0 };
+                let size = if matches!(s.badge, Badge::Recent | Badge::Favourite | Badge::Emoji(_) | Badge::Nitro) { 22.0 } else { 28.0 };
                 let badge = Rect::from_center_size(r.center(), vec2(size, size));
                 paint_badge(ui, t, badge, &s.badge, c);
                 if s.locked {
@@ -477,9 +497,9 @@ fn footer(ui: &Ui, t: &Theme, rect: Rect, picture: Option<&str>, title: &str, su
     let right = if badge.is_some() { rect.right() - 48.0 } else { rect.right() - 12.0 };
     let painter = ui.painter_at(Rect::from_min_max(pos2(x, rect.top()), pos2(right, rect.bottom())));
     if sub.is_empty() {
-        paint_text_emoji(ui, &painter, pos2(x, rect.center().y), title, strong(16.0), t.header_primary);
+        paint_text_emoji(ui, &painter, pos2(x, rect.center().y), title, bold_font(16.0), t.header_primary);
     } else {
-        paint_text_emoji(ui, &painter, pos2(x, rect.center().y - 7.0), title, strong(16.0), t.header_primary);
+        paint_text_emoji(ui, &painter, pos2(x, rect.center().y - 7.0), title, bold_font(16.0), t.header_primary);
         paint_text_emoji(ui, &painter, pos2(x, rect.center().y + 11.0), sub, FontId::proportional(12.0), t.header_secondary);
     }
     if let Some(b) = badge {
@@ -618,14 +638,14 @@ fn first_frame(bytes: &[u8]) -> Result<ColorImage, String> {
     if let Ok(img) = crate::net_images::decode_limited(bytes) {
         return Ok(shrink(img));
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         // An MP4 clip: decode one frame and stop.
         // (As `shrink` does a picture's, from the decoder's memory.)
         let scale = |f: &crate::video::FrameRows| f.thumbnail(MAX_POSTER).unwrap_or_else(|| crate::net_images::rgba_into_image(f.size, f.rgba()));
         crate::video::mp4_first_frame(bytes, &scale)?.ok_or_else(|| "no video frames".to_string())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     Err("video stills need Windows".into())
 }
 
@@ -719,11 +739,15 @@ impl EmojiItem {
         }
     }
 
-    fn label(&self) -> String {
+    fn name(&self) -> &str {
         match self {
-            Self::Unicode { name, .. } => format!(":{name}:"),
-            Self::Custom { name, .. } => format!(":{name}:"),
+            Self::Unicode { name, .. } => name,
+            Self::Custom { name, .. } => name,
         }
+    }
+
+    fn label(&self) -> String {
+        format!(":{}:", self.name())
     }
 
     fn picked(&self) -> PickedEmoji {
@@ -922,7 +946,7 @@ fn gif_home(ui: &mut Ui, t: &Theme, fav_bg: Option<(String, String)>, trending_b
             if hot {
                 ui.painter().rect_stroke(rect, rounding, Stroke::new(2.0_f32, if i == 0 { Color32::WHITE } else { t.accent }));
             }
-            let font = strong(15.0);
+            let font = bold_font(15.0);
             let text_w = ui.fonts(|f| f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE).size().x);
             let mut x = rect.center().x - text_w / 2.0;
             if i == 1 {
@@ -1026,6 +1050,14 @@ impl Altair {
         let Some(channel) = self.compose.expression.as_ref().map(|p| p.channel) else { return };
         match tab {
             ExpressionTab::Gifs => {
+                // BetterGifPicker: the GIF tab opens on your favourites each
+                // time it's entered, also after the Emoji or Stickers tab, as
+                // Vencord's patch makes Discord's picker start on "Favorites".
+                if self.rencord.enabled(rencord::plugins::better_gif_picker::ID).is_some() {
+                    if let Some(p) = self.compose.expression.as_mut() {
+                        p.gif_page = GifPage::Favourites;
+                    }
+                }
                 self.start_gif_search(channel);
                 self.want_frecency();
             }
@@ -1160,7 +1192,7 @@ impl Altair {
             .fixed_pos(pos)
             .constrain(true)
             .show(ctx, |ui| {
-                Frame::none().fill(t.bg_secondary).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).shadow(shadow()).show(ui, |ui| {
+                Frame::none().fill(t.bg_secondary).rounding(8.0).stroke(Stroke::new(1.0_f32, t.border_subtle)).shadow(POPOUT_SHADOW).show(ui, |ui| {
                     ui.set_width(w);
                     ui.set_height(h);
                     let full = Rect::from_min_size(ui.max_rect().min, vec2(w, h));
@@ -1194,22 +1226,26 @@ impl Altair {
         let Some((channel, page)) = self.compose.expression.as_ref().map(|p| (p.channel, p.gif_page)) else { return };
         self.start_gif_search(channel);
         if !self.demo {
-            self.api_get_once("expr:gifcats", GIF_CATEGORIES_PATH);
+            self.api_get_once("expr:gifcats", discord::http::gif_categories_path());
         }
         let frecency_busy = self.api_busy("expr:frecency");
-        let cats: Vec<(String, String)> = match self.api_result("expr:gifcats") {
-            Some(Ok(v)) => v["categories"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|c| Some((c["name"].as_str()?.to_string(), c["src"].as_str()?.to_string())))
-                .filter(|(n, s)| !n.is_empty() && !s.is_empty())
-                .collect(),
-            _ => Vec::new(),
+        let (cats, trending_first): (Vec<(String, String)>, Option<Gif>) = match self.api_result("expr:gifcats") {
+            Some(Ok(v)) => (
+                v["categories"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| Some((c["name"].as_str()?.to_string(), c["src"].as_str()?.to_string())))
+                    .filter(|(n, s)| !n.is_empty() && !s.is_empty())
+                    .collect(),
+                // The "Trending GIFs" tile's clip comes with the categories.
+                Gif::deserialize(&v["gifs"][0]).ok().filter(|g| !g.animated().is_empty()),
+            ),
+            _ => (Vec::new(), None),
         };
         // (A real still, or the clip's first frame: never the whole animation.)
-        let trending_bg = self.gif_trending.as_ref().and_then(|l| l.first()).map(|g| {
-            let tile = Tile::from_gif(g);
+        let trending_bg = trending_first.map(|g| {
+            let tile = Tile::from_gif(&g);
             (tile.still, tile.moving)
         });
         // Discord's "Play GIFs when Discord is focused" (and Altair focused,
@@ -1234,7 +1270,7 @@ impl Altair {
                 row.min.x = br.right() + 6.0;
                 if !searching {
                     let title = if page == GifPage::Favourites { crate::i18n::tr("Favourites") } else { crate::i18n::tr("Trending GIFs") };
-                    let tr = ui.painter().text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, title, strong(15.0), t.header_primary);
+                    let tr = ui.painter().text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, title, bold_font(15.0), t.header_primary);
                     row.min.x = tr.right() + 12.0;
                 }
             }
@@ -1301,8 +1337,10 @@ impl Altair {
                     p.gif_page = next;
                     p.tab_frame = frame;
                 }
-                if next == GifPage::Favourites {
-                    self.want_frecency();
+                match next {
+                    GifPage::Favourites => self.want_frecency(),
+                    GifPage::Trending => self.open_trending_gifs(),
+                    GifPage::Home => {}
                 }
             }
             Some(GifAction::Category(name)) => {
@@ -1338,13 +1376,14 @@ impl Altair {
     /// Every server's stickers you can see (this server first, then in your
     /// server list's order), with Frequently Used on top: Discord's ranking
     /// plus stickers sent from Altair.
-    fn sticker_sections(&self, channel: Id, query: &str) -> Sections<StickerItem> {
+    /// `all`: unavailable ones too (FakeNitro's sticker bypass).
+    fn sticker_sections(&self, channel: Id, query: &str, all: bool) -> Sections<StickerItem> {
         let q = query.trim().to_lowercase();
         let here = self.store.channels.get(&channel).and_then(|c| c.guild_id);
         let total: usize = self.store.guilds.values().map(|g| g.guild.stickers.len()).sum();
         let frecency = self.compose.frecency.as_ref().map(|f| (f.version, f.stickers.len()));
         let recent: &[Id] = self.compose.recent_stickers.as_deref().unwrap_or(&[]);
-        let sig = signature((&q, here, self.store.guilds.len(), self.store.guild_order.len(), total, frecency, recent));
+        let sig = signature((&q, here, self.store.guilds.len(), self.store.guild_order.len(), total, frecency, recent, all));
         cached(&self.ctx, "stickers", sig, || {
             let mut order: Vec<Id> = Vec::with_capacity(self.store.guilds.len());
             order.extend(here);
@@ -1359,7 +1398,7 @@ impl Altair {
             for gid in order {
                 let Some(g) = self.store.guilds.get(&gid) else { continue };
                 let mut items = Vec::new();
-                for s in g.guild.stickers.iter().filter(|s| s.available != Some(false)) {
+                for s in g.guild.stickers.iter().filter(|s| all || s.available != Some(false)) {
                     let item = StickerItem { id: s.id, name: s.name.clone(), format: s.format_type, guild: gid };
                     if q.is_empty() || s.name.to_lowercase().contains(&q) || s.tags.to_lowercase().contains(&q) {
                         items.push(item.clone());
@@ -1394,13 +1433,14 @@ impl Altair {
         let mut search = std::mem::take(&mut p.sticker_search);
         let mut shown = p.sticker_hovered;
         let mut sui = ui.new_child(UiBuilder::new().max_rect(r.search));
-        let (resp, _) = search_field(&mut sui, t, &mut search, "Find the perfect sticker", "stickers", focus);
-        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let (_, enter) = search_field(&mut sui, t, &mut search, "Find the perfect sticker", "stickers", focus);
 
-        let sections = self.sticker_sections(channel, &search);
+        let fake = self.fake_nitro().is_some_and(|o| o.sticker_bypass);
+        let sections = self.sticker_sections(channel, &search, fake);
         let here = self.store.channels.get(&channel).and_then(|c| c.guild_id);
         let nitro = self.store.me.as_ref().and_then(|m| m.premium_type).unwrap_or(0) > 0;
-        let locked = |s: &StickerItem| !nitro && Some(s.guild) != here;
+        // (FakeNitro sends the ones you can't use as links.)
+        let locked = |s: &StickerItem| !fake && !nitro && Some(s.guild) != here;
         // Discord's "Sticker animation" setting: 2 = never.
         let animate = super::sticker_animation() != 2;
         let (mut send, mut hovered) = (None, None);
@@ -1478,15 +1518,25 @@ impl Altair {
     }
 
     fn send_sticker(&mut self, channel: Id, id: Id) {
-        let mut body = json!({ "content": "", "sticker_ids": [id.to_string()], "nonce": Id::from_timestamp_ms(crate::app::now_ms()).0.to_string() });
-        // Replying: the sticker is the reply, like a GIF or text would be.
-        if let Some(r) = self.reply.take_if(|r| r.channel == channel) {
-            body["message_reference"] = json!({ "message_id": r.msg.to_string(), "channel_id": channel.to_string() });
-            if !r.mention {
-                body["allowed_mentions"] = json!({ "parse": ["users", "roles", "everyone"], "replied_user": false });
+        match self.fake_nitro_sticker(channel, id) {
+            // (FakeNitro sent it as a link or a GIF.)
+            Some(true) => {}
+            Some(false) => {
+                self.close_expression();
+                return;
+            }
+            None => {
+                let mut body = json!({ "content": "", "sticker_ids": [id.to_string()], "nonce": Id::from_timestamp_ms(crate::app::now_ms()).0.to_string() });
+                // Replying: the sticker is the reply, like a GIF or text would be.
+                if let Some(r) = self.reply.take_if(|r| r.channel == channel) {
+                    body["message_reference"] = json!({ "message_id": r.msg.to_string(), "channel_id": channel.to_string() });
+                    if !r.mention {
+                        body["allowed_mentions"] = json!({ "parse": ["users", "roles", "everyone"], "replied_user": false });
+                    }
+                }
+                self.api("sticker:send", Method::POST, format!("/channels/{channel}/messages"), Some(body));
             }
         }
-        self.api("sticker:send", Method::POST, format!("/channels/{channel}/messages"), Some(body));
         // Discord only learns what you use from the client: remember it here.
         let list = self.compose.recent_stickers.get_or_insert_with(Vec::new);
         list.retain(|s| *s != id);
@@ -1498,15 +1548,15 @@ impl Altair {
 
     // ---- emoji ------------------------------------------------------------
 
-    /// Frequently Used, every server's emoji (the channel's server first)
-    /// and the Unicode categories, filtered by `query`. Other servers' are
-    /// left out where `rules` hide them.
-    /// Like Discord's: Favourites, Top Emoji in this server (one row), then
-    /// Frequently Used from your frecency settings (emoji you send, or for
-    /// `reacting` the reactions you give), server emoji included.
+    /// Favourites, Top Emoji in this server (one row), Frequently Used,
+    /// every server's emoji (the channel's server first) and the Unicode
+    /// categories; other servers' left out where `rules` hide them. Like
+    /// Discord's: Frequently Used comes from your frecency settings (emoji
+    /// you send, or for `reacting` the reactions you give), server emoji
+    /// included. With a `query`, Discord's search results instead (see
+    /// [`Self::emoji_results`]).
     fn emoji_sections(&self, query: &str, rules: EmojiRules, reacting: bool) -> Sections<EmojiItem> {
-        let q = query.trim().trim_matches(':').to_lowercase();
-        let total: usize = self.store.guilds.values().map(|g| g.guild.emojis.len()).sum();
+        let search = crate::emoji::Search::new(query);
         let tone = crate::emoji::skin_tone();
         let first = rules.here.or(self.current_guild);
         let frecency = self.compose.frecency.as_ref();
@@ -1514,57 +1564,58 @@ impl Altair {
         // (The minute: rankings age with the clock.)
         let minute = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60);
         let used = (frecency.map(|f| f.version), self.compose.emoji_pending.len(), top.len(), minute);
-        let sig = signature((&q, first, rules, self.store.guilds.len(), self.store.guild_order.len(), total, &self.frequent, tone, reacting, used));
+        let sig = signature((query, first, rules, self.store.guilds.len(), self.store.guild_order.len(), self.store.emoji_rev, &self.frequent, tone, reacting, used));
         cached(&self.ctx, "emoji", sig, || {
+            if let Some(search) = &search {
+                return self.emoji_results(search, rules, reacting, first, tone, minute * 60_000);
+            }
             let mut sections = Vec::new();
-            if q.is_empty() {
-                // Server emoji by ID, wherever you share a server with them.
-                let custom = |id: Id| -> Option<EmojiItem> {
-                    self.store.guilds.iter().find_map(|(gid, g)| {
-                        let e = g.guild.emojis.iter().find(|e| e.id == Some(id) && e.available != Some(false))?;
-                        let locked = match rules.access(*gid, e.animated, e.managed) {
-                            EmojiAccess::Usable => false,
-                            EmojiAccess::Locked => true,
-                            EmojiAccess::Hidden => return None,
-                        };
-                        Some(EmojiItem::Custom { id, name: e.name.clone()?, animated: e.animated, locked })
-                    })
-                };
-                // A key from Discord's lists: a server emoji's ID or a Unicode name.
-                let item = |key: &str| -> Option<EmojiItem> {
-                    match key.parse::<u64>() {
-                        Ok(id) if id > 1 << 32 => custom(Id(id)),
-                        _ => {
-                            let e = super::emoji_frecency::unicode_from_key(key)?;
-                            Some(EmojiItem::Unicode { emoji: Cow::Owned(e), name: Cow::Owned(key.to_string()) })
-                        }
-                    }
-                };
-                if let Some(f) = frecency.filter(|f| !f.favorite_emoji.is_empty()) {
-                    let items: Vec<EmojiItem> = f.favorite_emoji.iter().filter_map(|k| item(k)).collect();
-                    if !items.is_empty() {
-                        sections.push(Section { key: 1 << 62, title: crate::i18n::tr("Favourites").into(), badge: Badge::Favourite, guild: None, locked: false, items });
+            // Server emoji by ID, wherever you share a server with them.
+            let custom = |id: Id| -> Option<EmojiItem> {
+                self.store.guilds.iter().find_map(|(gid, g)| {
+                    let e = g.guild.emojis.iter().find(|e| e.id == Some(id) && (e.available != Some(false) || rules.fake))?;
+                    let locked = match rules.access(*gid, e.animated, e.managed) {
+                        EmojiAccess::Usable => false,
+                        EmojiAccess::Locked => true,
+                        EmojiAccess::Hidden => return None,
+                    };
+                    Some(EmojiItem::Custom { id, name: e.name.clone()?, animated: e.animated, locked })
+                })
+            };
+            // A key from Discord's lists: a server emoji's ID or a Unicode name.
+            let item = |key: &str| -> Option<EmojiItem> {
+                match key.parse::<u64>() {
+                    Ok(id) if id > 1 << 32 => custom(Id(id)),
+                    _ => {
+                        let e = super::emoji_frecency::unicode_from_key(key)?;
+                        Some(EmojiItem::Unicode { emoji: Cow::Owned(e), name: Cow::Owned(key.to_string()) })
                     }
                 }
-                if let Some(g) = first.and_then(|g| self.store.guilds.get(&g)).filter(|_| !reacting || !top.is_empty()) {
-                    // (One row, as Discord shows: nine.)
-                    let items: Vec<EmojiItem> = top.iter().filter_map(|id| custom(*id)).take(9).collect();
-                    if !items.is_empty() {
-                        sections.push(Section { key: (1 << 62) + 1, title: crate::i18n::trf("Top Emoji in {name}", &[("name", &g.guild.name)]), badge: guild_badge(&g.guild), guild: Some(g.guild.id), locked: false, items });
-                    }
-                }
-                let items: Vec<EmojiItem> = match frecency {
-                    Some(f) => {
-                        let now = minute * 60_000;
-                        let keys = if reacting { f.frequent_reactions(now) } else { f.frequent_emoji(now) };
-                        keys.iter().filter_map(|k| item(k)).collect()
-                    }
-                    // (Until Discord's lists arrive, or in the demo: the local one.)
-                    None => self.frequent.iter().map(|e| EmojiItem::Unicode { emoji: Cow::Owned(e.clone()), name: Cow::Borrowed(unicode_name(e)) }).collect(),
-                };
+            };
+            if let Some(f) = frecency.filter(|f| !f.favorite_emoji.is_empty()) {
+                let items: Vec<EmojiItem> = f.favorite_emoji.iter().filter_map(|k| item(k)).collect();
                 if !items.is_empty() {
-                    sections.push(Section { key: 0, title: crate::i18n::tr("Frequently Used").into(), badge: Badge::Recent, guild: None, locked: false, items });
+                    sections.push(Section { key: 1 << 62, title: crate::i18n::tr("Favourites").into(), badge: Badge::Favourite, guild: None, locked: false, items });
                 }
+            }
+            if let Some(g) = first.and_then(|g| self.store.guilds.get(&g)).filter(|_| !reacting || !top.is_empty()) {
+                // (One row, as Discord shows: nine.)
+                let items: Vec<EmojiItem> = top.iter().filter_map(|id| custom(*id)).take(9).collect();
+                if !items.is_empty() {
+                    sections.push(Section { key: (1 << 62) + 1, title: crate::i18n::trf("Top Emoji in {name}", &[("name", &g.guild.name)]), badge: guild_badge(&g.guild), guild: Some(g.guild.id), locked: false, items });
+                }
+            }
+            let items: Vec<EmojiItem> = match frecency {
+                Some(f) => {
+                    let now = minute * 60_000;
+                    let keys = if reacting { f.frequent_reactions(now) } else { f.frequent_emoji(now) };
+                    keys.iter().filter_map(|k| item(k)).collect()
+                }
+                // (Until Discord's lists arrive, or in the demo: the local one.)
+                None => self.frequent.iter().map(|e| EmojiItem::Unicode { emoji: Cow::Owned(e.clone()), name: Cow::Borrowed(unicode_name(e)) }).collect(),
+            };
+            if !items.is_empty() {
+                sections.push(Section { key: 0, title: crate::i18n::tr("Frequently Used").into(), badge: Badge::Recent, guild: None, locked: false, items });
             }
             let mut guilds = self.store.guild_order.clone();
             if let Some(g) = first {
@@ -1577,7 +1628,7 @@ impl Altair {
                     .guild
                     .emojis
                     .iter()
-                    .filter(|e| e.available != Some(false))
+                    .filter(|e| e.available != Some(false) || rules.fake)
                     .filter_map(|e| {
                         let (id, name) = (e.id?, e.name.as_ref()?);
                         let locked = match rules.access(gid, e.animated, e.managed) {
@@ -1585,7 +1636,7 @@ impl Altair {
                             EmojiAccess::Locked => true,
                             EmojiAccess::Hidden => return None,
                         };
-                        (q.is_empty() || name.to_lowercase().contains(&q)).then(|| EmojiItem::Custom { id, name: name.clone(), animated: e.animated, locked })
+                        Some(EmojiItem::Custom { id, name: name.clone(), animated: e.animated, locked })
                     })
                     .collect();
                 if !items.is_empty() {
@@ -1596,8 +1647,6 @@ impl Altair {
             for (ci, (cat, list)) in CATEGORIES.iter().enumerate() {
                 let items: Vec<EmojiItem> = list
                     .iter()
-                    // (By name, another shortcode, or a describing word.)
-                    .filter(|(e, n)| q.is_empty() || crate::emoji::search_rank(e, n, &q).is_some())
                     // (In the picker's skin tone, where the emoji has tones.)
                     .map(|(e, n)| EmojiItem::Unicode { emoji: Cow::Borrowed(crate::emoji::toned(e, tone).unwrap_or(*e)), name: Cow::Borrowed(*n) })
                     .collect();
@@ -1609,9 +1658,75 @@ impl Altair {
         })
     }
 
+    /// Discord's emoji search results: every emoji whose names (or for a
+    /// standard one, its describing words) contain the query, in one block
+    /// without a header, best first (see [`crate::emoji::Search::score`]),
+    /// then those that need Nitro here under "Available with Nitro". Emoji
+    /// `rules` hide aren't offered.
+    fn emoji_results(&self, search: &crate::emoji::Search, rules: EmojiRules, reacting: bool, first: Option<Id>, tone: u8, now: u64) -> Vec<Section<EmojiItem>> {
+        // How much you use an emoji (a server emoji's ID or a Unicode name).
+        let frecency = self.compose.frecency.as_ref();
+        let most = frecency.and_then(|f| f.reaction_emoji.values().map(|u| u.total).max()).unwrap_or(0);
+        let used = |key: &str| -> Option<f64> {
+            let f = frecency?;
+            if reacting {
+                f.reaction_emoji.get(key).map(|u| u.reaction_frecency(now, most))
+            } else {
+                f.emoji.get(key).map(|u| u.frecency(now))
+            }
+        };
+        let mut usable: Vec<(f64, EmojiItem)> = Vec::new();
+        let mut locked = Vec::new();
+        let mut guilds = self.store.guild_order.clone();
+        if let Some(g) = first {
+            guilds.retain(|x| *x != g);
+            guilds.insert(0, g);
+        }
+        for gid in guilds {
+            let Some(g) = self.store.guilds.get(&gid) else { continue };
+            for e in g.guild.emojis.iter().filter(|e| e.available != Some(false) || rules.fake) {
+                let (Some(id), Some(name)) = (e.id, e.name.as_ref()) else { continue };
+                if !search.matches(name) {
+                    continue;
+                }
+                let score = search.score(name, used(&id.to_string()));
+                match rules.access(gid, e.animated, e.managed) {
+                    EmojiAccess::Usable => usable.push((score, EmojiItem::Custom { id, name: name.clone(), animated: e.animated, locked: false })),
+                    EmojiAccess::Locked => locked.push((score, EmojiItem::Custom { id, name: name.clone(), animated: e.animated, locked: true })),
+                    EmojiAccess::Hidden => {}
+                }
+            }
+        }
+        for (e, n) in CATEGORIES.iter().flat_map(|(_, list)| list.iter()).filter(|(e, n)| search.matches_standard(e, n)) {
+            // (In the picker's skin tone, where the emoji has tones.)
+            let item = EmojiItem::Unicode { emoji: Cow::Borrowed(crate::emoji::toned(e, tone).unwrap_or(*e)), name: Cow::Borrowed(*n) };
+            usable.push((search.score(n, used(n)), item));
+        }
+        // Best first, then by name (a stable sort: ties keep this order).
+        let ranked = |mut list: Vec<(f64, EmojiItem)>| -> Vec<EmojiItem> {
+            list.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.name().cmp(b.1.name())));
+            list.into_iter().map(|(_, e)| e).collect()
+        };
+        let mut sections = Vec::new();
+        if !usable.is_empty() {
+            sections.push(Section { key: SEARCH_RESULTS, title: String::new(), badge: Badge::None, guild: None, locked: false, items: ranked(usable) });
+        }
+        if !locked.is_empty() {
+            sections.push(Section { key: SEARCH_LOCKED, title: crate::i18n::tr("Available with Nitro").into(), badge: Badge::Nitro, guild: None, locked: true, items: ranked(locked) });
+        }
+        sections
+    }
+
+    /// The server a server emoji comes from.
+    fn emoji_guild(&self, e: &EmojiItem) -> Option<Id> {
+        let EmojiItem::Custom { id, .. } = e else { return None };
+        self.store.guilds.iter().find(|(_, g)| g.guild.emojis.iter().any(|x| x.id == Some(*id))).map(|(gid, _)| *gid)
+    }
+
     /// The emoji picker's search box, rail, grid and footer in `r` (the
     /// Emoji tab, and the reaction picker on its own) for an emoji going to
-    /// `channel`. Returns a pick, and whether Shift was held (pick several).
+    /// `channel` (`reacting`: for a reaction, ranked by the reactions you
+    /// give). Returns a pick, and whether Shift was held (pick several).
     /// Emoji that need Nitro there show a lock and can't be picked (Discord
     /// opens a Nitro ad instead; Altair doesn't copy that).
     #[allow(clippy::too_many_arguments)]
@@ -1621,7 +1736,8 @@ impl Altair {
         t: &Theme,
         r: &PanelRects,
         salt: &str,
-        channel: Option<Id>,
+        rules: EmojiRules,
+        reacting: bool,
         search: &mut String,
         shown: &mut Option<(String, String, Option<Id>)>,
         hint: &str,
@@ -1630,9 +1746,8 @@ impl Altair {
         // Discord's skin tone button: 38 px, 12 px right of the search box.
         let tone_button = Rect::from_center_size(pos2(r.search.right() - 19.0, r.search.center().y), vec2(38.0, 38.0));
         let mut sui = ui.new_child(UiBuilder::new().max_rect(r.search.with_max_x(tone_button.left() - 12.0)));
-        let (resp, _) = search_field(&mut sui, t, search, hint, salt, focus);
-        let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let sections = self.emoji_sections(search, self.emoji_rules(channel), salt == "react");
+        let (changed, enter) = search_field(&mut sui, t, search, hint, salt, focus);
+        let sections = self.emoji_sections(search, rules, reacting);
         let (mut picked, mut hovered, mut anim_now) = (None, None, None);
         if sections.is_empty() {
             centred_note(ui, t, r.body, crate::i18n::tr("No emoji match that search."));
@@ -1645,7 +1760,8 @@ impl Altair {
             let mut rui = ui.new_child(UiBuilder::new().max_rect(rail_r));
             // (The "standard emoji" button below the rail was pressed last frame.)
             let pending: Option<usize> = ui.ctx().data_mut(|d| d.remove_temp(mem.with("jump")));
-            let jump = rail(&mut rui, t, mem.with("rail"), &sections, active).or(pending);
+            // (A new search starts at the best answer, at the top.)
+            let jump = rail(&mut rui, t, mem.with("rail"), &sections, active).or(pending).or(changed.then_some(0));
             let cols = ((grid_r.width() / CELL).floor() as usize).max(6);
             let layout = grid_layout(&sections, grid_r.width(), cols, &collapsed);
             let mut gui = ui.new_child(UiBuilder::new().max_rect(grid_r));
@@ -1657,7 +1773,9 @@ impl Altair {
                 let mut uri = e.still();
                 if resp.hovered() {
                     ui.painter().rect_filled(cell, 4.0, t.bg_hover);
-                    hovered = Some((uri.clone(), e.label(), section.guild));
+                    // (Search results mix servers: the emoji's own then.)
+                    let from = section.guild.or_else(|| self.emoji_guild(e).filter(|_| matches!(section.key, SEARCH_RESULTS | SEARCH_LOCKED)));
+                    hovered = Some((uri.clone(), e.label(), from));
                     if let Some(key) = e.moving() {
                         if let Some(f) = playing(ui, &key) {
                             uri = f;
@@ -1704,7 +1822,7 @@ impl Altair {
         skin_tone_selector(ui, t, tone_button, salt);
         // Discord's button under the rail: straight to the standard emoji,
         // however many servers' emoji come before them.
-        let standard = sections.iter().position(|s| s.guild.is_none() && s.key != 0);
+        let standard = sections.iter().position(|s| matches!(s.badge, Badge::Emoji(_)));
         if let Some(first) = standard {
             let br = Rect::from_min_size(pos2(r.footer.left(), r.footer.top()), vec2(RAIL - 1.0, r.footer.height()));
             let resp = ui.interact(br, egui::Id::new(("expr_emoji_standard", salt)), Sense::click());
@@ -1723,7 +1841,8 @@ impl Altair {
         let channel = p.channel;
         let mut search = std::mem::take(&mut p.emoji_search);
         let mut shown = p.emoji_hovered.take();
-        let picked = self.emoji_panel(ui, t, r, "expr", Some(channel), &mut search, &mut shown, "Find the perfect emoji", focus);
+        let rules = self.message_emoji_rules(Some(channel));
+        let picked = self.emoji_panel(ui, t, r, "expr", rules, false, &mut search, &mut shown, "Find the perfect emoji", focus);
         if let Some(p) = self.compose.expression.as_mut() {
             p.emoji_search = search;
             p.emoji_hovered = shown;

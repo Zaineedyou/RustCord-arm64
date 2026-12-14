@@ -6,7 +6,7 @@ use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player as
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub fn is_audio(filename: &str, content_type: Option<&str>) -> bool {
     if content_type.is_some_and(|c| c.starts_with("audio/")) {
@@ -151,9 +151,23 @@ pub struct Playing {
     pub duration: Option<Duration>,
 }
 
+/// The speakers are let go this long after the last sound stopped: an open
+/// output keeps an audio thread mixing silence for as long as it is open.
+const OUTPUT_IDLE: Duration = Duration::from_secs(30);
+/// Downloaded audio files kept, in all (besides the one playing).
+const CACHE_BYTES: usize = 32 << 20;
+
 #[derive(Default)]
 pub struct AudioPlayer {
     output: Option<MixerDeviceSink>,
+    /// Sounds started and left to play out (cues, the soundboard): kept to
+    /// know when the output falls quiet.
+    effects: Vec<Sink>,
+    /// Since when nothing has played (see [`OUTPUT_IDLE`]).
+    quiet_since: Option<Instant>,
+    /// A track that sat paused when the speakers were closed: (url, where it
+    /// was, its length). It shows there and plays on from there.
+    parked: Option<(String, Duration, Option<Duration>)>,
     pub current: Option<Playing>,
     /// Downloaded files by URL.
     pub cache: HashMap<String, Arc<[u8]>>,
@@ -325,7 +339,10 @@ impl AudioPlayer {
                 duration: p.duration,
             },
             Some(p) => TrackState { playing: false, loading, position: Duration::ZERO, duration: p.duration },
-            None => TrackState { playing: false, loading, position: Duration::ZERO, duration: None },
+            None => match self.parked.as_ref().filter(|(u, _, _)| u == url) {
+                Some(&(_, position, duration)) => TrackState { playing: false, loading, position, duration },
+                None => TrackState { playing: false, loading, position: Duration::ZERO, duration: None },
+            },
         }
     }
 
@@ -356,6 +373,10 @@ impl AudioPlayer {
         sink.set_volume(if self.muted { 0.0 } else { 1.0 });
         sink.append(source);
         sink.play(); // force start - connect_new can leave it paused on first open
+        // Parked when the speakers closed: on from where it was.
+        if let Some((_, at, _)) = self.parked.take().filter(|(u, _, _)| u == url) {
+            let _ = sink.try_seek(at);
+        }
 
         self.current = Some(Playing {
             url: url.to_string(),
@@ -365,6 +386,8 @@ impl AudioPlayer {
         if let Some((_, fraction)) = self.start_at.take().filter(|(u, _)| u == url) {
             self.seek(url, fraction);
         }
+        // The track switched from may have been the one over budget.
+        self.trim_cache(None);
         Ok(())
     }
 
@@ -388,11 +411,21 @@ impl AudioPlayer {
     /// Remember a downloaded audio file. Only the last few are kept: each
     /// is the whole file, and they used to pile up for the whole session.
     pub fn remember(&mut self, url: String, bytes: Arc<[u8]>) {
-        if self.cache.len() >= 3 {
-            let playing = self.current.as_ref().map(|p| p.url.clone());
-            self.cache.retain(|u, _| Some(u) == playing.as_ref());
-        }
+        let new = url.clone();
         self.cache.insert(url, bytes);
+        self.trim_cache(Some(&new));
+    }
+
+    /// Over three files or [`CACHE_BYTES`]: keep only the one playing (or
+    /// parked) and `new` (about to play, however big).
+    fn trim_cache(&mut self, new: Option<&str>) {
+        let kept: usize = self.cache.values().map(|b| b.len()).sum();
+        if self.cache.len() <= 3 && kept <= CACHE_BYTES {
+            return;
+        }
+        let playing = self.current.as_ref().map(|p| p.url.as_str()).or(self.parked.as_ref().map(|(u, _, _)| u.as_str()));
+        let keep = |u: &str| Some(u) == playing || Some(u) == new;
+        self.cache.retain(|u, _| keep(u));
     }
 
     /// Play/pause. Returns `Some(url)` if the bytes still need downloading.
@@ -416,6 +449,12 @@ impl AudioPlayer {
 
     pub fn seek(&mut self, url: &str, fraction: f32) {
         let fraction = fraction.clamp(0.0, 1.0);
+        // Parked (the speakers closed while it sat paused): it moves there
+        // and stays paused, as a paused track does.
+        if let Some((_, at, Some(d))) = self.parked.as_mut().filter(|(u, _, _)| u == url) {
+            *at = d.mul_f32(fraction);
+            return;
+        }
 
         // track already ended: the sink is empty and seeking it does nothing, so start it again first (same as pressing play on a finished track)
         let ended = self.current.as_ref().is_some_and(|p| p.url == url && p.sink.empty());
@@ -459,7 +498,7 @@ impl AudioPlayer {
                 let sink = Sink::connect_new(output.mixer());
                 sink.set_volume(volume.clamp(0.0, 2.0));
                 sink.append(source);
-                sink.detach();
+                self.effects.push(sink);
             }
             Err(e) => {
                 let magic: String = bytes.iter().take(12).map(|b| if b.is_ascii_graphic() { *b as char } else { '.' }).collect();
@@ -531,7 +570,7 @@ impl AudioPlayer {
         let sink = Sink::connect_new(output.mixer());
         sink.set_volume(cue.gain(volume));
         sink.append(decoder);
-        sink.detach();
+        self.effects.push(sink);
     }
 
     /// The looping call sound that should be playing now (`None`: silence). Cheap to call
@@ -555,6 +594,34 @@ impl AudioPlayer {
         sink.set_volume(cue.gain(volume));
         sink.append(decoder.repeat_infinite());
         self.ring = Some((cue, sink));
+    }
+
+    /// Close the speakers once nothing has played for [`OUTPUT_IDLE`]
+    /// (`others`: something else plays through them, a video's sound, or a
+    /// call is on and its sounds come often). The next sound opens them
+    /// again. A track left paused is parked: it still shows where it was,
+    /// and plays on from there. Returns how long until it should be looked
+    /// at again.
+    pub fn release_idle_output(&mut self, others: bool) -> Option<Duration> {
+        self.effects.retain(|s| !s.empty());
+        let playing = self.current.as_ref().is_some_and(|p| !p.sink.empty() && !p.sink.is_paused());
+        let busy = others || playing || self.ring.is_some() || !self.effects.is_empty() || self.waiting_for.is_some();
+        if self.output.is_none() || busy {
+            self.quiet_since = None;
+            return None;
+        }
+        let quiet = self.quiet_since.get_or_insert_with(Instant::now).elapsed();
+        if quiet < OUTPUT_IDLE {
+            return Some(OUTPUT_IDLE - quiet);
+        }
+        if let Some(p) = self.current.take_if(|p| !p.sink.empty()) {
+            // Paused: parked here, and played on from here (see `start`).
+            self.parked = Some((p.url, p.sink.get_pos(), p.duration));
+        }
+        self.output = None;
+        self.quiet_since = None;
+        log::info!("audio: quiet for {} s, speakers closed", OUTPUT_IDLE.as_secs());
+        None
     }
 }
 

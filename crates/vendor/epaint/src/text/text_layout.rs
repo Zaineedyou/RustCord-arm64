@@ -1187,26 +1187,10 @@ fn tessellate_glyphs(point_scale: PointScale, job: &LayoutJob, row: &Row, mesh: 
 
                 let top_offset = rect.height() * 0.25 * Vec2::X;
 
-                mesh.vertices.push(Vertex {
-                    pos: rect.left_top() + top_offset,
-                    uv: uv.left_top(),
-                    color,
-                });
-                mesh.vertices.push(Vertex {
-                    pos: rect.right_top() + top_offset,
-                    uv: uv.right_top(),
-                    color,
-                });
-                mesh.vertices.push(Vertex {
-                    pos: rect.left_bottom(),
-                    uv: uv.left_bottom(),
-                    color,
-                });
-                mesh.vertices.push(Vertex {
-                    pos: rect.right_bottom(),
-                    uv: uv.right_bottom(),
-                    color,
-                });
+                mesh.vertices.push(Vertex::new(rect.left_top() + top_offset, uv.left_top(), color));
+                mesh.vertices.push(Vertex::new(rect.right_top() + top_offset, uv.right_top(), color));
+                mesh.vertices.push(Vertex::new(rect.left_bottom(), uv.left_bottom(), color));
+                mesh.vertices.push(Vertex::new(rect.right_bottom(), uv.right_bottom(), color));
             } else {
                 mesh.add_rect_with_uv(rect, uv, color);
             }

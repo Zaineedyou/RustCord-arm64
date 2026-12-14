@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use crate::app::Altair;
 use crate::diagnostics::ProcessInfo;
-use crate::style::{medium, overlay, Theme};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontFamily, FontId, Rect, RichText, Sense, Shape, Stroke, Ui};
+use crate::style::{bold_font, medium, overlay, Theme};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Shape, Stroke, Ui};
 
 /// How much history the graphs show: a sample a second.
 const HISTORY: usize = 60;
@@ -33,10 +33,6 @@ const MONITOR: &str = if cfg!(windows) {
 } else {
     "your system monitor"
 };
-
-fn strong(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(crate::style::BOLD.into()))
-}
 
 #[derive(Default)]
 pub struct ProcessViewer {
@@ -124,7 +120,7 @@ impl ProcessViewer {
 /// A figure with its label under it, in a tile.
 fn tile(ui: &mut Ui, t: &Theme, rect: Rect, value: &str, label: &str, hint: &str) {
     ui.painter().rect(rect, 8.0, overlay(0.06), Stroke::new(1.0_f32, t.border_subtle));
-    ui.painter().text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_CENTER, value, strong(22.0), t.header_primary);
+    ui.painter().text(pos2(rect.left() + 14.0, rect.top() + 26.0), Align2::LEFT_CENTER, value, bold_font(22.0), t.header_primary);
     ui.painter().text(pos2(rect.left() + 14.0, rect.top() + 52.0), Align2::LEFT_CENTER, crate::i18n::tr(label), medium(13.0), t.text_muted);
     ui.interact(rect, ui.id().with(("pv_tile", label)), Sense::hover()).on_hover_text(crate::i18n::tr(hint));
 }
@@ -169,7 +165,7 @@ impl Altair {
         ui.ctx().request_repaint_after(SAMPLE_EVERY);
         let pv = &self.process_viewer;
 
-        ui.label(RichText::new(crate::i18n::tr("Process Viewer")).font(strong(20.0)).color(t.header_primary));
+        ui.label(RichText::new(crate::i18n::tr("Process Viewer")).font(bold_font(20.0)).color(t.header_primary));
         ui.add_space(4.0);
         ui.add(egui::Label::new(RichText::new(crate::i18n::tr("What Altair is using right now: its own process and any helpers it has started. Updated every second while this page is open.")).size(14.0).color(t.text_muted)).wrap());
         ui.add_space(16.0);
@@ -208,17 +204,17 @@ impl Altair {
         ui.add_space(20.0);
 
         // ---- the processes ----
-        ui.label(RichText::new(crate::i18n::tr("Processes")).font(strong(16.0)).color(t.header_primary));
+        ui.label(RichText::new(crate::i18n::tr("Processes")).font(bold_font(16.0)).color(t.header_primary));
         ui.add_space(8.0);
         // Columns: name (the rest), then right-aligned figures.
         let columns = [("PID", 70.0), ("Processor", 86.0), ("Memory", 92.0), ("Threads", 72.0)];
         let figures: f32 = columns.iter().map(|c| c.1).sum();
         let (head, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-        ui.painter().text(pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Name"), strong(12.0), t.text_muted);
+        ui.painter().text(pos2(head.left() + 12.0, head.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Name"), bold_font(12.0), t.text_muted);
         let mut x = head.right() - 12.0 - figures;
         for (label, w) in columns {
             x += w;
-            ui.painter().text(pos2(x, head.center().y), Align2::RIGHT_CENTER, crate::i18n::tr(label), strong(12.0), t.text_muted);
+            ui.painter().text(pos2(x, head.center().y), Align2::RIGHT_CENTER, crate::i18n::tr(label), bold_font(12.0), t.text_muted);
         }
         ui.painter().hline(head.x_range(), head.bottom(), Stroke::new(1.0_f32, t.border_subtle));
         for (i, p) in pv.processes.iter().enumerate() {
@@ -248,7 +244,7 @@ impl Altair {
 
         // ---- Altair itself, in more detail ----
         if let Some(me) = pv.processes.first() {
-            ui.label(RichText::new(crate::i18n::tr("Altair in detail")).font(strong(16.0)).color(t.header_primary));
+            ui.label(RichText::new(crate::i18n::tr("Altair in detail")).font(bold_font(16.0)).color(t.header_primary));
             ui.add_space(8.0);
             let up = ui.input(|i| i.time) as u64;
             let uptime = if up >= 3600 {
@@ -280,9 +276,7 @@ impl Altair {
         // ---- hand memory back ----
         let mut free = false;
         ui.horizontal(|ui| {
-            ui.spacing_mut().button_padding = vec2(14.0, 4.0);
-            let button =egui::Button::new(RichText::new(crate::i18n::tr("Free unused memory")).font(medium(14.0)).color(t.header_primary)).fill(overlay(0.12)).rounding(8.0).min_size(vec2(0.0, 32.0));
-            free = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+            free = super::button::Button::secondary("Free unused memory").size(super::button::Size::Sm).show(ui, t).clicked();
             ui.add_space(8.0);
             if let Some((freed, _)) = pv.freed.filter(|(_, at)| at.elapsed() < Duration::from_secs(8)) {
                 let text = if freed > 0 { crate::i18n::trf("Handed {freed} MB back to {system}.", &[("freed", &freed), ("system", &crate::i18n::tr(SYSTEM))]) } else { crate::i18n::tr("Nothing more to hand back.").to_string() };

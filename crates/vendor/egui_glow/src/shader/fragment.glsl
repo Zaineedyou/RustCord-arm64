@@ -10,9 +10,15 @@ uniform float u_font;
 // Altair: (the width of a font texel, the v where the glyph rows start).
 uniform vec2 u_font_texel;
 
+// RustCord: physical pixels per point, for GpuShape edges.
+uniform float u_pixels_per_point;
+
 #if NEW_SHADER_INTERFACE
     in vec4 v_rgba_in_gamma;
     in vec2 v_tc;
+    in vec2 v_shape_pos;
+    in vec4 v_shape;
+    in float v_shape_kind;
     #if DUAL_SOURCE
         // The second output is how much of the background each colour
         // channel loses (dual-source blending), which LCD text needs.
@@ -27,7 +33,75 @@ uniform vec2 u_font_texel;
 #else
     varying vec4 v_rgba_in_gamma;
     varying vec2 v_tc;
+    varying vec2 v_shape_pos;
+    varying vec4 v_shape;
+    varying float v_shape_kind;
 #endif
+
+// -----------------------------------------------
+// RustCord: GpuShapes (rounded rectangles, their outlines and shadows; see
+// epaint's mesh.rs), drawn per pixel instead of tessellated.
+
+// Signed distance (points) from a rounded rectangle's edge, negative inside.
+float rounded_box_distance(vec2 p, vec2 half_size, float radius) {
+    vec2 q = abs(p) - half_size + vec2(radius);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// The error function, to within 5e-4 (Abramowitz and Stegun 7.1.27).
+vec2 erf2(vec2 x) {
+    vec2 s = sign(x);
+    vec2 a = abs(x);
+    vec2 t = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    t *= t;
+    return s - s / (t * t);
+}
+
+float gaussian(float x, float sigma) {
+    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066283 * sigma);
+}
+
+// A rounded rectangle blurred by a Gaussian (CSS box-shadow: sigma is half
+// the blur radius), after Evan Wallace's "fast rounded rectangle shadows":
+// exact across each row, four samples down the blur.
+float shadow_row(float x, float y, float sigma, float radius, vec2 half_size) {
+    float delta = min(half_size.y - radius - abs(y), 0.0);
+    float curved = half_size.x - radius + sqrt(max(0.0, radius * radius - delta * delta));
+    vec2 integral = 0.5 + 0.5 * erf2((x + vec2(-curved, curved)) * (0.70710678 / sigma));
+    return integral.y - integral.x;
+}
+
+float rounded_box_shadow(vec2 p, vec2 half_size, float radius, float sigma) {
+    float start = clamp(-3.0 * sigma, p.y - half_size.y, p.y + half_size.y);
+    float end = clamp(3.0 * sigma, p.y - half_size.y, p.y + half_size.y);
+    // (Not called `step`: that is a built-in function's name.)
+    float dy = (end - start) / 4.0;
+    float y = start + dy * 0.5;
+    float value = 0.0;
+    for (int i = 0; i < 4; i++) {
+        value += shadow_row(p.x, p.y - y, sigma, radius, half_size) * gaussian(y, sigma) * dy;
+        y += dy;
+    }
+    return value;
+}
+
+// How much of this pixel the GpuShape covers. Edges fade over one pixel,
+// centred on the edge, as egui's feathering does.
+float gpu_shape_coverage() {
+    vec2 half_size = v_shape.xy;
+    float radius = v_shape.z;
+    float param = v_shape.w;
+    if (v_shape_kind > 2.5) {
+        return rounded_box_shadow(v_shape_pos, half_size, radius, param);
+    }
+    float d = rounded_box_distance(v_shape_pos, half_size, radius) * u_pixels_per_point;
+    float inside = clamp(0.5 - d, 0.0, 1.0);
+    if (v_shape_kind > 1.5) {
+        // The outline: from the edge out to `param` points outside it.
+        return clamp(0.5 - d + param * u_pixels_per_point, 0.0, 1.0) - inside;
+    }
+    return inside;
+}
 
 // -----------------------------------------------
 // Adapted from
@@ -90,6 +164,9 @@ void main() {
 
     // We multiply the colors in gamma space, because that's the only way to get text to look right.
     vec4 frag_color_gamma = v_rgba_in_gamma * texture_in_gamma;
+    if (v_shape_kind > 0.5) {
+        frag_color_gamma *= gpu_shape_coverage();
+    }
     vec3 blend = vec3(frag_color_gamma.a);
 
     // Altair: glyph images have three texels per pixel, one per LCD

@@ -5,7 +5,7 @@
 //! `PATCH /users/@me/relationships/{id} {"nickname": …}`.
 
 use crate::app::Altair;
-use crate::style::{icon, icon_font, medium, overlay, rgba};
+use crate::style::{bold_font, icon, icon_font, medium, overlay, rgba};
 use discord::model::{Id, User};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Margin, Rect, Sense, Stroke, TextEdit};
 use serde_json::{json, Value};
@@ -89,7 +89,7 @@ impl Altair {
             let (r, _) = ui.allocate_exact_size(vec2(W, h), Sense::hover());
             let left = r.left() + 24.0;
             let title = crate::i18n::tr(if dialog.had { TITLE_CHANGE } else { TITLE_ADD });
-            ui.painter().text(pos2(left, r.top() + 36.0), Align2::LEFT_CENTER, title, super::guild_pages::strong(20.0), t.header_primary);
+            ui.painter().text(pos2(left, r.top() + 36.0), Align2::LEFT_CENTER, title, bold_font(20.0), t.header_primary);
 
             let x = Rect::from_min_size(pos2(r.right() - 8.0 - 40.0, r.top() + 8.0), vec2(40.0, 40.0));
             let xr = ui.interact(x, egui::Id::new("friend_nickname_close"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);

@@ -5,7 +5,7 @@
 use crate::app::Altair;
 use crate::style::{bold, icon, Theme};
 use discord::model::Id;
-use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Frame, Key, Layout, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke, Ui};
+use eframe::egui::{self, pos2, vec2, Align, Align2, FontId, Frame, Key, Layout, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke, Ui};
 use reqwest::Method;
 use serde_json::{json, Value};
 
@@ -70,10 +70,7 @@ impl Altair {
         let mut open: Option<Value> = None;
         let mut add = false;
         let screen = ctx.screen_rect();
-        egui::Area::new(egui::Id::new("app_directory_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(150));
-        });
+        crate::style::backdrop(ctx, "app_directory_dim", Order::Foreground, 150);
         let size = vec2((screen.width() - 96.0).clamp(360.0, 860.0), (screen.height() - 96.0).clamp(300.0, 720.0));
         let area = egui::Area::new(state_id()).order(Order::Tooltip).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
             Frame::none()
@@ -86,11 +83,11 @@ impl Altair {
                     ui.set_height(size.y);
                     ui.horizontal(|ui| {
                         if dir.app.is_some() {
-                            back |= ui.add(egui::Button::new(RichText::new(icon::BACK).font(crate::style::icon_font(16.0)).color(t.interactive_normal)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                            back |= super::button::icon_button(ui, &t, icon::BACK, super::button::Size::Sm, "Back").clicked();
                         }
                         ui.label(bold(crate::i18n::tr("App Directory")).size(20.0).color(t.header_primary));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            close |= ui.add(egui::Button::new(RichText::new(icon::CLOSE).font(crate::style::icon_font(15.0)).color(t.interactive_normal)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                            close |= super::button::icon_button(ui, &t, icon::CLOSE, super::button::Size::Sm, "Close").clicked();
                         });
                     });
                     ui.add_space(14.0);
@@ -258,10 +255,7 @@ fn app_page(ui: &mut Ui, t: &Theme, app: &Value, can_add: bool, busy: bool) -> b
             }
             ui.add_space(6.0);
             if can_add {
-                let label = crate::i18n::tr(if busy { "Adding…" } else { "Add App" });
-                add = ui
-                    .add_enabled(!busy, egui::Button::new(bold(label).size(14.0).color(Color32::WHITE)).fill(t.accent).rounding(8.0).min_size(vec2(110.0, 36.0)))
-                    .clicked();
+                add = super::button::Button::primary(if busy { "Adding…" } else { "Add App" }).enabled(!busy).show(ui, t).clicked();
             }
         });
     });

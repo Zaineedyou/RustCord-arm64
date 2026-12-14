@@ -2,21 +2,18 @@
 //! small dialogs they open.
 
 use crate::app::Altair;
+use super::button::{Alert, Button, Size};
 use super::guild_menu::GuildAct;
 use crate::backend::Command;
 use crate::i18n::{tr, trf};
 use crate::features::ServerDialog;
-use crate::style::{bold, icon, icon_font, overlay};
+use crate::style::{bold, bold_font, icon, icon_font, overlay, POPOUT_SHADOW};
 use discord::model::{channel_kind, permissions, Id};
 use eframe::egui::{
-    self, epaint::Shadow, pos2, vec2, Align2, Button, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, Sense,
+    self, pos2, vec2, Align2, Color32, FontId, Frame, Key, Margin, Order, Rect, RichText, Sense,
     Stroke, TextEdit, Ui,
 };
 use serde_json::json;
-
-fn shadow() -> Shadow {
-    Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) }
-}
 
 /// Slowmode choices, like Discord's slider stops.
 const SLOWMODE: &[(u32, &str)] = &[
@@ -83,7 +80,7 @@ impl Altair {
                     .fill(t.bg_floating)
                     .rounding(8.0)
                     .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                    .shadow(shadow())
+                    .shadow(POPOUT_SHADOW)
                     .inner_margin(Margin::symmetric(6.0, 6.0))
                     .show(ui, |ui| {
                         ui.set_width(anchor.width() - 28.0);
@@ -260,32 +257,41 @@ impl Altair {
                         ui.add(TextEdit::multiline(topic).desired_width(f32::INFINITY).desired_rows(3).char_limit(1024).hint_text(tr("Let everyone know how to use this channel!")));
                         ui.add_space(10.0);
                         field(ui, &t, "SLOWMODE");
-                        ui.horizontal_wrapped(|ui| {
+                        // (A value set elsewhere that isn't one of the stops shows as seconds.)
+                        let now = SLOWMODE.iter().find(|(secs, _)| *secs == *slowmode).map_or_else(|| format!("{slowmode}s"), |(_, label)| tr(label).to_owned());
+                        super::select::Select::from_id_salt("channel_slowmode").width(ui.available_width()).selected_text(now).show_ui(ui, |ui| {
                             for (secs, label) in SLOWMODE {
-                                if ui.selectable_label(*slowmode == *secs, tr(label)).clicked() {
-                                    *slowmode = *secs;
-                                }
+                                super::select::option_value(ui, slowmode, *secs, tr(label));
                             }
                         });
                         ui.add_space(10.0);
                         ui.checkbox(nsfw, tr("Age-Restricted Channel"));
                     }
                     ui.add_space(16.0);
-                    ui.horizontal(|ui| {
-                        if *confirm_delete {
+                    if *confirm_delete {
+                        // Its own row: the footer's buttons leave no room beside them.
+                        ui.horizontal(|ui| {
                             ui.label(RichText::new(tr("Delete this channel for good?")).color(t.danger));
-                            if ui.add(Button::new(bold(tr("Delete")).color(Color32::WHITE)).fill(t.danger)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                self.backend.send(Command::DeleteChannel(channel));
-                                done = true;
-                            }
-                            if ui.button(tr("Keep it")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                *confirm_delete = false;
-                            }
-                        } else if ui.add(Button::new(RichText::new(tr("Delete Channel")).color(t.danger)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if Button::secondary("Keep it").size(Size::Sm).show(ui, &t).clicked() {
+                                    *confirm_delete = false;
+                                }
+                                if Button::critical("Delete").size(Size::Sm).show(ui, &t).clicked() {
+                                    self.backend.send(Command::DeleteChannel(channel));
+                                    done = true;
+                                }
+                            });
+                        });
+                        ui.add_space(12.0);
+                    }
+                    ui.horizontal(|ui| {
+                        if !*confirm_delete && super::button::text_button(ui, "Delete Channel", 14.0, t.danger).clicked() {
                             *confirm_delete = true;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(Button::new(bold(tr("Save Changes")).color(Color32::WHITE)).fill(t.accent).rounding(6.0)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            if Button::primary("Save Changes").show(ui, &t).clicked() {
                                 let mut patch = json!({ "name": name.trim() });
                                 if is_text {
                                     patch["topic"] = json!(topic.trim());
@@ -295,7 +301,7 @@ impl Altair {
                                 self.backend.send(Command::EditChannel { channel, patch });
                                 done = true;
                             }
-                            if ui.button(tr("Cancel")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            if Button::secondary("Cancel").show(ui, &t).clicked() {
                                 done = true;
                             }
                         });
@@ -331,44 +337,29 @@ impl Altair {
             ServerDialog::LeaveServer { guild } => {
                 let guild = *guild;
                 let name = self.store.guilds.get(&guild).map(|g| g.guild.name.clone()).unwrap_or_default();
-                let off = modal(ctx, &t, &trf("Leave '{name}'", &[("name", &name)]), |ui| {
-                    ui.label(RichText::new(tr("You won't be able to rejoin this server unless you are re-invited.")).color(t.text_normal));
-                    ui.add_space(16.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(Button::new(bold(tr("Leave Server")).color(Color32::WHITE)).fill(t.danger).rounding(6.0)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            // (A server you're previewing is left as Discord's client leaves it.)
-                            if self.store.lurking.contains(&guild) {
-                                self.stop_lurking(guild);
-                            } else {
-                                self.backend.send(Command::LeaveGuild(guild));
-                            }
-                            done = true;
-                        }
-                        if ui.button(tr("Cancel")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            done = true;
-                        }
-                    });
-                });
-                done |= off;
+                let title = trf("Leave '{name}'", &[("name", &name)]);
+                let alert = Alert::new("server_dialog", &title, Button::critical("Leave Server")).subtitle(tr("You won't be able to rejoin this server unless you are re-invited.")).order(Order::Tooltip);
+                let answer = alert.show(ctx, &t, |_| {});
+                if answer.confirm {
+                    // (A server you're previewing is left as Discord's client leaves it.)
+                    if self.store.lurking.contains(&guild) {
+                        self.stop_lurking(guild);
+                    } else {
+                        self.backend.send(Command::LeaveGuild(guild));
+                    }
+                }
+                done |= answer.confirm || answer.cancel;
             }
             ServerDialog::DeleteChannel { channel, category } => {
                 let (channel, category) = (*channel, *category);
                 let Some(name) = self.store.channels.get(&channel).map(crate::store::Store::channel_label) else { return };
                 let (title, what) = if category { ("Delete Category", name) } else { ("Delete Channel", format!("#{name}")) };
-                let off = modal(ctx, &t, title, |ui| {
-                    ui.label(RichText::new(trf("Are you sure you want to delete {what}? This cannot be undone.", &[("what", &what)])).color(t.text_normal));
-                    ui.add_space(16.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(Button::new(bold(tr(title)).color(Color32::WHITE)).fill(t.danger).rounding(6.0)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            self.backend.send(Command::DeleteChannel(channel));
-                            done = true;
-                        }
-                        if ui.button(tr("Cancel")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            done = true;
-                        }
-                    });
-                });
-                done |= off;
+                let sure = trf("Are you sure you want to delete {what}? This cannot be undone.", &[("what", &what)]);
+                let answer = Alert::new("server_dialog", tr(title), Button::critical(title)).subtitle(&sure).order(Order::Tooltip).show(ctx, &t, |_| {});
+                if answer.confirm {
+                    self.backend.send(Command::DeleteChannel(channel));
+                }
+                done |= answer.confirm || answer.cancel;
             }
         }
         if !done {
@@ -390,7 +381,6 @@ fn create_channel_dialog(
     private: &mut bool,
     create: &mut bool,
 ) -> bool {
-    let strong = |s: f32| FontId::new(s, egui::FontFamily::Name(crate::style::BOLD.into()));
     let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
     dim(ctx, 170);
     // Clicking off closes it only while no name is typed.
@@ -400,14 +390,14 @@ fn create_channel_dialog(
             .fill(t.bg_secondary)
             .rounding(12.0)
             .stroke(Stroke::new(1.0_f32, t.border_subtle))
-            .shadow(shadow())
+            .shadow(POPOUT_SHADOW)
             .inner_margin(Margin::same(24.0))
             .show(ui, |ui| {
                 ui.set_width(412.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // Title, "in <category>", close.
                 let top = ui.cursor().min;
-                ui.label(RichText::new(if category { tr("Create Category") } else { tr("Create Channel") }).font(strong(20.0)).color(t.header_primary));
+                ui.label(RichText::new(if category { tr("Create Category") } else { tr("Create Channel") }).font(bold_font(20.0)).color(t.header_primary));
                 if let Some(p) = parent.filter(|_| !category) {
                     ui.add_space(6.0);
                     ui.label(RichText::new(trf("in {p}", &[("p", &p)])).size(14.0).color(t.text_muted));
@@ -419,7 +409,7 @@ fn create_channel_dialog(
                 ui.add_space(24.0);
 
                 if !category {
-                    ui.label(RichText::new(tr("Channel Type")).font(strong(16.0)).color(t.header_primary));
+                    ui.label(RichText::new(tr("Channel Type")).font(bold_font(16.0)).color(t.header_primary));
                     ui.add_space(12.0);
                     for (k, title, desc) in [
                         (0u8, "Text", "Send messages, images, GIFs, emoji, opinions and puns"),
@@ -441,7 +431,7 @@ fn create_channel_dialog(
                             0 => super::paint_hashtag(ui.painter(), glyph_rect, fg),
                             k => super::paint_icon(ui.painter(), glyph_rect, super::channel_icon(k), fg),
                         }
-                        ui.painter().text(pos2(ix + 14.0, c.y), Align2::LEFT_CENTER, tr(title), strong(16.0), fg);
+                        ui.painter().text(pos2(ix + 14.0, c.y), Align2::LEFT_CENTER, tr(title), bold_font(16.0), fg);
                         ui.painter().text(pos2(row.left() + 32.0, c.y + 23.0), Align2::LEFT_CENTER, tr(desc), FontId::proportional(14.0), t.text_muted);
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             *kind = k;
@@ -450,7 +440,7 @@ fn create_channel_dialog(
                     ui.add_space(10.0);
                 }
 
-                ui.label(RichText::new(if category { tr("Category Name") } else { tr("Channel Name") }).font(strong(16.0)).color(t.header_primary));
+                ui.label(RichText::new(if category { tr("Category Name") } else { tr("Channel Name") }).font(bold_font(16.0)).color(t.header_primary));
                 ui.add_space(10.0);
                 let id = egui::Id::new("create_channel_name");
                 let focused = ui.memory(|m| m.has_focus(id));
@@ -493,7 +483,7 @@ fn create_channel_dialog(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("\u{E72E}").font(icon_font(14.0)).color(t.header_primary));
                     ui.add_space(4.0);
-                    ui.label(RichText::new(if category { tr("Private Category") } else { tr("Private Channel") }).font(strong(15.0)).color(t.header_primary));
+                    ui.label(RichText::new(if category { tr("Private Category") } else { tr("Private Channel") }).font(bold_font(15.0)).color(t.header_primary));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         super::toggle_switch(ui, private, t);
                     });
@@ -511,13 +501,9 @@ fn create_channel_dialog(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let w = (412.0 - 8.0) / 2.0;
-                    let cancel = Button::new(RichText::new(tr("Cancel")).font(strong(15.0)).color(t.header_primary)).fill(overlay(0.12)).rounding(8.0).min_size(vec2(w, 40.0));
-                    close |= ui.add(cancel).clicked();
-                    let ok = !name.trim().is_empty();
-                    let fill = if ok { t.accent } else { t.accent.gamma_multiply(0.5) };
-                    let label = if category { tr("Create Category") } else { tr("Create Channel") };
-                    let b = Button::new(RichText::new(label).font(strong(15.0)).color(Color32::WHITE)).fill(fill).rounding(8.0).min_size(vec2(w, 40.0));
-                    *create |= ui.add_enabled(ok, b).clicked();
+                    close |= Button::secondary("Cancel").width(w).show(ui, t).clicked();
+                    let label = if category { "Create Category" } else { "Create Channel" };
+                    *create |= Button::primary(label).width(w).enabled(!name.trim().is_empty()).show(ui, t).clicked();
                 });
             });
     });
@@ -550,7 +536,7 @@ fn modal(ctx: &egui::Context, t: &crate::style::Theme, title: &str, body: impl F
             .fill(t.surface_high)
             .rounding(12.0)
             .stroke(Stroke::new(1.0_f32, super::modal_border(t)))
-            .shadow(shadow())
+            .shadow(POPOUT_SHADOW)
             .inner_margin(Margin::symmetric(20.0, 18.0))
             .show(ui, |ui| {
                 ui.set_width(440.0);

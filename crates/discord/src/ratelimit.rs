@@ -87,6 +87,26 @@ pub async fn acquire(route: &str) {
     }
 }
 
+/// [`acquire`] for a request that is dropped rather than held back: go (and
+/// counted), or how long `route` (or the whole API) is held, counting nothing.
+pub fn try_acquire(route: &str) -> Result<(), Duration> {
+    let wait = reserve(route, Instant::now());
+    if wait.is_zero() {
+        Ok(())
+    } else {
+        Err(wait)
+    }
+}
+
+/// How long `route` (or the whole API) is held now, counting nothing.
+pub fn held(route: &str) -> Duration {
+    let now = Instant::now();
+    let global = GLOBAL_UNTIL.lock().unwrap().map_or(Duration::ZERO, |t| t.saturating_duration_since(now));
+    let routes = ROUTES.lock().unwrap();
+    let own = routes.get(route).filter(|r| r.remaining == 0).map_or(Duration::ZERO, |r| r.reset_at.saturating_duration_since(now));
+    global.max(own)
+}
+
 /// Remember what a response's headers say about its route.
 pub fn update(route: &str, headers: &HeaderMap) {
     let num = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).and_then(|s| s.parse::<f64>().ok());
@@ -191,6 +211,19 @@ mod tests {
         assert_eq!(b.take(t0), Duration::from_secs(2));
         // The next caller queues behind the one already waiting.
         assert_eq!(b.take(t0), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn try_acquire_drops_instead_of_waiting() {
+        let route = "GET/test/try";
+        let now = Instant::now();
+        ROUTES.lock().unwrap().insert(route.into(), Route { remaining: 1, reset_at: now + Duration::from_secs(30) });
+        assert!(try_acquire(route).is_ok());
+        let held_for = try_acquire(route).unwrap_err();
+        assert!(held_for > Duration::from_secs(25) && held_for <= Duration::from_secs(30));
+        // Asking again counted nothing: still held, not "over the limit twice".
+        assert!(held(route) > Duration::from_secs(25));
+        assert_eq!(held("GET/test/never-limited"), Duration::ZERO);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use super::{format_timestamp, paint_avatar, paint_status_dot};
 use crate::app::Altair;
 use crate::features::{OlderThreads, OLDER_THREADS_TAG};
 use crate::store::{ListItem, Store};
-use crate::style::{bold, icon, icon_font};
+use crate::style::{bold, bold_font, icon, icon_font, rgb, POPOUT_SHADOW};
 use discord::model::{Channel, Id, Message, User};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, FontId, Frame, Margin, Order, Rect, RichText, ScrollArea, Sense, Stroke, Ui,
@@ -12,10 +12,6 @@ use eframe::egui::{
 
 /// The boost gem's pink (Discord's GUILD_BOOSTING_PINK).
 const BOOST_PINK: Color32 = Color32::from_rgb(0xff, 0x73, 0xfa);
-
-fn rgb(c: u32) -> Color32 {
-    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
 
 impl Altair {
     pub fn member_list_ui(&mut self, ui: &mut Ui) {
@@ -132,7 +128,7 @@ impl Altair {
                             egui::Image::new(deco).paint_at(ui, av.expand(av.width() * 0.1));
                         }
                         if !dim {
-                            paint_status_dot(ui, av.right_bottom() - vec2(3.0, 3.0), 5.0, if presence.on_mobile() { "mobile" } else { &presence.status }, if resp.hovered() { t.bg_hover } else { t.bg_primary });
+                            paint_status_dot(ui, av.right_bottom() - vec2(3.0, 3.0), 5.0, if presence.on_mobile() { "mobile" } else { &presence.status }, if resp.hovered() { super::over(t.bg_primary, t.bg_hover) } else { t.bg_primary });
                         }
                         let sub = super::SubLine::of(presence);
                         let painter = ui.painter_at(inner.with_max_x(inner.right() - 4.0));
@@ -309,7 +305,7 @@ impl Altair {
                     .fill(t.bg_floating)
                     .rounding(8.0)
                     .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                    .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+                    .shadow(POPOUT_SHADOW)
                     .show(ui, |ui| {
                         ui.set_width(440.0);
                         Frame::none().inner_margin(Margin::symmetric(16.0, 12.0)).show(ui, |ui| {
@@ -317,8 +313,7 @@ impl Altair {
                                 ui.label(RichText::new(icon::THREADS).font(icon_font(16.0)).color(t.interactive_normal));
                                 ui.label(bold(crate::i18n::tr("Threads")).size(16.0).color(t.header_primary));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let b = egui::Button::new(bold(crate::i18n::tr("Create")).size(14.0).color(Color32::WHITE)).fill(t.accent).rounding(8.0).min_size(vec2(64.0, 28.0));
-                                    create = ui.add(b).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                                    create = super::button::Button::primary("Create").size(super::button::Size::Sm).show(ui, &t).clicked();
                                 });
                             });
                         });
@@ -660,7 +655,7 @@ impl Altair {
                 .fill(t.surface_high)
                 .rounding(12.0)
                 .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+                .shadow(POPOUT_SHADOW)
                 .show(ui, |ui| {
                     ui.set_width(W);
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -769,9 +764,9 @@ impl Altair {
                         let p = ui.painter();
                         let mid = head.top() + 16.0 + 17.0;
                         p.text(pos2(head.left() + 26.0, mid), Align2::CENTER_CENTER, icon::INBOX, icon_font(20.0), t.header_primary);
-                        p.text(pos2(head.left() + 44.0, mid), Align2::LEFT_CENTER, "Inbox", FontId::new(20.0, egui::FontFamily::Name(crate::style::BOLD.into())), t.header_primary);
+                        p.text(pos2(head.left() + 44.0, mid), Align2::LEFT_CENTER, "Inbox", bold_font(20.0), t.header_primary);
                         // The tab strip: Mentions is the one Altair has.
-                        let tab_font = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+                        let tab_font = bold_font(14.0);
                         let tab = Rect::from_min_size(pos2(head.left() + 16.0, head.bottom() - 20.0), vec2(105.6, 20.0));
                         p.text(pos2(tab.center().x, tab.top() + 7.0), Align2::CENTER_CENTER, crate::i18n::tr("Mentions"), tab_font, brand);
                         p.rect_filled(Rect::from_min_max(pos2(tab.left(), tab.bottom() - 2.0), tab.right_bottom()), egui::Rounding { nw: 2.0, ne: 2.0, sw: 0.0, se: 0.0 }, brand);
@@ -866,7 +861,7 @@ impl Altair {
                 let x = h.left() + 56.0;
                 let clip = ui.painter().with_clip_rect(Rect::from_min_max(pos2(x, h.top()), pos2(h.right() - 12.0, h.bottom())));
                 let name_y = if sub.is_some() { h.top() + 22.0 } else { h.center().y };
-                let name_font = FontId::new(16.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+                let name_font = bold_font(16.0);
                 if in_guild {
                     clip.text(pos2(x + 8.0, name_y), Align2::CENTER_CENTER, icon::HASH, icon_font(16.0), t.channel_default);
                     clip.text(pos2(x + 18.0, name_y), Align2::LEFT_CENTER, &title, name_font, t.header_primary);
@@ -1029,7 +1024,7 @@ fn jump_pill(ui: &mut Ui, t: &crate::style::Theme, card: Rect, id: impl std::has
     if !ui.rect_contains_pointer(card) {
         return false;
     }
-    let font = FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+    let font = bold_font(12.0);
     let galley = ui.painter().layout_no_wrap(crate::i18n::tr("Jump").into(), font, t.text_normal);
     let r = Rect::from_min_size(pos2(card.right() - galley.size().x - 20.0, card.top() + 6.0), vec2(galley.size().x + 12.0, 22.0));
     let resp = ui.interact(r, egui::Id::new(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1116,7 +1111,7 @@ fn pins_empty(ui: &mut Ui, t: &crate::style::Theme, in_dm: bool) {
     let strip = ui.painter().add(egui::Shape::Noop);
     let top = ui.cursor().top();
     ui.add_space(26.0);
-    let semibold = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+    let semibold = bold_font(14.0);
     centred_text(ui, crate::i18n::tr("Protip:"), semibold, Color32::from_rgb(69, 196, 107), 18.0, PINS_W - 32.0);
     let tip = if in_dm {
         crate::i18n::tr("Anyone in this conversation can pin a message from its context menu.")

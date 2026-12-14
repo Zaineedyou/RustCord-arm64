@@ -405,7 +405,7 @@ impl Altair {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let saving = calls.busy(|c| matches!(c, Call::Save(_, s) if *s == id));
                         let valid = length_ok(&d.name, 1, 80) && d.channel.is_some();
-                        if super::btn(ui, t, Btn::Success, if saving { "Saving…" } else { "Save Changes" }, valid && !saving).clicked() {
+                        if super::btn(ui, t, Btn::Positive, if saving { "Saving…" } else { "Save Changes" }, valid && !saving).clicked() {
                             let mut body = serde_json::Map::new();
                             if d.name.trim() != super::vstr(w, "name") {
                                 body.insert("name".into(), json!(d.name.trim()));
@@ -468,7 +468,7 @@ impl Altair {
             let button = Rect::from_min_max(pos2(r.right() - 100.0, r.center().y - 18.0), pos2(r.right(), r.center().y + 18.0));
             if s.calls.busy(|c| matches!(c, Call::RemoveApp(_, a) if *a == id)) {
                 ui.put(button, egui::Spinner::new().size(16.0));
-            } else if ui.put(button, |ui: &mut Ui| super::btn(ui, t, Btn::Danger, "Remove", true)).clicked() {
+            } else if ui.put(button, |ui: &mut Ui| super::btn(ui, t, Btn::Critical, "Remove", true)).clicked() {
                 s.confirm = Some(Confirm::RemoveApp { id, name: name.to_string() });
             }
             ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0_f32, t.border_subtle));
@@ -482,13 +482,13 @@ impl Altair {
         let Some(c) = s.confirm.clone() else { return };
         let server = self.store.guilds.get(&g).map(|gs| gs.guild.name.as_str()).unwrap_or_else(|| tr("this server"));
         let out = match &c {
-            Confirm::DeleteWebhook { name, followed: false, .. } => dialog(ui, t, "Delete Webhook", "Delete", Btn::Danger, true, |ui| {
+            Confirm::DeleteWebhook { name, followed: false, .. } => dialog(ui, t, "Delete Webhook", "Delete", Btn::Critical, true, |ui| {
                 ui.label(RichText::new(trf("Are you sure you want to delete {name}? This action cannot be undone.", &[("name", &name)])).size(15.0).color(t.text_normal));
             }),
-            Confirm::DeleteWebhook { name, followed: true, .. } => dialog(ui, t, "Unfollow Channel", "Unfollow", Btn::Danger, true, |ui| {
+            Confirm::DeleteWebhook { name, followed: true, .. } => dialog(ui, t, "Unfollow Channel", "Unfollow", Btn::Critical, true, |ui| {
                 ui.label(RichText::new(trf("Stop posting updates from {name} in {server}?", &[("name", &name), ("server", &server)])).size(15.0).color(t.text_normal));
             }),
-            Confirm::RemoveApp { name, .. } => dialog(ui, t, &trf("Remove {name}", &[("name", &name)]), "Remove", Btn::Danger, true, |ui| {
+            Confirm::RemoveApp { name, .. } => dialog(ui, t, &trf("Remove {name}", &[("name", &name)]), "Remove", Btn::Critical, true, |ui| {
                 ui.label(
                     RichText::new(trf("Are you sure you want to remove {name} from {server}? It won't be able to use this server until someone adds it again.", &[("name", &name), ("server", &server)]))
                         .size(15.0)
@@ -688,7 +688,7 @@ impl Altair {
         }
         if s.confirm_delete {
             let code = s.form.as_ref().map(|f| f.code.clone()).unwrap_or_default();
-            let out = dialog(ui, t, "Delete Template", "Delete Template", Btn::Danger, true, |ui| {
+            let out = dialog(ui, t, "Delete Template", "Delete Template", Btn::Critical, true, |ui| {
                 ui.label(
                     RichText::new(tr("Are you sure you want to delete this template? Its link will stop working, and servers already made from it won't change."))
                         .size(15.0)
@@ -736,7 +736,7 @@ impl Altair {
                     ui.label(RichText::new(&url).size(15.0).color(t.text_normal));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let just_copied = copied.is_some_and(|at| now - at < 1.5);
-                        let kind = if just_copied { Btn::Success } else { Btn::Primary };
+                        let kind = if just_copied { Btn::Positive } else { Btn::Primary };
                         if super::btn(ui, t, kind, if just_copied { "Copied" } else { "Copy" }, true).clicked() {
                             ui.ctx().copy_text(url.clone());
                             *copied = Some(now);
@@ -779,7 +779,7 @@ impl Altair {
         if *form != orig {
             ui.horizontal(|ui| {
                 let saving = calls.busy(|c| matches!(c, TemplateCall::Save(_)));
-                if super::btn(ui, t, Btn::Success, if saving { "Saving…" } else { "Save Changes" }, length_ok(&form.title, 1, 100) && !saving).clicked() {
+                if super::btn(ui, t, Btn::Positive, if saving { "Saving…" } else { "Save Changes" }, length_ok(&form.title, 1, 100) && !saving).clicked() {
                     let (code, body) = (code.clone(), form.body());
                     calls.start(acts, TemplateCall::Save(g), move |app, tag| app.api(tag, Method::PATCH, format!("/guilds/{g}/templates/{code}"), Some(body)));
                 }
@@ -791,7 +791,7 @@ impl Altair {
         }
         super::divider(ui, t);
         let deleting = calls.busy(|c| matches!(c, TemplateCall::Delete(_)));
-        if super::btn(ui, t, Btn::Danger, if deleting { "Deleting…" } else { "Delete Template" }, !deleting).clicked() {
+        if super::btn(ui, t, Btn::Critical, if deleting { "Deleting…" } else { "Delete Template" }, !deleting).clicked() {
             *confirm_delete = true;
         }
     }

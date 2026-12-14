@@ -72,17 +72,34 @@ struct GlowWinitRunning<'app> {
     /// RustCord: what each viewport last presented (see [`OnScreen`]).
     on_screen: ViewportIdMap<OnScreen>,
 
-    /// RustCord: when each viewport's last frame started, and whether it was drawn.
-    frame_started: ViewportIdMap<(Instant, bool)>,
+    /// RustCord: when each viewport's next frame may start (see [`Pace`]).
+    pace: ViewportIdMap<Pace>,
 
     /// RustCord: the display's frame interval, and when it was looked up.
     display: Option<(Instant, std::time::Duration)>,
 }
 
-/// RustCord: the refresh rate (Hz) undrawn frames are paced to; 0, the
-/// default, uses the window's monitor's. A test aid: a test window on a 60 Hz
-/// screen can stand in for one on a faster screen.
+/// RustCord: the refresh rate (Hz) frames are paced to; 0, the default, uses
+/// the window's monitor's. A test aid: a test window on a 60 Hz screen can
+/// stand in for one on a faster screen.
 pub static DISPLAY_HZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// RustCord: frames are paced to the display. The pointer's every move (500 or
+/// 1000 a second) would otherwise run the UI, where the display only shows a
+/// new frame every few ms. And a drawn frame made as soon as the last one was
+/// presented waits for the display inside the driver, which some (NVIDIA) do
+/// by spinning a core for most of the frame: so a drawn frame's successor
+/// starts only its usual work, plus a margin, before the display wants it.
+/// That also shows input a little sooner than a frame made early would.
+#[derive(Clone, Copy)]
+struct Pace {
+    /// When the next frame may start.
+    next: Instant,
+
+    /// The recent longest work of a drawn frame, waits for the display not
+    /// counted; it shrinks a little with every frame.
+    work: std::time::Duration,
+}
 
 /// RustCord: the last frame a viewport presented. A new frame that would look
 /// exactly the same (same shapes, no texture changes, same window) is not
@@ -420,7 +437,7 @@ impl<'app> GlowWinitApp<'app> {
             integration,
             app,
             on_screen: Default::default(),
-            frame_started: Default::default(),
+            pace: Default::default(),
             display: None,
         }))
     }
@@ -579,20 +596,14 @@ impl<'app> GlowWinitRunning<'app> {
             return Ok(EventResult::Wait);
         };
 
-        // RustCord: a drawn frame waits for the display when it is presented;
-        // one that wasn't drawn doesn't, so the frame after it waits here.
-        // Otherwise the pointer's every move (500 or 1000 a second) would run
-        // the UI, where the display only shows a new frame every few ms.
-        if let Some(&(started, false)) = self.frame_started.get(&viewport_id) {
-            if self.on_screen.contains_key(&viewport_id) {
-                let next = started + self.frame_interval(viewport_id);
-                if Instant::now() < next {
-                    return Ok(EventResult::RepaintAt(window_id, next));
-                }
+        // RustCord: see [`Pace`].
+        if let Some(pace) = self.pace.get(&viewport_id) {
+            if Instant::now() < pace.next && self.on_screen.contains_key(&viewport_id) {
+                return Ok(EventResult::RepaintAt(window_id, pace.next));
             }
         }
-        self.frame_started
-            .insert(viewport_id, (Instant::now(), false));
+        let started = Instant::now();
+        let interval = self.frame_interval(viewport_id);
 
         #[cfg(feature = "puffin")]
         puffin::GlobalProfiler::lock().new_frame();
@@ -649,39 +660,9 @@ impl<'app> GlowWinitRunning<'app> {
             .app
             .clear_color(&self.integration.egui_ctx.style().visuals);
 
-        let has_many_viewports = self.glutin.borrow().viewports.len() > 1;
-        let clear_before_update = !has_many_viewports; // HACK: for some reason, an early clear doesn't "take" on Mac with multiple viewports.
-
-        if clear_before_update {
-            // clear before we call update, so users can paint between clear-color and egui windows:
-
-            let mut glutin = self.glutin.borrow_mut();
-            let GlutinWindowContext {
-                viewports,
-                current_gl_context,
-                not_current_gl_context,
-                ..
-            } = &mut *glutin;
-            let viewport = &viewports[&viewport_id];
-            let Some(window) = viewport.window.as_ref() else {
-                return Ok(EventResult::Wait);
-            };
-            let Some(gl_surface) = viewport.gl_surface.as_ref() else {
-                return Ok(EventResult::Wait);
-            };
-
-            let screen_size_in_pixels: [u32; 2] = window.inner_size().into();
-
-            {
-                frame_timer.pause();
-                change_gl_context(current_gl_context, not_current_gl_context, gl_surface);
-                frame_timer.resume();
-            }
-
-            self.painter
-                .borrow()
-                .clear(screen_size_in_pixels, clear_color);
-        }
+        // RustCord: the window is cleared only when a frame is drawn (RustCord
+        // paints nothing between the clear colour and egui), so a frame that
+        // looks like the one on screen makes no GL calls at all.
 
         // ------------------------------------------------------------
         // The update function, which could call immediate viewports,
@@ -699,7 +680,7 @@ impl<'app> GlowWinitRunning<'app> {
             glutin,
             painter,
             on_screen,
-            frame_started,
+            pace,
             ..
         } = self;
 
@@ -724,6 +705,7 @@ impl<'app> GlowWinitRunning<'app> {
         } = &mut *glutin;
 
         on_screen.retain(|id, _| viewports.contains_key(id));
+        pace.retain(|id, _| viewports.contains_key(id));
 
         let Some(viewport) = viewports.get_mut(&viewport_id) else {
             return Ok(EventResult::Wait);
@@ -738,6 +720,8 @@ impl<'app> GlowWinitRunning<'app> {
 
         // RustCord: a frame that looks like the one on screen is not drawn again.
         let screen_size_in_pixels: [u32; 2] = window.inner_size().into();
+        let counts = &egui_glow::painter::PAINTED;
+        let step = Instant::now();
         let look = Look {
             size: screen_size_in_pixels,
             pixels_per_point,
@@ -755,9 +739,6 @@ impl<'app> GlowWinitRunning<'app> {
                 .is_some_and(|last| last.shows(&look, &shapes));
 
         if !unchanged {
-            if let Some(frame) = frame_started.get_mut(&viewport_id) {
-                frame.1 = true;
-            }
             on_screen.insert(
                 viewport_id,
                 OnScreen {
@@ -766,7 +747,10 @@ impl<'app> GlowWinitRunning<'app> {
                     at: Instant::now(),
                 },
             );
+            egui_glow::painter::PaintCounts::add_time(&counts.check_us, step);
+            let step = Instant::now();
             let clipped_primitives = integration.egui_ctx.tessellate(shapes, pixels_per_point);
+            egui_glow::painter::PaintCounts::add_time(&counts.tessellate_us, step);
 
             {
                 // We may need to switch contexts again, because of immediate viewports:
@@ -775,16 +759,18 @@ impl<'app> GlowWinitRunning<'app> {
                 frame_timer.resume();
             }
 
-            if !clear_before_update {
-                painter.clear(screen_size_in_pixels, clear_color);
-            }
+            painter.clear(screen_size_in_pixels, clear_color);
 
+            let step = Instant::now();
             painter.paint_and_update_textures(
                 screen_size_in_pixels,
                 pixels_per_point,
                 &clipped_primitives,
                 &textures_delta,
             );
+            egui_glow::painter::PaintCounts::add_time(&counts.paint_us, step);
+        } else {
+            egui_glow::painter::PaintCounts::add_time(&counts.check_us, step);
         }
 
         {
@@ -833,8 +819,24 @@ impl<'app> GlowWinitRunning<'app> {
                     "failed to get current context to swap buffers".to_owned(),
                 ))?;
 
+            let step = Instant::now();
             gl_surface.swap_buffers(context)?;
+            egui_glow::painter::PaintCounts::add_time(&egui_glow::painter::PAINTED.swap_us, step);
             frame_timer.resume();
+        }
+
+        // RustCord: when the next frame may start (see [`Pace`]).
+        let pace = pace.entry(viewport_id).or_insert(Pace {
+            next: started,
+            work: std::time::Duration::ZERO,
+        });
+        if unchanged {
+            pace.next = started + interval;
+        } else {
+            let work = std::time::Duration::from_secs_f32(frame_timer.total_time_sec());
+            pace.work = work.max(pace.work * 15 / 16);
+            let lead = pace.work * 5 / 4 + std::time::Duration::from_micros(1500);
+            pace.next = Instant::now() + interval.saturating_sub(lead);
         }
 
         // give it time to settle:

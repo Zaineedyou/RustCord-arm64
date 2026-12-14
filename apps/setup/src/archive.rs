@@ -1,23 +1,26 @@
 //! The programs the installer carries, as a ZIP archive appended to the
 //! installer's own file: the same layout as a self-extracting ZIP, which
-//! Windows, 7-Zip and antivirus scanners all know how to open. (A compressed
-//! blob inside the program itself looks, to a scanner, like a packed program
-//! hiding what it is.)
+//! Windows, 7-Zip and antivirus scanners all know how to open.
 //!
-//! Only what the installer needs: deflate or stored entries, no ZIP64 (every
+//! The files are stored, not compressed. Compressed, the installer was less
+//! than half the size, but antivirus programs that guess from what a file
+//! looks like (machine learning) called it malware: tens of megabytes of
+//! compressed data, inside the program or appended to it, is what packed
+//! malware looks like. Stored, they see RustCord's own programs and pass it.
+//!
+//! Only what the installer needs: stored entries, no ZIP64 (every
 //! size and offset below 4 GiB), no encryption. Offsets are counted from the
 //! start of the whole file, as a self-extracting ZIP's are, so any ZIP reader
 //! opens the installer as it is.
 
 use flate2::Crc;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 const LOCAL: u32 = 0x0403_4b50;
 const CENTRAL: u32 = 0x0201_4b50;
 const END: u32 = 0x0605_4b50;
-const DEFLATE: u16 = 8;
 const STORED: u16 = 0;
 /// 1 January 1980, ZIP's earliest date: entries carry no real one, so the
 /// same programs always pack into the same bytes.
@@ -35,29 +38,26 @@ pub fn append(out: &mut Vec<u8>, files: &[(&str, &[u8])]) -> io::Result<()> {
     for (name, data) in files {
         let mut crc = Crc::new();
         crc.update(data);
-        let mut deflate = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
-        deflate.write_all(data)?;
-        let packed = deflate.finish()?;
-        let (size, packed_size, at) = (offset(data.len())?, offset(packed.len())?, offset(out.len())?);
+        let (size, at) = (offset(data.len())?, offset(out.len())?);
         let name_len = u16::try_from(name.len()).map_err(|_| too_big())?;
         // Local header, then the data.
         out.extend_from_slice(&LOCAL.to_le_bytes());
-        for v in [20u16, 0, DEFLATE, 0, DOS_DATE] {
+        for v in [10u16, 0, STORED, 0, DOS_DATE] {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        for v in [crc.sum(), packed_size, size] {
+        for v in [crc.sum(), size, size] {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out.extend_from_slice(&name_len.to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes());
         out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&packed);
+        out.extend_from_slice(data);
         // Its central directory entry.
         central.extend_from_slice(&CENTRAL.to_le_bytes());
-        for v in [20u16, 20, 0, DEFLATE, 0, DOS_DATE] {
+        for v in [10u16, 10, 0, STORED, 0, DOS_DATE] {
             central.extend_from_slice(&v.to_le_bytes());
         }
-        for v in [crc.sum(), packed_size, size] {
+        for v in [crc.sum(), size, size] {
             central.extend_from_slice(&v.to_le_bytes());
         }
         for v in [name_len, 0, 0, 0, 0] {
@@ -173,11 +173,10 @@ impl Reader {
         let skip = u16_at(&header, 26).unwrap_or(0) as u64 + u16_at(&header, 28).unwrap_or(0) as u64;
         file.seek(SeekFrom::Current(skip as i64))?;
         let data = file.take(entry.packed_size);
-        let inner: Box<dyn Read> = match entry.method {
-            DEFLATE => Box::new(flate2::read::DeflateDecoder::new(io::BufReader::new(data))),
-            STORED => Box::new(io::BufReader::new(data)),
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "the archive uses an unknown compression")),
-        };
+        if entry.method != STORED || entry.packed_size != entry.size {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "the archive uses an unknown compression"));
+        }
+        let inner: Box<dyn Read> = Box::new(io::BufReader::new(data));
         Ok(Self { inner, crc: Crc::new(), left: entry.size, expected_crc: entry.crc })
     }
 }
@@ -230,8 +229,8 @@ mod tests {
         assert_eq!(entries(&signed_path).unwrap().len(), 2);
         let _ = std::fs::remove_file(signed_path);
 
-        // A changed byte in the packed data is caught (by the checksum or by
-        // the decompressor), and so is a cut-off file.
+        // A changed byte in the stored data is caught by the checksum, and so
+        // is a cut-off file.
         let mut broken = setup.clone();
         let at = list[0].header_at as usize + 30 + "rustcord.exe".len() + 100;
         broken[at] ^= 0x40;

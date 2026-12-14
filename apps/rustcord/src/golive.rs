@@ -10,7 +10,8 @@
 
 use crate::app::Altair;
 use crate::backend::Command;
-use crate::style::{icon_font, overlay, Theme};
+use crate::ui::button::{Button, Look, Size};
+use crate::style::{bold_font, icon_font, overlay, POPOUT_SHADOW, Theme};
 use discord::model::Id;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Frame, Margin, Order, Rect, RichText, Rounding, Sense, Stroke, Ui};
 use serde_json::Value;
@@ -354,7 +355,7 @@ pub(crate) fn stream_buttons(ui: &mut Ui, rect: Rect, streamer: Id, muted: bool,
 
 /// Discord's red "LIVE" pill; returns its width.
 pub fn paint_live(p: &egui::Painter, left_center: egui::Pos2, size: f32) -> f32 {
-    let font = FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()));
+    let font = bold_font(size);
     let g = p.layout_no_wrap(crate::i18n::tr("LIVE").into(), font, Color32::WHITE);
     let r = Rect::from_min_size(pos2(left_center.x, left_center.y - g.size().y / 2.0 - 2.0), g.size() + vec2(10.0, 4.0));
     p.rect_filled(r, 4.0, LIVE_RED);
@@ -377,6 +378,18 @@ impl Altair {
 
     fn premium_type(&self) -> u8 {
         self.store.me.as_ref().and_then(|u| u.premium_type).unwrap_or(0)
+    }
+
+    /// The Nitro tier the Go Live qualities are judged by: Nitro's while
+    /// FakeNitro's stream quality bypass is on, so every resolution and
+    /// frame rate can be picked (and Discord's Nitro strip goes). Only the
+    /// picture changes: Discord still sets the bitrate (REMB).
+    fn stream_premium(&self) -> u8 {
+        if self.fake_nitro().is_some_and(|o| o.stream_quality) {
+            2
+        } else {
+            self.premium_type()
+        }
     }
 
     /// The boost level of the server whose voice channel you're in (None in a DM call).
@@ -413,7 +426,7 @@ impl Altair {
         // As Discord does on opening: a Stream Mode it doesn't have becomes
         // Gaming, and a Custom quality you can't use here (Nitro ended, another
         // server) becomes 720p at 30 FPS.
-        let (premium, tier) = (self.premium_type(), self.voice_guild_tier());
+        let (premium, tier) = (self.stream_premium(), self.voice_guild_tier());
         let prefs = &mut self.voice_ui.prefs;
         if !matches!(prefs.stream_preset, PRESET_GAMING | PRESET_SCREENSHARE | PRESET_CUSTOM) {
             prefs.stream_preset = PRESET_GAMING;
@@ -1039,7 +1052,6 @@ impl Altair {
                 ctx.request_repaint_after(Duration::from_millis(250));
             }
         }
-        let bold = |size: f32| FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()));
         // Stream Info, top-left, while the pointer is on it (unless Stream Info Overlay is off).
         if hovered && tex.is_some() && !small && !self.voice_ui.prefs.hide_stream_info {
             let rows = [
@@ -1057,11 +1069,11 @@ impl Altair {
             let lines = 1 + rows.len() + extra.len();
             let card = Rect::from_min_size(rect.min + vec2(12.0, 12.0), vec2(210.0, 12.0 + 19.0 * lines as f32));
             p.rect_filled(card, 8.0, Color32::from_black_alpha(185));
-            p.text(card.min + vec2(10.0, 8.0), Align2::LEFT_TOP, crate::i18n::tr("Stream Info"), bold(13.0), Color32::WHITE);
+            p.text(card.min + vec2(10.0, 8.0), Align2::LEFT_TOP, crate::i18n::tr("Stream Info"), bold_font(13.0), Color32::WHITE);
             for (i, (k, v)) in rows.iter().map(|(k, v)| (*k, v.clone())).chain(extra.into_iter()).enumerate() {
                 let y = card.top() + 8.0 + 19.0 * (i + 1) as f32;
                 p.text(pos2(card.left() + 10.0, y), Align2::LEFT_TOP, crate::i18n::tr(k), FontId::proportional(12.5), crate::style::rgba(255, 255, 255, 200));
-                p.text(pos2(card.right() - 10.0, y), Align2::RIGHT_TOP, v, bold(13.0), Color32::WHITE);
+                p.text(pos2(card.right() - 10.0, y), Align2::RIGHT_TOP, v, bold_font(13.0), Color32::WHITE);
             }
             // Keep the numbers fresh while it's shown.
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -1070,7 +1082,7 @@ impl Altair {
             // Whose stream it is, bottom-left.
             let gid = self.store.channels.get(&channel).and_then(|c| c.guild_id);
             let name = self.store.nick_in(gid, Some(channel), streamer).or_else(|| self.store.users.get(&streamer).map(|u| u.display_name().to_string())).unwrap_or_default();
-            let g = p.layout_no_wrap(name, bold(12.5), Color32::WHITE);
+            let g = p.layout_no_wrap(name, bold_font(12.5), Color32::WHITE);
             let label = Rect::from_min_size(pos2(rect.left() + 8.0, rect.bottom() - 8.0 - 22.0), vec2(g.size().x + 16.0, 22.0));
             p.rect_filled(label, 6.0, Color32::from_black_alpha(170));
             p.galley(pos2(label.left() + 8.0, label.center().y - g.size().y / 2.0), g, Color32::WHITE);
@@ -1318,12 +1330,12 @@ impl Altair {
                 .fill(t.bg_floating)
                 .rounding(12.0)
                 .stroke(Stroke::new(1.0_f32, t.border_subtle))
-                .shadow(egui::epaint::Shadow { offset: vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) })
+                .shadow(POPOUT_SHADOW)
                 .inner_margin(Margin::same(12.0))
                 .show(ui, |ui| {
                     ui.set_width(256.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Streaming Now").font(FontId::new(13.0, egui::FontFamily::Name(crate::style::BOLD.into()))).color(t.header_secondary));
+                        ui.label(RichText::new("Streaming Now").font(bold_font(13.0)).color(t.header_secondary));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (r, _) = ui.allocate_exact_size(vec2(40.0, 18.0), Sense::hover());
                             paint_live(ui.painter(), r.left_center(), 11.0);
@@ -1354,7 +1366,7 @@ impl Altair {
                             }
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 1.0;
-                                ui.add(egui::Label::new(RichText::new(name).font(FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()))).color(t.header_primary)).truncate());
+                                ui.add(egui::Label::new(RichText::new(name).font(bold_font(14.0)).color(t.header_primary)).truncate());
                                 let sub = match start {
                                     Some(s) => {
                                         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -1369,22 +1381,19 @@ impl Altair {
                         });
                     }
                     ui.add_space(10.0);
-                    let label = crate::i18n::tr(if watching { "Watching Stream" } else { "Watch Stream" });
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        let b = ui.add_enabled(
-                            !watching,
-                            egui::Button::new(RichText::new(format!("{SCREEN}  {label}")).font(icon_font(14.0)).color(Color32::WHITE))
-                                .fill(if watching { overlay(0.12) } else { t.accent })
-                                .rounding(8.0)
-                                .min_size(vec2(if offer_beside { 256.0 - 36.0 - 8.0 } else { 256.0 }, 36.0)),
-                        );
-                        watch |= b.clicked();
+                        // Discord's medium buttons: the blurple one (grey and
+                        // dimmed once watching) and a square grey one beside.
+                        let (look, label) = if watching { (Look::Secondary, "Watching Stream") } else { (Look::Primary, "Watch Stream") };
+                        let w = if offer_beside { 256.0 - Size::Md.height() - 8.0 } else { 256.0 };
+                        watch |= Button::new(look, label).icon(SCREEN).width(w).enabled(!watching).show(ui, &t).clicked();
                         if offer_beside {
                             let tip = crate::i18n::tr("Start watching multiple streams");
-                            let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
-                            ui.painter().rect_filled(r, 8.0, if resp.hovered() { overlay(0.24) } else { overlay(0.16) });
-                            paint_eye_plus(ui.painter(), r.center(), 20.0, t.header_primary);
+                            let (r, resp) = ui.allocate_exact_size(vec2(Size::Md.height(), Size::Md.height()), Sense::click());
+                            let (fill, edge, fg) = Look::Secondary.colors(&t, if resp.is_pointer_button_down_on() { 2 } else { usize::from(resp.hovered()) });
+                            crate::ui::button::paint(ui.painter(), r, Size::Md, fill, edge);
+                            paint_eye_plus(ui.painter(), r.center(), 20.0, fg);
                             crate::ui::a11y(&resp, egui::WidgetType::Button, tip);
                             beside |= resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip).clicked();
                         }
@@ -1420,7 +1429,7 @@ impl Altair {
     /// one says what unlocks it.
     pub fn share_picker_ui(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
-        let (premium, tier) = (self.premium_type(), self.voice_guild_tier());
+        let (premium, tier) = (self.stream_premium(), self.voice_guild_tier());
         let saved = &self.voice_ui.prefs;
         let mut preset = saved.stream_preset;
         let mut custom = voice::StreamQuality { max_height: saved.stream_resolution, fps: saved.stream_fps };
@@ -1453,12 +1462,7 @@ impl Altair {
         let mut go: Option<voice::ScreenSource> = None;
         let mut get_nitro = false;
         let mut gear = Rect::NOTHING;
-        egui::Area::new(egui::Id::new("share_picker_dim")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(160));
-            close |= resp.clicked() && now > pk.opened + 1;
-        });
-        let semibold = |size: f32| FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()));
+        close |= crate::style::backdrop(ctx, "share_picker_dim", Order::Foreground, 160).clicked() && now > pk.opened + 1;
         let medium = crate::style::medium;
         // Discord's "xl" modal: 960 wide, and inside it the window's height less 80, at most 720.
         let width = (screen.width() - 48.0).min(960.0).floor();
@@ -1580,7 +1584,7 @@ impl Altair {
                     // What the stream will be, on the left: the Stream Mode, and
                     // under it what that streams at ("Smoother video • 720p • 30fps").
                     let text = p.with_clip_rect(row.with_max_x(row.right() - 72.0).intersect(p.clip_rect()));
-                    let title = text.layout_no_wrap(crate::i18n::tr(preset_name(preset)).into(), semibold(16.0), t.header_primary);
+                    let title = text.layout_no_wrap(crate::i18n::tr(preset_name(preset)).into(), bold_font(16.0), t.header_primary);
                     text.galley(pos2(row.left(), row.top() + 1.0), title, t.header_primary);
                     // (text, with the red "muted" speaker before it)
                     let mut parts: Vec<(String, bool)> = Vec::new();
@@ -1617,7 +1621,7 @@ impl Altair {
                         paint_nitro_strip(&p, strip);
                         p.text(pos2(strip.left() + 22.0, strip.center().y), Align2::CENTER_CENTER, crate::style::icon::LOCK, icon_font(12.0), Color32::WHITE);
                         p.text(pos2(strip.left() + 32.0, strip.center().y), Align2::LEFT_CENTER, crate::i18n::tr("Stream in HD resolution with Nitro"), FontId::proportional(12.0), Color32::WHITE);
-                        let g = p.layout_no_wrap(crate::i18n::tr("Get Nitro").into(), semibold(14.0), NITRO_PURPLE);
+                        let g = p.layout_no_wrap(crate::i18n::tr("Get Nitro").into(), bold_font(14.0), NITRO_PURPLE);
                         let size = vec2(g.size().x + 44.0, 28.0);
                         let button = Rect::from_min_size(pos2(strip.right() - 6.0 - size.x, strip.center().y - size.y / 2.0), size);
                         let resp = ui.interact(button, egui::Id::new("share_get_nitro"), Sense::click());
@@ -1896,7 +1900,7 @@ const NITRO_PURPLE: Color32 = Color32::from_rgb(133, 71, 198);
 /// A menu group's name ("Stream Mode").
 fn menu_heading(ui: &mut Ui, t: &Theme, text: &str) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-    let font = FontId::new(12.0, egui::FontFamily::Name(crate::style::BOLD.into()));
+    let font = bold_font(12.0);
     ui.painter().text(pos2(row.left() + 8.0, row.center().y), Align2::LEFT_CENTER, text, font, t.text_muted);
 }
 

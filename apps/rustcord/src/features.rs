@@ -84,12 +84,17 @@ pub struct EmojiRules {
     pub nitro: bool,
     /// Other servers' emoji are allowed in this channel.
     pub external: bool,
+    /// FakeNitro's emoji bypass, for a message: every server emoji can be
+    /// picked, unavailable ones too (the ones you can't use go out as links).
+    pub fake: bool,
 }
 
 impl EmojiRules {
     pub fn access(&self, from: Id, animated: bool, managed: bool) -> EmojiAccess {
         let own = self.here == Some(from);
-        if !own && !self.external {
+        if self.fake {
+            EmojiAccess::Usable
+        } else if !own && !self.external {
             EmojiAccess::Hidden
         } else if !self.nitro && ((!own && !managed) || animated) {
             EmojiAccess::Locked
@@ -113,6 +118,10 @@ pub struct ComposeTools {
     pub paste_key: bool,
     pub poll: Option<PollDraft>,
     pub new_thread: Option<ThreadDraft>,
+    /// The New Thread panel's message, kept as it was when "thread:create"
+    /// went out (with the channel it was for): it starts the thread once
+    /// Discord has made it, whatever the panel holds by then.
+    pub thread_sent: Option<(Id, String)>,
     /// The composer's next message goes out at this time instead of now.
     pub schedule: Option<(Id, chrono::DateTime<chrono::Local>)>,
     pub schedule_dialog: Option<ScheduleDraft>,
@@ -339,6 +348,10 @@ pub enum AddServerRequest {
     Create(serde_json::Value),
     /// Accept invite `code`; `input` is what was typed.
     Join { code: String, input: String, session: Option<String> },
+    /// Join from an invite card or the invite window (`key` as
+    /// `invites::invite_keys` gives it): the card's `invite_instance_id` and
+    /// where the click came from (`X-Context-Properties`, in Discord's order).
+    Accept { key: String, session: Option<String>, instance: Option<String>, context: Vec<(String, serde_json::Value)> },
 }
 
 /// An image (or GIF clip) open in the in-app media viewer.
@@ -354,7 +367,7 @@ pub struct MediaView {
     pub size: Option<(f32, f32)>,
 }
 
-/// The expression picker's GIF tab: Discord's own GIF search, via Tenor.
+/// The expression picker's GIF tab: Discord's own GIF search.
 pub struct GifPicker {
     pub channel: Id,
     pub search: String,
@@ -438,7 +451,8 @@ pub struct LocalPrefs {
     pub animate_stickers: u8,
     /// The Nitro colour theme Altair shows: None = your account's (as set in
     /// Discord), "none" = Discord's plain colours, "preset:<id>" = one of
-    /// Discord's gradient presets.
+    /// Discord's gradient presets, "rgb" = plain colours with an accent that
+    /// goes round the hue wheel (RustCord's own, see `rgb.rs`).
     pub theme_color: Option<String>,
     /// Underline misspelled words in the message box (Discord's "Spellcheck").
     pub spellcheck: bool,
@@ -485,6 +499,8 @@ pub struct LocalPrefs {
     /// Notification Volume (0–100): message sounds, rings and call sounds, on top of the
     /// output volume; voices in a call are left alone.
     pub notification_volume: f32,
+    /// How loud videos in chat play (0–1): the player's volume slider.
+    pub media_volume: f32,
     /// Call sounds switched off one by one (Discord's names: "mute", "user_join"…).
     pub muted_cues: Vec<String>,
     // ---- Appearance ----
@@ -564,6 +580,10 @@ pub struct LocalPrefs {
     pub experiments: Experiments,
     /// Sites whose links open without "Leaving Altair" (their subdomains too).
     pub trusted_domains: Vec<String>,
+    /// When looking up a message's invite last failed (Unix ms, the last
+    /// hour): like Discord web (`MessageInviteFailedLookups`), no more
+    /// lookups once there are 100.
+    pub invite_lookup_failures: Vec<i64>,
     /// Each forum's Sort & View choices, by channel id.
     pub forum_views: std::collections::HashMap<String, ForumView>,
     /// Forums whose "Get Started" checklist you dismissed.
@@ -652,6 +672,7 @@ impl Default for LocalPrefs {
             sound_ring: true,
             sounds_off: false,
             notification_volume: 100.0,
+            media_volume: 1.0,
             muted_cues: Vec::new(),
             theme_follow_device: false,
             theme_dark: String::new(),
@@ -694,6 +715,7 @@ impl Default for LocalPrefs {
             animate_stickers: 0,
             experiments: Experiments::default(),
             trusted_domains: Vec::new(),
+            invite_lookup_failures: Vec::new(),
             forum_views: Default::default(),
             forum_setup_hidden: Vec::new(),
         }
@@ -923,7 +945,19 @@ impl Altair {
             Some(c) => self.store.channel_perms(c).map_or(true, |p| p & discord::model::permissions::USE_EXTERNAL_EMOJIS != 0),
             None => true,
         };
-        EmojiRules { here, nitro: self.has_nitro(), external }
+        EmojiRules { here, nitro: self.has_nitro(), external, fake: false }
+    }
+
+    /// [`Self::emoji_rules`] for what goes into a message, where FakeNitro's
+    /// emoji bypass (when it's on) lets every server emoji be picked.
+    pub fn message_emoji_rules(&self, channel: Option<Id>) -> EmojiRules {
+        let fake = self.fake_nitro().is_some_and(|o| o.emoji_bypass);
+        EmojiRules { fake, ..self.emoji_rules(channel) }
+    }
+
+    /// FakeNitro's settings, while it's on.
+    pub fn fake_nitro(&self) -> Option<rencord::plugins::fake_nitro::Options> {
+        self.rencord.enabled(rencord::plugins::fake_nitro::ID).map(|p| rencord::plugins::fake_nitro::Options::new(&p.settings))
     }
 
     /// Whether the server emoji `id` can be used in `channel`. An emoji not
@@ -951,9 +985,13 @@ impl Altair {
     pub fn pick_emoji(&mut self, picked: PickedEmoji, keep_open: bool) {
         let Some(picker) = self.emoji_picker.as_ref() else { return };
         // (The pickers don't offer these; a Nitro-locked emoji would reach
-        // Discord as plain ":name:" text.)
+        // Discord as plain ":name:" text. With FakeNitro a message's go out
+        // as links: see `fake_nitro_emojis`. A forum's settings check theirs
+        // below: the server's own, which need no Nitro there.)
         if let PickedEmoji::Custom { id, .. } = &picked {
-            if self.custom_emoji_access(*id, picker.target.channel(self.compose.poll.as_ref())) != EmojiAccess::Usable {
+            let faked = matches!(picker.target, PickerTarget::Insert { .. }) && self.message_emoji_rules(None).fake;
+            let settings = matches!(picker.target, PickerTarget::Settings { .. });
+            if !faked && !settings && self.custom_emoji_access(*id, picker.target.channel(self.compose.poll.as_ref())) != EmojiAccess::Usable {
                 return;
             }
         }
@@ -977,10 +1015,13 @@ impl Altair {
                 return;
             }
             (PickerTarget::Settings { channel, slot }, _) => {
-                // Discord offers a server's own emoji here, and Unicode ones.
+                // Discord offers a server's own emoji here, and Unicode ones
+                // (an own one that stopped being available isn't one).
                 if let PickedEmoji::Custom { id, .. } = &picked {
                     let guild = self.store.channels.get(channel).and_then(|c| c.guild_id);
-                    let own = guild.and_then(|g| self.store.guilds.get(&g)).is_some_and(|g| g.guild.emojis.iter().any(|e| e.id == Some(*id)));
+                    let own = guild
+                        .and_then(|g| self.store.guilds.get(&g))
+                        .is_some_and(|g| g.guild.emojis.iter().any(|e| e.id == Some(*id) && e.available != Some(false)));
                     if !own {
                         self.toast(crate::i18n::tr("Only this server's emoji can be used here."), true);
                         return;
@@ -1067,7 +1108,7 @@ impl Altair {
     /// like Discord does when you send. A Nitro-locked emoji stays `:name:`
     /// text. Text inside `code` is left alone.
     pub fn expand_shortcodes(&self, text: &str, channel: Id) -> String {
-        let rules = self.emoji_rules(Some(channel));
+        let rules = self.message_emoji_rules(Some(channel));
         let mut guilds = self.store.guild_order.clone();
         if let Some(g) = rules.here {
             guilds.retain(|x| *x != g);
@@ -1079,7 +1120,7 @@ impl Altair {
                     gs.guild.emojis.iter().find(|e| {
                         e.name.as_deref() == Some(name)
                             && e.id.is_some()
-                            && e.available != Some(false)
+                            && (e.available != Some(false) || rules.fake)
                             && rules.access(*g, e.animated, e.managed) == EmojiAccess::Usable
                     })
                 });
@@ -1482,10 +1523,7 @@ impl Altair {
                     self.backend.send(Command::FetchQuests);
                 }
             }
-            StorePage::Nitro if !matches!(self.nitro, Some(Ok(_))) => {
-                self.nitro = None;
-                self.backend.send(Command::FetchNitro);
-            }
+            StorePage::Nitro => self.load_nitro(),
             _ => {}
         }
     }
@@ -1648,10 +1686,9 @@ impl Altair {
         if self.gif_picker.as_ref().is_some_and(|g| g.channel == channel) {
             return;
         }
-        // Trending GIFs were fetched at startup: show them straight away and
-        // refresh quietly.
+        // Nothing to ask for on the first page: its categories come with the
+        // tab, and the Trending page asks when it opens (as in Discord web).
         let cached = self.gif_trending.clone();
-        self.backend.send(Command::FetchGifs(None));
         self.gif_picker = Some(GifPicker {
             channel,
             search: String::new(),
@@ -1660,15 +1697,16 @@ impl Altair {
             edited: None,
             shown: Default::default(),
         });
+        // (Back from another tab to the Trending page.)
+        if self.compose.expression.as_ref().is_some_and(|p| p.gif_page == GifPage::Trending) {
+            self.open_trending_gifs();
+        }
     }
 
-    /// After login, quietly fetch what the pickers list (trending GIFs,
-    /// favourites, sticker use): the lists only, no pictures. Those load
-    /// when a picker is opened.
+    /// After login, quietly fetch what the pickers list (favourites, sticker
+    /// use): the lists only, no pictures. Those load when a picker is opened.
+    /// (No GIFs: Discord web asks for those only once its picker is open.)
     pub fn warm_up(&mut self) {
-        if self.gif_trending.is_none() {
-            self.backend.send(Command::FetchGifs(None));
-        }
         // Favourite GIFs and sticker use, for the expression picker.
         self.want_frecency();
         // Your Discord settings (embeds, reactions, animated emoji…).
@@ -1677,25 +1715,45 @@ impl Altair {
         }
     }
 
-    /// Run the debounced search once typing pauses.
+    /// Run the debounced search once typing pauses (250 ms, Discord web's
+    /// wait).
     pub fn gif_search_tick(&mut self) {
         let Some(g) = self.gif_picker.as_mut() else { return };
         let Some(at) = g.edited else { return };
-        if at.elapsed() < std::time::Duration::from_millis(350) {
-            self.ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        if at.elapsed() < std::time::Duration::from_millis(250) {
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(80));
             return;
         }
         g.edited = None;
         let q = g.search.trim().to_string();
-        let query = (!q.is_empty()).then_some(q);
-        if query != g.query || g.results.as_ref().is_some_and(|r| r.is_err()) {
-            g.query = query.clone();
+        if q.is_empty() {
+            // Cleared: back to the page under the search. Only the Trending
+            // page asks again, as when it's opened.
+            if self.compose.expression.as_ref().is_some_and(|p| p.gif_page == GifPage::Trending) {
+                self.open_trending_gifs();
+            } else if g.query.take().is_some() {
+                g.results = self.gif_trending.clone().map(Ok);
+            }
+            return;
+        }
+        if g.query.as_deref() != Some(q.as_str()) || g.results.as_ref().is_some_and(|r| r.is_err()) {
+            g.query = Some(q.clone());
             g.results = None;
-            self.backend.send(Command::FetchGifs(query));
+            self.backend.send(Command::FetchGifs(Some(q)));
         }
     }
 
-    /// Send a GIF: Discord posts the Tenor link and embeds it.
+    /// The "Trending GIFs" page: the last list at once, and a fresh one asked
+    /// for (Discord web asks each time the page opens).
+    pub fn open_trending_gifs(&mut self) {
+        let cached = self.gif_trending.clone();
+        let Some(g) = self.gif_picker.as_mut() else { return };
+        g.query = None;
+        g.results = cached.map(Ok);
+        self.backend.send(Command::FetchGifs(None));
+    }
+
+    /// Send a GIF: Discord posts its page link and embeds it.
     pub fn send_gif(&mut self, url: String) {
         let Some(channel) = self.gif_picker.as_ref().map(|g| g.channel) else { return };
         // (Closes the GIF picker too, letting its clips go.)
@@ -1837,11 +1895,13 @@ pub struct StickerPopout {
     pub opened: u64,
     /// "Show More Stickers" is open.
     pub show_more: bool,
+    /// FakeNitro drew it from a link or a GIF (its popout says so).
+    pub fake: bool,
 }
 
 impl Altair {
     /// Clicked a sticker: open its popout (again on the same one closes it).
-    pub fn open_sticker_popout(&mut self, sticker: discord::model::StickerItem, channel: Id, message: Id, anchor: egui::Rect) {
+    pub fn open_sticker_popout(&mut self, sticker: discord::model::StickerItem, channel: Id, message: Id, anchor: egui::Rect, fake: bool) {
         if self.sticker_popout.as_ref().is_some_and(|p| p.sticker.id == sticker.id && p.message == message) {
             self.sticker_popout = None;
             return;
@@ -1852,7 +1912,7 @@ impl Altair {
             self.api_take(&format!("sticker:{id}"));
         }
         self.api_get_once(&format!("sticker:{id}"), format!("/stickers/{id}"));
-        self.sticker_popout = Some(StickerPopout { sticker, channel, message, anchor, opened: self.frame(), show_more: false });
+        self.sticker_popout = Some(StickerPopout { sticker, channel, message, anchor, opened: self.frame(), show_more: false, fake });
     }
 }
 

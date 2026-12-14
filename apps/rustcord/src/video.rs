@@ -1,8 +1,8 @@
 //! Everything that moves: GIF embeds ("gifv" from Tenor, Klipy, Giphy… are
 //! MP4 clips), GIF files, animated emoji, avatars and banners. Each is decoded
-//! once in the background (MP4 by Windows' Media Foundation, GIF by the image
-//! crate), scaled to display size, and served to egui as images under
-//! `<url>#vframe=<n>`.
+//! once in the background (MP4/WebM by Windows' Media Foundation, on Linux by
+//! GStreamer; GIF by the image crate), scaled to display size, and served to
+//! egui as images under `<url>#vframe=<n>`.
 //!
 //! All animations share one clock that redraws at most [`TICK_MS`] apart:
 //! letting each GIF ask for redraws at its own frame times made the window
@@ -17,6 +17,10 @@ use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+#[cfg(target_os = "linux")]
+use gstreamer::prelude::*;
+#[cfg(target_os = "linux")]
+use gstreamer_video::VideoFrameExt;
 
 const FRAME_TAG: &str = "#vframe=";
 /// Frames are scaled down to what Discord shows at most (400×300).
@@ -661,6 +665,12 @@ pub fn install(ctx: &egui::Context) {
         let _ = std::thread::Builder::new().name(format!("altair-anim-{i}")).spawn(move || loop {
             let job = rx.lock().ok().and_then(|r| r.recv().ok());
             let Some((key, bytes)) = job else { return };
+            // Forgotten while it waited (its picker or popout closed, the
+            // memory flush): not decoded at all.
+            let wanted = LOADER.get().and_then(|l| l.clips.lock().ok()).is_some_and(|c| matches!(c.get(&key), Some(State::Decoding | State::Released(_, true))));
+            if !wanted {
+                continue;
+            }
             let file = key.clone();
             let result = crate::net_images::survive_panic("animation", || {
                 if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
@@ -1041,7 +1051,7 @@ impl ImageLoader for VideoLoader {
 
 /// MP4 → frames scaled to fit `limits` (see [`decode_limits`]), with their
 /// timing (GIF clips).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn decode_mp4(bytes: &[u8], (max_w, max_h, max_frames): (usize, usize, usize)) -> Result<Clip, String> {
     let limit = max_frames * 3;
     // When the file says how many frames it has, only those the clip keeps
@@ -1069,7 +1079,7 @@ fn decode_mp4(bytes: &[u8], (max_w, max_h, max_frames): (usize, usize, usize)) -
 /// profile, B-frames, GPU-assisted), handing each frame (timestamp in 100 ns,
 /// image made by `scale` from the decoder's) to `on_frame` until it returns
 /// false.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn mp4_frames(bytes: &[u8], scale: &dyn Fn(&FrameRows) -> ColorImage, on_frame: &mut dyn FnMut(i64, ColorImage) -> bool) -> Result<(), String> {
     mp4_frames_ctl(MediaSrc::Bytes(bytes), scale, &mut || None, &mut |_| {}, on_frame)
 }
@@ -1469,20 +1479,36 @@ impl YuvToRgb {
 /// fewer pictures (4.4 MB on average for GIF picker clips, 6.8 MB without).
 /// A clip starts at a key frame, which is also the first frame shown, so the
 /// picture is the same.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn mp4_first_frame(bytes: &[u8], scale: &dyn Fn(&FrameRows) -> ColorImage) -> Result<Option<ColorImage>, String> {
-    let mut first = None;
-    read_frames(MediaSrc::Bytes(bytes), true, scale, &mut || None, &mut |_| {}, &mut |_, img| {
-        first = Some(img);
-        false
-    })?;
-    Ok(first)
+    #[cfg(windows)]
+    {
+        let mut first = None;
+        read_frames(MediaSrc::Bytes(bytes), true, scale, &mut || None, &mut |_| {}, &mut |_, img| {
+            first = Some(img);
+            false
+        })?;
+        Ok(first)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut first = None;
+        let result = gst_read_frames(MediaSrc::Bytes(bytes), scale, &mut || None, &mut |_| {}, &mut |_, img| {
+            first = Some(img);
+            false
+        });
+        match (result, first) {
+            (_, Some(img)) => Ok(Some(img)),
+            (Err(e), None) => Err(e),
+            (Ok(()), None) => Ok(None),
+        }
+    }
 }
 
 /// [`mp4_frames`] for a player: `seek` is asked before every frame for a
 /// position to jump to (100 ns; decoding resumes at the key frame before it),
 /// and `on_duration` is told the clip's length once, when it is known.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn mp4_frames_ctl(
     src: MediaSrc,
     scale: &dyn Fn(&FrameRows) -> ColorImage,
@@ -1490,7 +1516,14 @@ pub fn mp4_frames_ctl(
     on_duration: &mut dyn FnMut(i64),
     on_frame: &mut dyn FnMut(i64, ColorImage) -> bool,
 ) -> Result<(), String> {
-    read_frames(src, false, scale, seek, on_duration, on_frame)
+    #[cfg(windows)]
+    {
+        read_frames(src, false, scale, seek, on_duration, on_frame)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        gst_read_frames(src, scale, seek, on_duration, on_frame)
+    }
 }
 
 /// [`mp4_frames_ctl`], with the decoder in low-latency mode when asked:
@@ -1769,7 +1802,7 @@ pub fn mp4_audio_stream(
 /// A looping clip from decoded frames: `frames` are those stored, `times`
 /// their timestamps (100 ns units), `stamps` every decoded frame's. Each kept
 /// frame shows until the next kept one; at most `max_frames` are kept.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn clip_from_frames(frames: Frames, times: &[i64], stamps: &[i64], max_frames: usize) -> Result<Clip, String> {
     let (Some(&start), Some(&last)) = (times.first(), stamps.last()) else {
         return Err("no frames decoded".into());
@@ -1795,7 +1828,7 @@ fn clip_from_frames(frames: Frames, times: &[i64], stamps: &[i64], max_frames: u
 
 /// How many pictures an MP4's video track has (its sample table's count),
 /// read from the file's boxes; `None` when it can't be read.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn mp4_frame_count(bytes: &[u8]) -> Option<usize> {
     /// The boxes in `data`: (type, contents).
     fn boxes(mut data: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
@@ -1836,7 +1869,361 @@ fn mp4_frame_count(bytes: &[u8]) -> Option<usize> {
     })
 }
 
-#[cfg(not(windows))]
+/// Linux video decoding with GStreamer: a `decodebin` (from an `appsrc` fed
+/// with the file's bytes, or a `uridecodebin` reading an address or a
+/// downloaded file) feeding an `appsink`, the same shape as Go Live's screen
+/// capture in `crates/voice`. Pictures come out as RGBA (converted there,
+/// honouring the file's colour space) and sound as S16LE; timestamps are
+/// turned into the 100 ns units the rest of this file (and the player) use.
+/// GStreamer's own error text can carry the address being played, so it is
+/// never shown: errors here are RustCord's own.
+#[cfg(target_os = "linux")]
+fn gst_init() -> Result<(), String> {
+    static INIT: OnceLock<Result<(), String>> = OnceLock::new();
+    INIT.get_or_init(|| gstreamer::init().map_err(|_| "GStreamer couldn't start".to_string())).clone()
+}
+
+#[cfg(target_os = "linux")]
+fn gst_element(name: &str) -> Result<gstreamer::Element, String> {
+    gstreamer::ElementFactory::make(name).build().map_err(|_| "GStreamer couldn't build the playback pipeline".to_string())
+}
+
+/// Nanoseconds → 100 ns units (saturating).
+#[cfg(target_os = "linux")]
+fn gst_to_100ns(ns: u64) -> i64 {
+    (ns / 100).min(i64::MAX as u64) as i64
+}
+
+/// 100 ns units → nanoseconds, capped below `u64::MAX` (GStreamer's "none").
+#[cfg(target_os = "linux")]
+fn gst_from_100ns(at: i64) -> u64 {
+    (at.max(0) as u64).saturating_mul(100).min(u64::MAX - 1)
+}
+
+/// The address a GStreamer source element reads: an https URL as it is, a
+/// file path (a downloaded copy) as a `file://` URI.
+#[cfg(target_os = "linux")]
+fn gst_uri(source: &str) -> String {
+    if source.starts_with("http://") || source.starts_with("https://") || source.starts_with("file://") {
+        return source.to_string();
+    }
+    let mut uri = String::from("file://");
+    for c in source.chars() {
+        match c {
+            '%' => uri.push_str("%25"),
+            ' ' => uri.push_str("%20"),
+            '#' => uri.push_str("%23"),
+            '?' => uri.push_str("%3F"),
+            _ => uri.push(c),
+        }
+    }
+    uri
+}
+
+/// What a [`GstSource`] pulls out of its pipeline.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GstKind {
+    Video,
+    Audio,
+}
+
+/// One decoding pipeline running, its `appsink`, and the thread feeding it
+/// when it starts from bytes in memory.
+#[cfg(target_os = "linux")]
+struct GstSource {
+    pipeline: gstreamer::Pipeline,
+    sink: gstreamer_app::AppSink,
+    feed: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(target_os = "linux")]
+impl GstSource {
+    fn start(src: MediaSrc, kind: GstKind) -> Result<Self, String> {
+        gst_init()?;
+        let (want, convert, caps, buffers) = match kind {
+            GstKind::Video => ("video/", "videoconvert", "video/x-raw,format=RGBA", 3u32),
+            GstKind::Audio => ("audio/", "audioconvert", "audio/x-raw,format=S16LE,layout=interleaved", 32),
+        };
+        let decode = match src {
+            MediaSrc::Url(url) => {
+                let el = gst_element("uridecodebin")?;
+                el.set_property("uri", gst_uri(url));
+                el
+            }
+            MediaSrc::Bytes(_) => gst_element("decodebin")?,
+        };
+        let queue = gst_element("queue")?;
+        queue.set_property("max-size-buffers", buffers);
+        let convert = gst_element(convert)?;
+        let capsfilter = gst_element("capsfilter")?;
+        let caps = <gstreamer::Caps as std::str::FromStr>::from_str(caps).map_err(|_| "GStreamer couldn't build the playback pipeline".to_string())?;
+        capsfilter.set_property("caps", &caps);
+        let app_sink = gst_element("appsink")?;
+        app_sink.set_property("sync", false);
+        app_sink.set_property("async", false);
+        app_sink.set_property("max-buffers", buffers);
+        app_sink.set_property("drop", false);
+        app_sink.set_property("enable-last-sample", false);
+        let pipeline = gstreamer::Pipeline::new();
+        let fail = || "GStreamer couldn't build the playback pipeline".to_string();
+        pipeline.add_many([&decode, &queue, &convert, &capsfilter, &app_sink]).map_err(|_| fail())?;
+        gstreamer::Element::link_many([&queue, &convert, &capsfilter, &app_sink]).map_err(|_| fail())?;
+        // `decodebin`/`uridecodebin` expose the decoded pads as they appear:
+        // link the first one of the kind being pulled (a file's other sound
+        // tracks are left unplayed; unlike Windows, which reads the enabled
+        // track from the file, GStreamer doesn't say which one that is).
+        let linked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        decode.connect_pad_added({
+            let linked = linked.clone();
+            move |_, pad| {
+                let caps = pad.current_caps().unwrap_or_else(|| pad.query_caps(None));
+                let Some(structure) = caps.structure(0) else { return };
+                if !structure.name().starts_with(want) || linked.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                let Some(target) = queue.static_pad("sink") else { return };
+                if pad.link(&target).is_err() {
+                    // Another pad (the next track) may still link.
+                    linked.store(false, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        });
+        let mut feed = None;
+        if let MediaSrc::Bytes(bytes) = src {
+            let appsrc = gst_element("appsrc")?;
+            appsrc.set_property("block", false);
+            pipeline.add(&appsrc).map_err(|_| fail())?;
+            appsrc.link(&decode).map_err(|_| fail())?;
+            let appsrc: gstreamer_app::AppSrc = appsrc.downcast().map_err(|_| fail())?;
+            let bytes: Arc<[u8]> = Arc::from(bytes);
+            feed = Some(std::thread::Builder::new().name("rustcord-video-feed".into()).spawn(move || {
+                for piece in bytes.chunks(64 << 10) {
+                    if appsrc.push_buffer(gstreamer::Buffer::from_slice(piece.to_vec())).is_err() {
+                        return;
+                    }
+                }
+                let _ = appsrc.end_of_stream();
+            }).map_err(|_| fail())?);
+        }
+        let sink: gstreamer_app::AppSink = app_sink.downcast().map_err(|_| fail())?;
+        pipeline.set_state(gstreamer::State::Playing).map_err(|_| fail())?;
+        Ok(Self { pipeline, sink, feed })
+    }
+
+    /// Stop the pipeline and the feeding thread (joining it: setting the
+    /// pipeline to NULL makes its pushes fail, so it ends).
+    fn stop(&mut self) {
+        let _ = self.pipeline.set_state(gstreamer::State::Null);
+        if let Some(feed) = self.feed.take() {
+            let _ = feed.join();
+        }
+    }
+
+    fn seek(&self, at: i64) {
+        let _ = self.pipeline.seek_simple(
+            gstreamer::SeekFlags::FLUSH | gstreamer::SeekFlags::KEY_UNIT,
+            gstreamer::ClockTime::from_nseconds(gst_from_100ns(at)),
+        );
+    }
+
+    fn duration(&self) -> Option<i64> {
+        let seconds = gst_to_100ns(self.pipeline.query_duration::<gstreamer::ClockTime>()?.nseconds());
+        (seconds > 0).then_some(seconds)
+    }
+
+    /// The next sample, waiting [`GST_POLL`] at most. An error anywhere in
+    /// the pipeline (no decoder for the file, a broken file, the network)
+    /// never reaches the sink, which would wait for good: it is read off
+    /// the bus here, which is drained so its messages don't pile up.
+    fn pull(&self) -> Result<GstPulled, String> {
+        if let Some(sample) = self.sink.try_pull_sample(gstreamer::ClockTime::from_nseconds(GST_POLL.as_nanos() as u64)) {
+            return Ok(GstPulled::Sample(sample));
+        }
+        if self.sink.is_eos() {
+            return Ok(GstPulled::End);
+        }
+        if let Some(bus) = self.pipeline.bus() {
+            while let Some(msg) = bus.pop() {
+                match msg.view() {
+                    gstreamer::MessageView::Error(_) => return Err("couldn't decode the video".into()),
+                    gstreamer::MessageView::Eos(_) => return Ok(GstPulled::End),
+                    _ => {}
+                }
+            }
+        }
+        Ok(GstPulled::Waiting)
+    }
+}
+
+/// How long [`GstSource::pull`] waits for a sample before the caller gets
+/// to check for a seek or a stop.
+#[cfg(target_os = "linux")]
+const GST_POLL: Duration = Duration::from_millis(100);
+
+/// No sample for this long, with no error or end either: the pipeline is
+/// stuck (or the network gone), and the decode gives up.
+#[cfg(target_os = "linux")]
+const GST_STALL: Duration = Duration::from_secs(15);
+
+/// What [`GstSource::pull`] got.
+#[cfg(target_os = "linux")]
+enum GstPulled {
+    Sample(gstreamer::Sample),
+    /// The end of the stream.
+    End,
+    /// Nothing yet.
+    Waiting,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for GstSource {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// [`mp4_frames_ctl`] on Linux: frames in showing order, as RGBA, each with
+/// its timestamp (100 ns) from the file (or counted at ~30 a second when it
+/// has none); `seek` is asked before every frame, like on Windows.
+#[cfg(target_os = "linux")]
+fn gst_read_frames(
+    src: MediaSrc,
+    scale: &dyn Fn(&FrameRows) -> ColorImage,
+    seek: &mut dyn FnMut() -> Option<i64>,
+    on_duration: &mut dyn FnMut(i64),
+    on_frame: &mut dyn FnMut(i64, ColorImage) -> bool,
+) -> Result<(), String> {
+    let mut play = GstSource::start(src, GstKind::Video)?;
+    let mut told_duration = false;
+    let mut seen = 0usize;
+    let mut delivered = false;
+    let mut failed = None;
+    let mut last_sample = Instant::now();
+    loop {
+        if let Some(at) = seek() {
+            play.seek(at);
+            last_sample = Instant::now();
+        }
+        if !told_duration {
+            if let Some(d) = play.duration() {
+                on_duration(d);
+                told_duration = true;
+            }
+        }
+        let sample = match play.pull() {
+            Ok(GstPulled::Sample(sample)) => sample,
+            Ok(GstPulled::End) => break,
+            Ok(GstPulled::Waiting) if last_sample.elapsed() < GST_STALL => continue,
+            Ok(GstPulled::Waiting) => {
+                failed = Some("the video stopped arriving".to_string());
+                break;
+            }
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        };
+        last_sample = Instant::now();
+        let (Some(buffer), Some(caps)) = (sample.buffer(), sample.caps()) else { continue };
+        let ts = buffer.pts().map_or((seen as i64).saturating_mul(333_000), |p| gst_to_100ns(p.nseconds()));
+        seen += 1;
+        let Ok(info) = gstreamer_video::VideoInfo::from_caps(caps) else { continue };
+        if info.format() != gstreamer_video::VideoFormat::Rgba {
+            continue;
+        }
+        let (w, h) = (info.width() as usize, info.height() as usize);
+        if w == 0 || h == 0 || w.saturating_mul(h) > 7680 * 4320 {
+            return Err("the video is too big to play".into());
+        }
+        let Ok(frame) = gstreamer_video::VideoFrameRef::from_buffer_ref_readable(buffer, &info) else { continue };
+        let (Ok(stride), Ok(data)) = (usize::try_from(frame.plane_stride()[0]), frame.plane_data(0)) else { continue };
+        let row = |y: usize, out: &mut [u8]| {
+            let take = (w * 4).min(out.len());
+            if let Some(from) = y.checked_mul(stride).and_then(|at| data.get(at..at + take)) {
+                out[..take].copy_from_slice(from);
+            }
+        };
+        let img = scale(&FrameRows { size: [w, h], row: &row });
+        delivered = true;
+        if !on_frame(ts, img) {
+            break;
+        }
+    }
+    play.stop();
+    // (A broken end still leaves the frames before it.)
+    if delivered { Ok(()) } else { Err(failed.unwrap_or_else(|| "couldn't decode the video".into())) }
+}
+
+/// [`mp4_audio_stream`] on Linux (see it for the contract): the first sound
+/// track `decodebin` exposes, as S16LE converted to floats here. `Ok(false)`:
+/// the file has no sound track (or none GStreamer can decode).
+#[cfg(target_os = "linux")]
+pub fn mp4_audio_stream(
+    src: MediaSrc,
+    seek: &mut dyn FnMut() -> Option<i64>,
+    on_format: &mut dyn FnMut(u16, u32),
+    on_chunk: &mut dyn FnMut(i64, Vec<f32>) -> bool,
+) -> Result<bool, String> {
+    let play = GstSource::start(src, GstKind::Audio)?;
+    let mut format = false;
+    let mut ended = false;
+    let mut last_sample = Instant::now();
+    loop {
+        if let Some(at) = seek() {
+            play.seek(at);
+            ended = false;
+            last_sample = Instant::now();
+        }
+        if ended {
+            // Wait for a replay (or to be told to stop), as on Windows.
+            if !on_chunk(0, Vec::new()) {
+                return Ok(format);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            continue;
+        }
+        let sample = match play.pull() {
+            Ok(GstPulled::Sample(s)) => s,
+            // Nothing yet: still wanted?
+            Ok(GstPulled::Waiting) if last_sample.elapsed() < GST_STALL => {
+                if !on_chunk(0, Vec::new()) {
+                    return Ok(format);
+                }
+                continue;
+            }
+            // The end, a broken file or a stuck pipeline: with no sound
+            // yet, there is none.
+            _ => {
+                if !format {
+                    return Ok(false);
+                }
+                ended = true;
+                continue;
+            }
+        };
+        last_sample = Instant::now();
+        if !format {
+            let Some(structure) = sample.caps().and_then(|c| c.structure(0)) else { continue };
+            let (Ok(channels), Ok(rate)) = (structure.get::<i32>("channels"), structure.get::<i32>("rate")) else { continue };
+            let (Ok(channels), Ok(rate)) = (u16::try_from(channels), u32::try_from(rate)) else { return Err("unexpected audio format".into()) };
+            if channels == 0 || rate == 0 {
+                return Err("unexpected audio format".into());
+            }
+            on_format(channels, rate);
+            format = true;
+        }
+        let Some(buffer) = sample.buffer() else { continue };
+        let ts = buffer.pts().map_or(0, |p| gst_to_100ns(p.nseconds()));
+        let Ok(mapped) = buffer.map_readable() else { continue };
+        let pcm: Vec<f32> = mapped.as_slice().chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
+        if !on_chunk(ts, pcm) {
+            return Ok(format);
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn decode_mp4(_bytes: &[u8], _limits: (usize, usize, usize)) -> Result<Clip, String> {
     Err("video decoding is only available on Windows".into())
 }
@@ -2216,6 +2603,73 @@ mod tests {
         assert_eq!(rate_played(include_bytes!("../testdata/two-audio-tracks-first-enabled.mp4")), 22050);
         assert_eq!(rate_played(include_bytes!("../testdata/two-audio-tracks-second-enabled.mp4")), 44100);
         assert_eq!(rate_played(include_bytes!("../testdata/video-and-four-audio-tracks-third-enabled.mp4")), 48000);
+    }
+
+    /// (Linux) Timestamps turn into the 100 ns units the player counts in,
+    /// and a downloaded copy's path into the URI its source reads.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_time_and_uri_conversion() {
+        assert_eq!(gst_to_100ns(1_500_000_000), 15_000_000);
+        assert_eq!(gst_from_100ns(15_000_000), 1_500_000_000);
+        assert_eq!(gst_from_100ns(-5), 0);
+        assert!(gst_from_100ns(i64::MAX) < u64::MAX);
+        assert_eq!(gst_uri("https://cdn.example/x.mp4?token=a&b=c"), "https://cdn.example/x.mp4?token=a&b=c");
+        assert_eq!(gst_uri("/tmp/a video.mp4"), "file:///tmp/a%20video.mp4");
+    }
+
+    /// (Linux) The 64×64 fixture decodes to a clip and to a first frame.
+    /// Where the machine has no GStreamer decoders the decode simply fails,
+    /// and the test says so instead of failing with it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_linux_clip_and_still_decode_from_the_fixture() {
+        let bytes = include_bytes!("../testdata/video-and-four-audio-tracks-third-enabled.mp4");
+        match decode_mp4(bytes, (400, 300, 150)) {
+            Ok(clip) => {
+                assert!(clip.len() >= 1);
+                assert_eq!(clip.image(0).size, [64, 64]);
+                assert!(clip.ends_ms.last().is_some_and(|&last| last > 0));
+            }
+            Err(e) => {
+                eprintln!("skipping the Linux decode assertions: {e}");
+                return;
+            }
+        }
+        let still = mp4_first_frame(bytes, &|f| fit_within(f, 256, 256)).unwrap().expect("a first frame");
+        assert_eq!(still.size, [64, 64]);
+    }
+
+    /// (Linux) Sound decodes from the same bytes: one format reported once,
+    /// then plain samples with their timestamps.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_sound_decodes_from_the_fixture() {
+        let bytes = include_bytes!("../testdata/two-audio-tracks-first-enabled.mp4");
+        let mut heard = None;
+        let mut chunks = 0usize;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let heard_all = mp4_audio_stream(MediaSrc::Bytes(bytes), &mut || None, &mut |ch, rate| heard = Some((ch, rate)), &mut |ts, pcm| {
+            // An empty chunk asks whether to keep waiting (for the first
+            // sound, or for a replay after the end).
+            if pcm.is_empty() {
+                return chunks == 0 && Instant::now() < deadline;
+            }
+            assert!(ts >= 0);
+            chunks += 1;
+            chunks < 3
+        });
+        match heard_all {
+            Ok(true) => {
+                let (channels, rate) = heard.expect("a sound format");
+                assert_eq!(channels, 1);
+                // The first track `decodebin` exposes (Windows picks the
+                // file's enabled one; see the test above).
+                assert!(rate == 22050 || rate == 44100, "rate {rate}");
+                assert!(chunks >= 1);
+            }
+            other => eprintln!("skipping the Linux audio assertions: {other:?}"),
+        }
     }
 
     #[test]

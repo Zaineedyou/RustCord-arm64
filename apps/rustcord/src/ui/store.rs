@@ -2,12 +2,14 @@
 //! endpoints (see `discord::commerce`). Buying and claiming still happen on
 //! discord.com (payments and captchas), everything else is in-app.
 
+use super::button::{icon_button, Button, Look, Size};
+use super::nitro::{self, Gate};
 use super::paint_avatar;
 use crate::app::Altair;
 use crate::backend::Command;
 use crate::features::StorePage;
-use crate::style::{icon, icon_font, overlay, Theme};
-use discord::commerce::{Quest, ShopProduct, Subscription};
+use crate::style::{bold_font, icon, icon_font, overlay, Theme};
+use discord::commerce::{Quest, ShopProduct};
 use eframe::egui::{
     self, pos2, vec2, Align2, CentralPanel, Color32, FontId, Frame, Margin, Rect, Response, RichText, ScrollArea, Sense, Stroke,
     TopBottomPanel, Ui,
@@ -15,36 +17,20 @@ use eframe::egui::{
 
 const NITRO_PINK: Color32 = Color32::from_rgb(0xff, 0x73, 0xfa);
 
-fn strong(size: f32) -> FontId {
-    FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
-}
-
-fn parse_time(s: &str) -> Option<chrono::DateTime<chrono::Local>> {
+pub(super) fn parse_time(s: &str) -> Option<chrono::DateTime<chrono::Local>> {
     chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&chrono::Local))
 }
 
 /// A rounded rect filled with a left → right gradient.
 fn hgradient_rrect(painter: &egui::Painter, rect: Rect, r: f32, left: Color32, right: Color32) {
-    let mut outline = Vec::new();
-    egui::epaint::tessellator::path::rounded_rectangle(&mut outline, rect, egui::Rounding::same(r));
-    let color = |x: f32| left.lerp_to_gamma(right, ((x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0));
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.center(), color(rect.center().x));
-    for p in &outline {
-        mesh.colored_vertex(*p, color(p.x));
-    }
-    let n = outline.len() as u32;
-    for i in 0..n {
-        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
-    }
-    painter.add(egui::Shape::mesh(mesh));
+    super::gradient::rounded_rect(painter, rect, r, 90.0, &[(0.0, left), (1.0, right)]);
 }
 
-/// A flat rounded button painted at `rect`.
+/// The white button on Discord's Nitro and Orbs banners, painted at `rect`.
 fn button_at(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str, fill: Color32, hover: Color32, fg: Color32) -> Response {
     let resp = ui.interact(rect, id, Sense::click());
     ui.painter().rect_filled(rect, 8.0, if resp.hovered() { hover } else { fill });
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr(label), strong(14.0), fg);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr(label), bold_font(14.0), fg);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -69,7 +55,7 @@ fn page_header(ui: &mut Ui, t: &Theme, id: &str, glyph: &str, title: &str, add: 
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(RichText::new(glyph).font(icon_font(20.0)).color(t.text_muted));
-                ui.label(RichText::new(crate::i18n::tr(title)).font(strong(16.0)).color(t.header_primary));
+                ui.label(RichText::new(crate::i18n::tr(title)).font(bold_font(16.0)).color(t.header_primary));
                 add(ui);
             });
         });
@@ -91,7 +77,7 @@ fn loading_or_error<T>(ui: &mut Ui, t: &Theme, state: &Option<Result<T, String>>
         Some(Err(e)) => {
             ui.add_space(80.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(crate::i18n::trf("Couldn't load {what}.", &[("what", &crate::i18n::tr(what))])).font(strong(16.0)).color(t.header_primary));
+                ui.label(RichText::new(crate::i18n::trf("Couldn't load {what}.", &[("what", &crate::i18n::tr(what))])).font(bold_font(16.0)).color(t.header_primary));
                 ui.add_space(4.0);
                 ui.label(RichText::new(e).size(13.0).color(t.text_muted));
             });
@@ -119,11 +105,12 @@ impl Altair {
             Some(StoreAction::Watch(id)) => self.watch_quest(id),
             Some(StoreAction::Page(p)) => self.open_store_page(p),
             Some(StoreAction::ClaimedTab(on)) => self.quests_claimed_tab = on,
+            Some(StoreAction::Retry(StorePage::Nitro)) => self.retry_nitro(),
             Some(StoreAction::Retry(p)) => {
                 match p {
                     StorePage::Shop => self.shop = None,
-                    StorePage::Nitro => self.nitro = None,
                     StorePage::Quests => self.quests = None,
+                    StorePage::Nitro => {}
                 }
                 self.open_store_page(p);
             }
@@ -194,10 +181,7 @@ impl Altair {
 
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let screen = ctx.screen_rect();
-        egui::Area::new(egui::Id::new("quest_video_bg")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let (r, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha(200));
-        });
+        crate::style::backdrop(ctx, "quest_video_bg", egui::Order::Foreground, 200);
         let w = (screen.width() - 120.0).min(960.0);
         let h = w * vh.max(1) as f32 / vw.max(1) as f32;
         let h = h.min(screen.height() - 200.0);
@@ -208,9 +192,9 @@ impl Altair {
                 ui.set_width(w);
                 ui.horizontal(|ui| {
                     let heading = if plain { title.to_uppercase() } else { crate::i18n::trf("{title} QUEST", &[("title", &title.to_uppercase())]) };
-                    ui.label(RichText::new(heading).font(strong(13.0)).color(t.accent_text()));
+                    ui.label(RichText::new(heading).font(bold_font(13.0)).color(t.accent_text()));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new(icon::CLOSE).font(icon_font(12.0)).color(t.header_primary)).fill(overlay(0.12)).rounding(8.0)).on_hover_text(crate::i18n::tr(if plain { "Close" } else { "Close (progress so far is kept)" })).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        if icon_button(ui, &t, icon::CLOSE, Size::Sm, if plain { "Close" } else { "Close (progress so far is kept)" }).on_hover_text(crate::i18n::tr(if plain { "Close" } else { "Close (progress so far is kept)" })).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                             close = true;
                         }
                     });
@@ -316,7 +300,7 @@ impl Altair {
         let side = ((ui.available_width() - 1300.0) / 2.0).max(0.0) + 20.0;
         CentralPanel::default().frame(Frame::none().fill(t.bg_primary).inner_margin(Margin::symmetric(side, 0.0))).show_inside(ui, |ui| {
             if loading_or_error(ui, &t, &self.quests, "Quests") {
-                if matches!(self.quests, Some(Err(_))) && ui.button(crate::i18n::tr("Try again")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if matches!(self.quests, Some(Err(_))) && Button::secondary("Try again").size(Size::Sm).show(ui, &t).clicked() {
                     action = Some(StoreAction::Retry(StorePage::Quests));
                 }
                 return;
@@ -345,7 +329,7 @@ impl Altair {
                     ui.add_space(28.0);
                 }
                 let title = if claimed_tab { crate::i18n::trf("Claimed Quests – {count}", &[("count", &quests.len())]) } else { crate::i18n::tr("Available Quests").to_string() };
-                ui.label(RichText::new(title).font(strong(20.0)).color(t.header_primary));
+                ui.label(RichText::new(title).font(bold_font(20.0)).color(t.header_primary));
                 ui.add_space(16.0);
                 if quests.is_empty() {
                     ui.add_space(30.0);
@@ -440,7 +424,7 @@ impl Altair {
         let side = ((ui.available_width() - 1080.0) / 2.0).max(24.0);
         CentralPanel::default().frame(Frame::none().fill(t.bg_primary).inner_margin(Margin::symmetric(side, 0.0))).show_inside(ui, |ui| {
             if loading_or_error(ui, &t, &self.shop, "the Shop") {
-                if matches!(self.shop, Some(Err(_))) && ui.button(crate::i18n::tr("Try again")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                if matches!(self.shop, Some(Err(_))) && Button::secondary("Try again").size(Size::Sm).show(ui, &t).clicked() {
                     action = Some(StoreAction::Retry(StorePage::Shop));
                 }
                 return;
@@ -477,7 +461,7 @@ impl Altair {
                             let label = crate::i18n::trf("Shop All {name}", &[("name", &cat.name)]);
                             let g = ui.painter().layout_no_wrap(label, crate::style::medium(14.0), t.header_primary);
                             let b = Rect::from_min_size(pos2(row.right() - g.size().x - 32.0, row.top()), vec2(g.size().x + 32.0, 40.0));
-                            ui.painter().with_clip_rect(Rect::from_min_max(row.min, pos2(b.left() - 16.0, row.bottom()))).text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, &cat.name, strong(20.0), t.header_primary);
+                            ui.painter().with_clip_rect(Rect::from_min_max(row.min, pos2(b.left() - 16.0, row.bottom()))).text(pos2(row.left(), row.center().y), Align2::LEFT_CENTER, &cat.name, bold_font(20.0), t.header_primary);
                             let br = ui.interact(b, egui::Id::new(("shop_all", ci)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                             ui.painter().rect_filled(b, 8.0, if br.hovered() { overlay(0.16) } else { overlay(0.1) });
                             ui.painter().galley(pos2(b.left() + 16.0, b.center().y - g.size().y / 2.0), g, t.header_primary);
@@ -491,10 +475,10 @@ impl Altair {
                             ui.add_space(32.0);
                         }
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(crate::i18n::tr("There's so much more")).font(strong(16.0)).color(t.header_primary));
+                            ui.label(RichText::new(crate::i18n::tr("There's so much more")).font(bold_font(16.0)).color(t.header_primary));
                             ui.add_space(16.0);
                             let (b, _) = ui.allocate_exact_size(vec2(320.0, 40.0), Sense::hover());
-                            if button_at(ui, b, egui::Id::new("shop_all_browse"), "Shop All", t.accent, t.accent_hover(), Color32::WHITE).clicked() {
+                            if Button::primary("Shop All").show_at(ui, &t, b, egui::Id::new("shop_all_browse")).clicked() {
                                 view.tab = 1;
                             }
                         });
@@ -516,13 +500,13 @@ impl Altair {
                             ui.add_space(24.0);
                             ui.vertical(|ui| {
                                 ui.set_width(filters_w);
-                                ui.label(RichText::new(crate::i18n::tr("Item Type")).font(strong(15.0)).color(t.header_primary));
+                                ui.label(RichText::new(crate::i18n::tr("Item Type")).font(bold_font(15.0)).color(t.header_primary));
                                 ui.add_space(6.0);
                                 for (i, (_, label)) in ITEM_TYPES.iter().enumerate() {
                                     ui.checkbox(&mut view.kinds[i], RichText::new(crate::i18n::tr(label)).size(15.0).color(t.text_normal));
                                 }
                                 ui.add_space(14.0);
-                                ui.label(RichText::new(crate::i18n::tr("Show Only")).font(strong(15.0)).color(t.header_primary));
+                                ui.label(RichText::new(crate::i18n::tr("Show Only")).font(bold_font(15.0)).color(t.header_primary));
                                 ui.add_space(6.0);
                                 ui.checkbox(&mut view.orbs_only, RichText::new(crate::i18n::tr("Orbs Eligible")).size(15.0).color(t.text_normal));
                             });
@@ -533,10 +517,10 @@ impl Altair {
                         let (hero, _) = ui.allocate_exact_size(vec2(w, 260.0), Sense::hover());
                         let text_w = (hero.width() - 200.0).max(120.0);
                         let clip = ui.painter().with_clip_rect(Rect::from_min_size(hero.min, vec2(text_w, hero.height())));
-                        clip.text(pos2(hero.left(), hero.top() + 70.0), Align2::LEFT_CENTER, crate::i18n::tr("Introducing Discord Orbs"), strong(36.0), t.header_primary);
+                        clip.text(pos2(hero.left(), hero.top() + 70.0), Align2::LEFT_CENTER, crate::i18n::tr("Introducing Discord Orbs"), bold_font(36.0), t.header_primary);
                         clip.text(pos2(hero.left(), hero.top() + 114.0), Align2::LEFT_CENTER, crate::i18n::tr("Reward Your Play. Earn through Quests. Spend in the Shop."), FontId::proportional(16.0), t.text_normal);
                         let b = Rect::from_min_size(pos2(hero.left(), hero.top() + 150.0), vec2(160.0, 40.0));
-                        if button_at(ui, b, egui::Id::new("shop_quest_home"), "Go to Quest Home", t.accent, t.accent_hover(), Color32::WHITE).clicked() {
+                        if Button::primary("Go to Quest Home").show_at(ui, &t, b, egui::Id::new("shop_quest_home")).clicked() {
                             action = Some(StoreAction::Page(StorePage::Quests));
                         }
                         paint_orb(ui, pos2(hero.right() - 110.0, hero.center().y), 86.0);
@@ -571,191 +555,53 @@ impl Altair {
 
     // ---- Nitro Home -------------------------------------------------------------
 
-    /// Nitro Home as Discord's: the NITRO bar with Gift Nitro, "GOOD
-    /// EVENING," over your styled name, your plan, Explore What's New (your
-    /// Nitro reward, Orbs, Display Name Styles, uploads), Check Out These
-    /// Nitro Favorites by Discord's tabs, and Gift Nitro. (Discord's artwork
-    /// isn't here: RustCord draws its own pictures.)
+    /// Home → Nitro Home, decided as Discord decides it (`ui::nitro`):
+    /// Streamer Mode or paused purchases get their panel; Nitro subscribers
+    /// get their home (`ui::nitro_subscriber`); everyone else gets the
+    /// marketing page once what it's drawn from is in.
     pub fn nitro_ui(&mut self, ui: &mut Ui) {
-        let t = self.theme.clone();
-        let mut action = None;
-        let me = self.store.me.clone().unwrap_or_default();
-        // Your own profile, fetched when RustCord connected: nothing is asked for here.
-        let tenure = self.store.me_id().and_then(|id| self.profiles.get(&(id, None))).and_then(|r| r.as_ref().ok()).and_then(tenure_of);
-        let page = ui.max_rect();
-        nitro_backdrop(ui.painter(), page, &t);
-
-        // The bar: Discord's NITRO wordmark, and Gift Nitro.
-        let (bar, _) = ui.allocate_exact_size(vec2(page.width(), 48.0), Sense::hover());
-        ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, t.border_subtle));
-        ui.painter().text(pos2(bar.left() + 28.0, bar.center().y), Align2::CENTER_CENTER, icon::NITRO, icon_font(20.0), t.header_primary);
-        ui.painter().text(pos2(bar.left() + 44.0, bar.center().y), Align2::LEFT_CENTER, "NITRO", ginto_black(16.0), t.header_primary);
-        let gift = Rect::from_min_size(pos2(bar.right() - 16.0 - 120.0, bar.center().y - 16.0), vec2(120.0, 32.0));
-        if gift_button(ui, &t, gift, "nitro_gift_top").on_hover_text(crate::i18n::tr("Opens on discord.com")).clicked() {
-            action = Some(StoreAction::Open("https://discord.com/nitro".into()));
+        match (self.nitro_gate(true), self.has_tier2()) {
+            (Gate::Ready, false) => self.nitro_marketing_ui(ui),
+            (gate @ (Gate::StreamerMode | Gate::Paused), _) => self.nitro_gate_ui(ui, &gate),
+            // (Its own wait: your profile and the Nitro program's rewards.)
+            (_, true) => {
+                if !self.nitro_subscriber_ui(ui) {
+                    self.nitro_gate_ui(ui, &Gate::Loading);
+                }
+            }
+            (gate, false) => self.nitro_gate_ui(ui, &gate),
         }
+    }
 
-        let fav_id = egui::Id::new("nitro_favorites_tab");
-        let mut fav_tab: usize = ui.data(|d| d.get_temp(fav_id)).unwrap_or(0).min(FAVORITE_TABS.len() - 1);
-        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let col = (ui.available_width() - 64.0).min(1200.0);
-            let left = ui.max_rect().left() + (ui.available_width() - col) / 2.0;
-            ui.add_space(72.0);
-            // "GOOD EVENING," and you.
-            let hour = chrono::Timelike::hour(&chrono::Local::now());
-            let greeting = match hour {
-                5..=11 => "GOOD MORNING,",
-                12..=17 => "GOOD AFTERNOON,",
-                _ => "GOOD EVENING,",
-            };
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
-            ui.painter().text(pos2(left, r.center().y), Align2::LEFT_CENTER, crate::i18n::tr(greeting), ginto_black(34.0), t.header_primary);
-            ui.add_space(10.0);
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
-            let av = Rect::from_min_size(pos2(left + 5.0, r.center().y - 24.0), vec2(48.0, 48.0));
-            paint_avatar(ui, av, Some(super::avatar_uri(&me, 96, true)), me.display_name());
-            if let Some(deco) = super::decoration_uri(&me, true) {
-                egui::Image::new(deco).paint_at(ui, av.expand(6.0));
-            }
-            super::paint_styled_name(ui.painter(), pos2(av.right() + 16.0, r.center().y), Align2::LEFT_CENTER, me.display_name(), FontId::proportional(40.0), &me, t.header_primary);
-            ui.add_space(40.0);
-
-            // Your plan (or Get Nitro).
-            ui.horizontal(|ui| {
-                ui.add_space(left - ui.max_rect().left());
-                let w = col.min(760.0);
-                match &self.nitro {
-                    None => {
-                        ui.vertical(|ui| {
-                            ui.set_width(w);
-                            super::chat_placeholder::text_rows(ui, 2, t.text_normal, 3);
-                        });
-                    }
-                    Some(Err(e)) => {
-                        ui.label(RichText::new(crate::i18n::trf("Couldn't load your subscription: {e}", &[("e", e)])).size(14.0).color(t.text_muted));
-                        if ui.button(crate::i18n::tr("Try again")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            action = Some(StoreAction::Retry(StorePage::Nitro));
-                        }
-                    }
-                    Some(Ok(subs)) => {
-                        if let Some(a) = subscription_card(ui, subs.iter().find(|s| s.kind == 1), w) {
-                            action = Some(a);
-                        }
-                    }
-                }
-            });
-            ui.add_space(56.0);
-
-            // Explore What's New.
-            nitro_heading(ui, &t, left, "Explore What's New");
-            let mut cards: Vec<Explore> = Vec::with_capacity(4);
-            if let Some(tn) = &tenure {
-                cards.push(Explore::Reward(tn.clone()));
-            }
-            cards.extend([Explore::Orbs, Explore::NameStyles, Explore::Uploads]);
-            let card_w = ((col - 48.0) / 3.0).floor();
-            for row in cards.chunks(3) {
-                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 380.0), Sense::hover());
-                for (i, c) in row.iter().enumerate() {
-                    let rect = Rect::from_min_size(pos2(left + i as f32 * (card_w + 24.0), line.top()), vec2(card_w, 380.0));
-                    if explore_card(ui, &t, rect, c, &me).clicked() && matches!(c, Explore::Orbs) {
-                        action = Some(StoreAction::Page(StorePage::Quests));
-                    }
-                }
-                ui.add_space(24.0);
-            }
-
-            // Check Out These Nitro Favorites, by Discord's tabs.
-            ui.add_space(48.0);
-            nitro_heading(ui, &t, left, "Check Out These Nitro Favorites");
-            let (chips, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-            let mut x = left;
-            for (i, (label, _)) in FAVORITE_TABS.iter().enumerate() {
-                let g = ui.painter().layout_no_wrap(crate::i18n::tr(label).to_string(), crate::style::medium(15.0), t.header_primary);
-                let r = Rect::from_min_size(pos2(x, chips.top()), vec2(g.size().x + 24.0, 34.0));
-                let resp = ui.interact(r, egui::Id::new(("nitro_fav", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                let on = i == fav_tab;
-                ui.painter().rect(r, 17.0, if on || resp.hovered() { overlay(0.12) } else { overlay(0.08) }, if on { Stroke::new(1.0_f32, t.accent_text()) } else { Stroke::NONE });
-                ui.painter().galley(pos2(r.left() + 12.0, r.center().y - g.size().y / 2.0), g, t.header_primary);
-                if resp.clicked() {
-                    fav_tab = i;
-                }
-                x = r.right() + 16.0;
-            }
-            ui.add_space(40.0);
-            let fav_w = ((col - 72.0) / 4.0).floor();
-            let bit = FAVORITE_TABS[fav_tab].1;
-            let perks: Vec<&Perk> = PERKS.iter().filter(|p| p.tabs & bit != 0).collect();
-            for row in perks.chunks(4) {
-                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 380.0), Sense::hover());
-                for (i, perk) in row.iter().enumerate() {
-                    let rect = Rect::from_min_size(pos2(left + i as f32 * (fav_w + 24.0), line.top()), vec2(fav_w, 380.0));
-                    art_card(ui, &t, rect, None, &perk.title(), &perk.text(), |ui, r| glyph_art(ui.painter(), &t, r, perk.glyph));
-                }
-                ui.add_space(24.0);
-            }
-
-            // Gift Nitro.
-            ui.add_space(72.0);
-            let (panel, _) = ui.allocate_exact_size(vec2(ui.available_width(), 455.0), Sense::hover());
-            let panel = Rect::from_min_size(pos2(left, panel.top()), vec2(col, 455.0));
-            ui.painter().rect(panel, 16.0, t.bg_secondary, Stroke::new(1.0_f32, t.border_subtle));
-            let x = panel.left() + 36.0;
-            let text_w = (panel.width() / 2.0 - 36.0).clamp(120.0, 540.0);
-            let title = ui.painter().layout(crate::i18n::tr("Gift Nitro").to_string(), strong(32.0), t.header_primary, text_w);
-            let text = ui.painter().layout(crate::i18n::tr("Gift someone Nitro to give them access to profile customization, emoji, and superpowered chat features.").to_string(), FontId::proportional(16.0), t.text_normal, text_w);
-            let top = panel.center().y - (title.size().y + 12.0 + text.size().y + 24.0 + 40.0) / 2.0;
-            let text_top = top + title.size().y + 12.0;
-            let button_top = text_top + text.size().y + 24.0;
-            ui.painter().galley(pos2(x, top), title, t.header_primary);
-            ui.painter().galley(pos2(x, text_top), text, t.text_normal);
-            let b = Rect::from_min_size(pos2(x, button_top), vec2(120.0, 40.0));
-            if gift_button(ui, &t, b, "nitro_gift_panel").on_hover_text(crate::i18n::tr("Opens on discord.com")).clicked() {
-                action = Some(StoreAction::Open("https://discord.com/nitro".into()));
-            }
-            glyph_art(ui.painter(), &t, Rect::from_min_max(pos2(panel.center().x + 60.0, panel.top() + 60.0), pos2(panel.right() - 60.0, panel.bottom() - 60.0)), icon::GIFT);
-            ui.add_space(64.0);
-        });
-        ui.data_mut(|d| d.insert_temp(fav_id, fav_tab));
+    /// The NITRO bar over what stands before the page.
+    fn nitro_gate_ui(&mut self, ui: &mut Ui, gate: &Gate) {
+        let t = self.theme.clone();
+        let page = ui.max_rect();
+        ui.painter().rect_filled(page, 0.0, t.bg_primary);
+        let action = nitro_bar(ui, &t);
+        let rest = Rect::from_min_max(pos2(page.left(), page.top() + 48.0), page.max);
+        if let Some(a) = nitro::gate_panel(ui, &t, rest, gate) {
+            self.apply_gate_act(a);
+        }
         self.apply_store_action(action);
     }
+}
+
+/// The 48 px bar: Discord's NITRO wordmark, and Gift Nitro.
+fn nitro_bar(ui: &mut Ui, t: &Theme) -> Option<StoreAction> {
+    let page = ui.max_rect();
+    let (bar, _) = ui.allocate_exact_size(vec2(page.width(), 48.0), Sense::hover());
+    ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, t.border_subtle));
+    ui.painter().text(pos2(bar.left() + 28.0, bar.center().y), Align2::CENTER_CENTER, icon::NITRO, icon_font(20.0), t.header_primary);
+    ui.painter().text(pos2(bar.left() + 44.0, bar.center().y), Align2::LEFT_CENTER, "NITRO", ginto_black(16.0), t.header_primary);
+    let gift = Rect::from_min_size(pos2(bar.right() - 16.0 - 120.0, bar.center().y - 16.0), vec2(120.0, 32.0));
+    let clicked = gift_button(ui, t, gift, "nitro_gift_top").on_hover_text(crate::i18n::tr("Opens on discord.com")).clicked();
+    clicked.then(|| StoreAction::Open("https://discord.com/nitro".into()))
 }
 
 /// Discord's display face for Nitro's headings: Ginto Nord Black Italic.
 fn ginto_black(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Name(crate::style::GINTO_BLACK_ITALIC.into()))
-}
-
-/// Nitro's glow behind the page: Discord's pink in the top-left corner and
-/// its purple along the top, fading into the theme's own background.
-fn nitro_backdrop(p: &egui::Painter, page: Rect, t: &Theme) {
-    p.rect_filled(page, 0.0, t.bg_primary);
-    let pink = |a: u8| crate::style::rgba(0xbd, 0x3d, 0xb0, a);
-    let purple = |a: u8| crate::style::rgba(0x3b, 0x2c, 0xb8, a);
-    let rows = [page.top(), page.top() + 300.0, (page.top() + 800.0).min(page.bottom())];
-    let cols = [page.left(), page.center().x, page.right()];
-    let colors = [[pink(190), purple(110), Color32::TRANSPARENT], [purple(90), purple(60), Color32::TRANSPARENT], [Color32::TRANSPARENT; 3]];
-    let mut mesh = egui::Mesh::default();
-    for (r, y) in rows.iter().enumerate() {
-        for (c, x) in cols.iter().enumerate() {
-            mesh.colored_vertex(pos2(*x, *y), colors[r][c]);
-        }
-    }
-    for r in 0..2u32 {
-        for c in 0..2u32 {
-            let i = r * 3 + c;
-            mesh.add_triangle(i, i + 1, i + 3);
-            mesh.add_triangle(i + 1, i + 3, i + 4);
-        }
-    }
-    p.add(egui::Shape::mesh(mesh));
-}
-
-/// A heading in Nitro's face, from `left`.
-fn nitro_heading(ui: &mut Ui, t: &Theme, left: f32, english: &str) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
-    ui.painter().text(pos2(left, r.center().y), Align2::LEFT_CENTER, crate::i18n::tr(english).to_uppercase(), ginto_black(28.0), t.header_primary);
-    ui.add_space(20.0);
 }
 
 /// Gift Nitro's button: the gift and the words.
@@ -769,211 +615,6 @@ fn gift_button(ui: &mut Ui, t: &Theme, r: Rect, id: &str) -> egui::Response {
     resp
 }
 
-/// RustCord's picture for a card: `glyph` large in a soft pink glow.
-fn glyph_art(p: &egui::Painter, t: &Theme, r: Rect, glyph: &str) {
-    let s = r.width().min(r.height());
-    p.circle_filled(r.center(), s * 0.36, NITRO_PINK.gamma_multiply(0.14));
-    p.circle_filled(r.center(), s * 0.26, NITRO_PINK.gamma_multiply(0.12));
-    p.text(r.center(), Align2::CENTER_CENTER, glyph, icon_font(s * 0.34), t.header_primary);
-}
-
-/// Your Nitro reward, from your profile's badge: its tier ("Nitro
-/// Emerald"), picture, since when, how long ("3 Years"), and how far into
-/// the next year (or month).
-#[derive(Clone)]
-struct Tenure {
-    tier: &'static str,
-    badge: String,
-    since: String,
-    length: String,
-    progress: f32,
-}
-
-fn tenure_of(p: &discord::model::UserProfile) -> Option<Tenure> {
-    let badge = p.badges.iter().find(|b| b.id.starts_with("premium_tenure_"))?;
-    let tier = super::profile::nitro_tier(&badge.id)?;
-    let since = p.premium_since.as_deref().and_then(parse_time)?;
-    let days = (chrono::Local::now() - since).num_days().max(0) as f64;
-    let months = (days / 30.44) as i64;
-    let years = months / 12;
-    let (length, progress) = if years >= 1 {
-        let template = if years == 1 { "{n} Year" } else { "{n} Years" };
-        (crate::i18n::trf(template, &[("n", &years)]), ((days - years as f64 * 365.25) / 365.25) as f32)
-    } else {
-        let template = if months == 1 { "{n} Month" } else { "{n} Months" };
-        (crate::i18n::trf(template, &[("n", &months)]), ((days % 30.44) / 30.44) as f32)
-    };
-    Some(Tenure { tier, badge: badge.icon_url(), since: crate::dates::format(&since, crate::dates::Format::Date), length, progress: progress.clamp(0.0, 1.0) })
-}
-
-/// The cards under Explore What's New.
-enum Explore {
-    Reward(Tenure),
-    Orbs,
-    NameStyles,
-    Uploads,
-}
-
-/// A pill on a card's corner ("REWARD").
-fn card_pill(ui: &Ui, t: &Theme, at: egui::Pos2, text: &str) {
-    let g = ui.painter().layout_no_wrap(text.to_string(), strong(11.0), t.bg_primary);
-    let r = Rect::from_min_size(at, g.size() + vec2(14.0, 6.0));
-    ui.painter().rect_filled(r, 10.0, t.header_primary);
-    ui.painter().galley(r.min + vec2(7.0, 3.0), g, t.bg_primary);
-}
-
-/// Discord's big Nitro card: a picture up top, maybe a pill, the title and
-/// a line or two under it.
-fn art_card(ui: &mut Ui, t: &Theme, rect: Rect, pill: Option<&str>, title: &str, text: &str, art: impl FnOnce(&Ui, Rect)) -> egui::Response {
-    let resp = ui.interact(rect, egui::Id::new(("nitro_card", title)), Sense::click());
-    let bg = if resp.hovered() { t.bg_secondary_alt } else { t.bg_secondary };
-    ui.painter().rect(rect, 12.0, bg, Stroke::new(1.0_f32, t.border_subtle));
-    art(ui, Rect::from_min_max(rect.min + vec2(24.0, 40.0), pos2(rect.right() - 24.0, rect.bottom() - 120.0)));
-    if let Some(p) = pill {
-        card_pill(ui, t, rect.min + vec2(24.0, 24.0), p);
-    }
-    let clip = ui.painter().with_clip_rect(rect.shrink(16.0));
-    clip.text(pos2(rect.left() + 20.0, rect.bottom() - 76.0), Align2::LEFT_CENTER, title, strong(20.0), t.header_primary);
-    let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(14.0), t.text_normal, rect.width() - 40.0);
-    job.wrap.max_rows = 2;
-    let g = ui.painter().layout_job(job);
-    clip.galley(pos2(rect.left() + 20.0, rect.bottom() - 60.0), g, t.text_normal);
-    resp
-}
-
-/// One Explore What's New card.
-fn explore_card(ui: &mut Ui, t: &Theme, rect: Rect, c: &Explore, me: &discord::model::User) -> egui::Response {
-    match c {
-        Explore::Reward(tn) => {
-            let resp = ui.interact(rect, egui::Id::new("nitro_reward"), Sense::hover());
-            ui.painter().rect(rect, 12.0, t.bg_secondary, Stroke::new(1.0_f32, t.border_subtle));
-            egui::Image::new(tn.badge.clone()).paint_at(ui, Rect::from_center_size(pos2(rect.center().x, rect.top() + 150.0), vec2(176.0, 176.0)));
-            card_pill(ui, t, rect.min + vec2(24.0, 24.0), crate::i18n::tr("REWARD"));
-            let x = rect.left() + 20.0;
-            let clip = ui.painter().with_clip_rect(rect.shrink(16.0));
-            clip.text(pos2(x, rect.bottom() - 96.0), Align2::LEFT_CENTER, crate::i18n::trf("Subscriber since {date}", &[("date", &tn.since)]), FontId::proportional(14.0), t.text_muted);
-            clip.text(pos2(x, rect.bottom() - 70.0), Align2::LEFT_CENTER, tn.tier, strong(20.0), t.header_primary);
-            clip.text(pos2(x, rect.bottom() - 45.0), Align2::LEFT_CENTER, &tn.length, FontId::proportional(14.0), t.text_normal);
-            let track = Rect::from_min_max(pos2(x, rect.bottom() - 26.0), pos2(rect.right() - 20.0, rect.bottom() - 22.0));
-            ui.painter().rect_filled(track, 2.0, overlay(0.12));
-            ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(track.left() + track.width() * tn.progress, track.bottom())), 2.0, t.accent);
-            resp
-        }
-        Explore::Orbs => {
-            let text = crate::i18n::trf("Now your wins become mega wins with a {bonusOrbMultiplier}x multiplier on Orb rewards.", &[("bonusOrbMultiplier", &1.2)]);
-            art_card(ui, t, rect, None, crate::i18n::tr("Win more Orbs with Nitro"), &text, |ui, r| {
-                paint_orb(ui, r.center() + vec2(-90.0, -16.0), 30.0);
-                paint_orb(ui, r.center() + vec2(90.0, -16.0), 30.0);
-                paint_orb(ui, r.center() + vec2(0.0, 14.0), 44.0);
-            })
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-        }
-        Explore::NameStyles => art_card(ui, t, rect, None, crate::i18n::tr("Display Name Styles"), crate::i18n::tr("Mix and match styles to create an unforgettable display name."), |ui, r| {
-            let card = Rect::from_center_size(r.center(), vec2(r.width().min(260.0), 110.0));
-            ui.painter().rect_filled(card, 14.0, t.accent_alpha(90));
-            super::paint_styled_name(ui.painter(), card.center(), Align2::CENTER_CENTER, me.display_name(), FontId::proportional(34.0), me, t.header_primary);
-        }),
-        Explore::Uploads => art_card(ui, t, rect, None, crate::i18n::tr("1GB Uploads"), crate::i18n::tr("Your upload limit just jumped to 1GB."), |ui, r| glyph_art(ui.painter(), t, r, icon::FILE)),
-    }
-}
-
-/// A perk under Check Out These Nitro Favorites: Discord's title and line
-/// (English, translated when shown), RustCord's picture, and the tabs it's
-/// under (bits of [`FAVORITE_TABS`]).
-struct Perk {
-    glyph: &'static str,
-    title: &'static str,
-    text: &'static str,
-    tabs: u8,
-}
-
-impl Perk {
-    fn title(&self) -> String {
-        crate::i18n::trf(self.title, &[("boostCount", &2), ("percentageOff", &30)])
-    }
-
-    fn text(&self) -> String {
-        crate::i18n::trf(self.text, &[("boostCount", &2), ("percentageOff", &30), ("themeCount", &20)])
-    }
-}
-
-/// Discord's tabs over the favourites.
-const FAVORITE_TABS: [(&str, u8); 4] = [("Best of Nitro", BEST), ("Appearance & Style", STYLE), ("Discord Upgrades", UPGRADES), ("VIP Extras", VIP)];
-const BEST: u8 = 1;
-const STYLE: u8 = 2;
-const UPGRADES: u8 = 4;
-const VIP: u8 = 8;
-
-/// Discord's favourites in its order, without the ones Explore What's New
-/// already shows (Display Name Styles, uploads).
-const PERKS: &[Perk] = &[
-    Perk { glyph: icon::BOOST, title: "{boostCount} Server Boosts + {percentageOff}% off", text: "Support the servers you love with {boostCount} included Boosts and {percentageOff}% off when you buy more.", tabs: BEST | UPGRADES },
-    Perk { glyph: icon::USER_CIRCLE, title: "Customize your profile", text: "Explore all the ways to personalize your profile including animated avatars, color themes, and per-server profiles.", tabs: BEST | STYLE },
-    Perk { glyph: icon::TV, title: "HD streaming", text: "Share every clutch moment in up to 4K at 60fps.", tabs: BEST | UPGRADES },
-    Perk { glyph: icon::EDIT, title: "Color Themes", text: "Create your perfect theme, or choose from {themeCount}+ themes like Cotton Candy, Midnight Blurple, and more.", tabs: BEST | STYLE },
-    Perk { glyph: icon::EMOJI, title: "Custom emojis anywhere", text: "Hype, roast, and meme with custom emojis anywhere.", tabs: BEST | UPGRADES },
-    Perk { glyph: icon::APPS, title: "Custom app icons", text: "Choose a mobile and in-app desktop icon that fits your vibe.", tabs: STYLE },
-    Perk { glyph: icon::SPEAK, title: "Entrance Sounds", text: "Make an entrance with a unique soundboard sound when you join voice channels.", tabs: STYLE },
-    Perk { glyph: icon::AUDIO, title: "Custom sounds everywhere", text: "Bring on the chaos with custom soundboard sounds across voice channels.", tabs: UPGRADES },
-    Perk { glyph: icon::STICKER, title: "Custom stickers anywhere", text: "Drop your favorite stickers wherever you're chatting.", tabs: UPGRADES },
-    Perk { glyph: icon::FLAME, title: "Super Reactions", text: "Bring extra hype to the chat with action-packed, animated reactions.", tabs: UPGRADES },
-    Perk { glyph: icon::PLAY, title: "Video backgrounds", text: "Add some personality to video calls with custom backgrounds.", tabs: UPGRADES },
-    Perk { glyph: icon::BOLT, title: "Early access", text: "Get your hands on certain new features before they’re released to everyone else.", tabs: VIP },
-    Perk { glyph: icon::BADGE, title: "Subscriber badge", text: "A special badge, just for Nitro members. The longer you subscribe, the cooler it gets.", tabs: VIP },
-    Perk { glyph: icon::SHOP, title: "Special shop pricing", text: "Enjoy sweet discounts on any—or every!—item at the Shop.", tabs: VIP },
-    Perk { glyph: icon::QUESTS, title: "Lasting Quest rewards", text: "Hold onto many of the Avatar Decorations you’ve earned from Quests longer.", tabs: VIP },
-];
-
-/// Nitro plan names by plan ID.
-fn plan_name(plan: u64) -> &'static str {
-    match plan {
-        511651880837840896 => "Nitro Monthly",
-        511651885459963904 => "Nitro Yearly",
-        511651871736201216 => "Nitro Classic Monthly",
-        511651876987469824 => "Nitro Classic Yearly",
-        978380692553465866 => "Nitro Basic Monthly",
-        1024422698568122368 => "Nitro Basic Yearly",
-        _ => "Nitro",
-    }
-}
-
-fn subscription_card(ui: &mut Ui, sub: Option<&Subscription>, w: f32) -> Option<StoreAction> {
-    let mut action = None;
-    let (rect, _) = ui.allocate_exact_size(vec2(w, 120.0), Sense::hover());
-    // Nitro's purple → pink.
-    hgradient_rrect(ui.painter(), rect, 12.0, Color32::from_rgb(0x53, 0x3a, 0xb5), Color32::from_rgb(0xb4, 0x3a, 0xa8));
-    let x = rect.left() + 24.0;
-    match sub {
-        Some(s) => {
-            let plan = s.items.first().map_or("Nitro", |i| plan_name(i.plan_id.0));
-            ui.painter().text(pos2(x, rect.top() + 32.0), Align2::LEFT_CENTER, plan, strong(22.0), Color32::WHITE);
-            let end = s.current_period_end.as_deref().and_then(parse_time).map(|d| crate::dates::format(&d, crate::dates::Format::LongDate));
-            let line = match (s.canceled_at.is_some() || s.status == 3, end) {
-                (true, Some(d)) => crate::i18n::trf("Ends on {date}", &[("date", &d)]),
-                (false, Some(d)) => crate::i18n::trf("Renews on {date}", &[("date", &d)]),
-                _ => crate::i18n::tr("Active").into(),
-            };
-            ui.painter().text(pos2(x, rect.top() + 62.0), Align2::LEFT_CENTER, line, FontId::proportional(15.0), crate::style::rgba(255, 255, 255, 230));
-            if let Some(since) = s.created_at.as_deref().and_then(parse_time) {
-                ui.painter().text(pos2(x, rect.top() + 86.0), Align2::LEFT_CENTER, crate::i18n::trf("Subscriber since {date}", &[("date", &crate::dates::format(&since, crate::dates::Format::MonthYear))]), FontId::proportional(13.0), crate::style::rgba(255, 255, 255, 190));
-            }
-            let br = Rect::from_min_size(pos2(rect.right() - 24.0 - 190.0, rect.center().y - 20.0), vec2(190.0, 40.0));
-            if button_at(ui, br, egui::Id::new("nitro_manage"), "Manage Subscription", Color32::WHITE, Color32::from_gray(225), Color32::from_rgb(0x53, 0x3a, 0xb5)).on_hover_text(crate::i18n::tr("Opens on discord.com")).clicked() {
-                action = Some(StoreAction::Open("https://discord.com/settings/subscriptions".into()));
-            }
-        }
-        None => {
-            ui.painter().text(pos2(x, rect.top() + 40.0), Align2::LEFT_CENTER, crate::i18n::tr("Unleash more fun with Nitro"), strong(22.0), Color32::WHITE);
-            ui.painter().text(pos2(x, rect.top() + 72.0), Align2::LEFT_CENTER, crate::i18n::tr("Bigger uploads, custom emoji everywhere, HD streaming and more."), FontId::proportional(14.0), crate::style::rgba(255, 255, 255, 230));
-            let br = Rect::from_min_size(pos2(rect.right() - 24.0 - 140.0, rect.center().y - 20.0), vec2(140.0, 40.0));
-            if button_at(ui, br, egui::Id::new("nitro_get"), "Get Nitro", Color32::WHITE, Color32::from_gray(225), Color32::from_rgb(0x53, 0x3a, 0xb5)).on_hover_text(crate::i18n::tr("Opens on discord.com")).clicked() {
-                action = Some(StoreAction::Open("https://discord.com/nitro".into()));
-            }
-        }
-    }
-    action
-}
-
 /// The "Introducing Discord Orbs" banner at the top of Quests.
 fn orbs_banner(ui: &mut Ui) -> Option<StoreAction> {
     let mut action = None;
@@ -985,8 +626,8 @@ fn orbs_banner(ui: &mut Ui) -> Option<StoreAction> {
         paint_orb(ui, pos2(rect.left() + rect.width() * dx, rect.top() + rect.height() * dy), r);
     }
     let x = rect.left() + 28.0;
-    ui.painter().text(pos2(x, rect.top() + 48.0), Align2::LEFT_CENTER, crate::i18n::tr("INTRODUCING"), strong(30.0), Color32::WHITE);
-    ui.painter().text(pos2(x, rect.top() + 84.0), Align2::LEFT_CENTER, "DISCORD ORBS", strong(30.0), Color32::WHITE);
+    ui.painter().text(pos2(x, rect.top() + 48.0), Align2::LEFT_CENTER, crate::i18n::tr("INTRODUCING"), bold_font(30.0), Color32::WHITE);
+    ui.painter().text(pos2(x, rect.top() + 84.0), Align2::LEFT_CENTER, "DISCORD ORBS", bold_font(30.0), Color32::WHITE);
     ui.painter().text(pos2(x, rect.top() + 116.0), Align2::LEFT_CENTER, crate::i18n::tr("Reward Your Play. Earn through Quests. Spend in the Shop."), FontId::proportional(14.0), crate::style::rgba(255, 255, 255, 220));
     let br = Rect::from_min_size(pos2(x, rect.top() + 136.0), vec2(150.0, 36.0));
     if button_at(ui, br, egui::Id::new("orbs_shop"), "Explore Orbs Shop", Color32::WHITE, Color32::from_gray(225), Color32::from_rgb(0x1e, 0x1f, 0x22)).clicked() {
@@ -1069,7 +710,7 @@ fn quest_tile(ui: &mut Ui, t: &Theme, q: &Quest, w: f32, nitro: bool, now: chron
     let tx = thumb.right() + 12.0;
     let text_w = rect.right() - 16.0 - tx;
     let name = crate::i18n::trf("{name} QUEST", &[("name", &q.config.messages.quest_name.trim().to_uppercase())]);
-    ui.painter().with_clip_rect(Rect::from_min_size(pos2(tx, y), vec2(text_w, 18.0))).text(pos2(tx, y + 8.0), Align2::LEFT_CENTER, name, strong(12.0), t.accent_text());
+    ui.painter().with_clip_rect(Rect::from_min_size(pos2(tx, y), vec2(text_w, 18.0))).text(pos2(tx, y + 8.0), Align2::LEFT_CENTER, name, bold_font(12.0), t.accent_text());
     let y = y + 18.0;
     // Orbs: Nitro members get the boosted amount (Discord's "x1.2").
     let boosted = reward.filter(|r| r.kind == 4 && nitro).and_then(|r| r.premium_orb_quantity.filter(|p| Some(*p) != r.orb_quantity));
@@ -1078,13 +719,13 @@ fn quest_tile(ui: &mut Ui, t: &Theme, q: &Quest, w: f32, nitro: bool, now: chron
         Some(r) => r.messages.name.clone(),
         None => String::new(),
     };
-    let title = ui.painter().layout(crate::i18n::trf("Claim {reward}", &[("reward", &reward_name)]), strong(16.0), t.header_primary, text_w);
+    let title = ui.painter().layout(crate::i18n::trf("Claim {reward}", &[("reward", &reward_name)]), bold_font(16.0), t.header_primary, text_w);
     let title_h = title.size().y.min(42.0);
     let title_w = title.size().x;
     ui.painter().with_clip_rect(Rect::from_min_size(pos2(tx, y), vec2(text_w, 42.0))).galley(pos2(tx, y), title, t.header_primary);
     if let (Some(b), Some(base)) = (boosted, reward.and_then(|r| r.orb_quantity).filter(|b| *b > 0)) {
         let chip = format!("x{:.1}", b as f64 / base as f64);
-        let g = ui.painter().layout_no_wrap(chip, strong(11.0), NITRO_PINK);
+        let g = ui.painter().layout_no_wrap(chip, bold_font(11.0), NITRO_PINK);
         let cr = Rect::from_min_size(pos2(tx + title_w + 6.0, y + 2.0), g.size() + vec2(10.0, 4.0));
         if cr.right() < rect.right() - 16.0 {
             ui.painter().rect_filled(cr, 4.0, NITRO_PINK.gamma_multiply(0.18));
@@ -1107,7 +748,7 @@ fn quest_tile(ui: &mut Ui, t: &Theme, q: &Quest, w: f32, nitro: bool, now: chron
         ui.painter().rect_filled(track, 3.0, overlay(0.2));
         ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(track.left() + track.width() * frac, track.bottom())), 3.0, t.accent);
         let label = if q.completed() { crate::i18n::tr("Completed!").to_string() } else { crate::i18n::trf("{percent}% complete", &[("percent", &(frac * 100.0).round())]) };
-        ui.painter().text(pos2(x, by - 30.0), Align2::LEFT_CENTER, label, strong(12.0), t.header_primary);
+        ui.painter().text(pos2(x, by - 30.0), Align2::LEFT_CENTER, label, bold_font(12.0), t.header_primary);
     }
     if q.mobile_only() && !q.enrolled() {
         ui.painter().text(pos2(rect.right() - 16.0, by - 14.0), Align2::RIGHT_CENTER, crate::i18n::tr("Complete on mobile"), small, t.text_muted);
@@ -1120,23 +761,23 @@ fn quest_tile(ui: &mut Ui, t: &Theme, q: &Quest, w: f32, nitro: bool, now: chron
     let quest_page = format!("https://discord.com/quests/{}", q.id);
     let cta_label = q.config.cta_config.as_ref().and_then(|c| c.button_label.clone()).unwrap_or_else(|| if q.is_video() { "Learn More".into() } else { "Play Now".into() });
     let cta_link = q.config.cta_config.as_ref().and_then(|c| c.link.clone()).or_else(|| q.config.application.link.clone()).unwrap_or_else(|| quest_page.clone());
-    if button_at(ui, left, egui::Id::new(("quest_cta", q.id.0)), &cta_label, overlay(0.16), overlay(0.24), t.header_primary).on_hover_text(crate::i18n::tr("Opens in your browser")).clicked() {
+    if Button::secondary(&cta_label).show_at(ui, t, left, egui::Id::new(("quest_cta", q.id.0))).on_hover_text(crate::i18n::tr("Opens in your browser")).clicked() {
         action = Some(StoreAction::Open(cta_link));
     }
     // Video quests play right here (accepting them first if needed).
     let watchable = q.video().is_some();
-    let (label, fill, hover) = if q.claimed() {
-        ("Claimed", overlay(0.12), overlay(0.12))
+    let (label, look) = if q.claimed() {
+        ("Claimed", Look::Secondary)
     } else if q.completed() {
-        ("Claim Reward", t.accent, t.accent_hover())
+        ("Claim Reward", Look::Primary)
     } else if watchable {
-        ("Watch Video", t.accent, t.accent_hover())
+        ("Watch Video", Look::Primary)
     } else if q.enrolled() {
-        ("Quest Accepted", overlay(0.12), overlay(0.16))
+        ("Quest Accepted", Look::Secondary)
     } else {
-        ("Accept Quest", t.accent, t.accent_hover())
+        ("Accept Quest", Look::Primary)
     };
-    let b = button_at(ui, right, egui::Id::new(("quest_main", q.id.0)), label, fill, hover, Color32::WHITE);
+    let b = Button::new(look, label).show_at(ui, t, right, egui::Id::new(("quest_main", q.id.0)));
     let b = match label {
         "Claim Reward" => b.on_hover_text(crate::i18n::tr("Claiming opens on discord.com")),
         "Watch Video" if !q.enrolled() => b.on_hover_text(crate::i18n::tr("Accepts the quest and plays the video here")),
@@ -1199,7 +840,7 @@ fn shop_cols(w: f32) -> (usize, f32) {
 }
 
 fn shop_heading(ui: &mut Ui, t: &Theme, text: &str) {
-    ui.label(RichText::new(text).font(strong(20.0)).color(t.header_primary));
+    ui.label(RichText::new(text).font(bold_font(20.0)).color(t.header_primary));
     ui.add_space(16.0);
 }
 
@@ -1240,7 +881,7 @@ fn collection_banner(ui: &mut Ui, t: &Theme, cat: &discord::commerce::ShopCatego
 
 /// "◎ 320": your Orbs, as Discord's pill.
 fn orbs_pill(ui: &mut Ui, t: &Theme, n: u64) {
-    let g = ui.painter().layout_no_wrap(n.to_string(), strong(14.0), t.header_primary);
+    let g = ui.painter().layout_no_wrap(n.to_string(), bold_font(14.0), t.header_primary);
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 42.0, 30.0), Sense::hover());
     ui.painter().rect(r, 8.0, overlay(0.08), Stroke::new(1.0_f32, overlay(0.2)));
     paint_orb(ui, pos2(r.left() + 17.0, r.center().y), 8.0);
@@ -1274,7 +915,7 @@ fn product_card(ui: &mut Ui, t: &Theme, p: &ShopProduct, w: f32, me: &discord::m
             egui::Image::new(url).rounding(6.0).paint_at(ui, row);
             let av = Rect::from_center_size(pos2(row.left() + 24.0, row.center().y), vec2(28.0, 28.0));
             paint_avatar(ui, av, Some(me.avatar_or_default(64)), me.display_name());
-            ui.painter().text(pos2(av.right() + 8.0, row.center().y), Align2::LEFT_CENTER, me.display_name(), strong(14.0), Color32::WHITE);
+            ui.painter().text(pos2(av.right() + 8.0, row.center().y), Align2::LEFT_CENTER, me.display_name(), bold_font(14.0), Color32::WHITE);
         }
         Some((_, url)) => {
             egui::Image::new(url).rounding(8.0).maintain_aspect_ratio(true).fit_to_exact_size(art.size()).paint_at(ui, art);
@@ -1286,7 +927,7 @@ fn product_card(ui: &mut Ui, t: &Theme, p: &ShopProduct, w: f32, me: &discord::m
     let orbs = orb_price(p);
     let money = if nitro { p.nitro_price().or(p.regular_price()) } else { p.regular_price() }.filter(|m| m.currency != "discord_orb");
     if orbs.is_some() && money.is_none() {
-        let g = ui.painter().layout_no_wrap(crate::i18n::tr("Orbs Exclusive").to_uppercase(), strong(11.0), t.bg_primary);
+        let g = ui.painter().layout_no_wrap(crate::i18n::tr("Orbs Exclusive").to_uppercase(), bold_font(11.0), t.bg_primary);
         let pill = Rect::from_min_size(rect.min + vec2(12.0, 12.0), g.size() + vec2(28.0, 6.0));
         ui.painter().rect_filled(pill, 10.0, t.header_primary);
         paint_orb(ui, pos2(pill.left() + 10.0, pill.center().y), 5.0);
@@ -1301,12 +942,12 @@ fn product_card(ui: &mut Ui, t: &Theme, p: &ShopProduct, w: f32, me: &discord::m
         _ => String::new(),
     };
     if hovered && money.is_some() {
-        clip.text(pos2(x, rect.bottom() - 64.0), Align2::LEFT_CENTER, &p.name, strong(16.0), t.header_primary);
+        clip.text(pos2(x, rect.bottom() - 64.0), Align2::LEFT_CENTER, &p.name, bold_font(16.0), t.header_primary);
         let b = Rect::from_min_max(pos2(x, rect.bottom() - 48.0), pos2(rect.right() - 12.0, rect.bottom() - 12.0));
         ui.painter().rect_filled(b, 8.0, t.accent);
         clip.text(b.center(), Align2::CENTER_CENTER, crate::i18n::trf("Buy for {price}", &[("price", &price_text)]), crate::style::medium(15.0), Color32::WHITE);
     } else {
-        clip.text(pos2(x, rect.bottom() - 50.0), Align2::LEFT_CENTER, &p.name, strong(16.0), t.header_primary);
+        clip.text(pos2(x, rect.bottom() - 50.0), Align2::LEFT_CENTER, &p.name, bold_font(16.0), t.header_primary);
         let y = rect.bottom() - 25.0;
         let tx = match (money, orbs) {
             (None, Some(_)) => {
@@ -1319,7 +960,7 @@ fn product_card(ui: &mut Ui, t: &Theme, p: &ShopProduct, w: f32, me: &discord::m
             }
             _ => x,
         };
-        clip.text(pos2(tx, y), Align2::LEFT_CENTER, &price_text, strong(15.0), t.header_primary);
+        clip.text(pos2(tx, y), Align2::LEFT_CENTER, &price_text, bold_font(15.0), t.header_primary);
     }
     let tip = p.summary.trim();
     let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
@@ -1339,20 +980,5 @@ mod tests {
         let p: ShopProduct = serde_json::from_value(serde_json::json!({ "prices": { "0": { "country_prices": { "prices": [{ "amount": 4100, "currency": "discord_orb", "exponent": 0 }] } } } })).unwrap();
         assert_eq!(orb_price(&p).map(|m| m.amount), Some(4100));
         assert!(orb_price(&ShopProduct::default()).is_none());
-    }
-
-    #[test]
-    fn nitro_reward_reads_the_tenure_badge() {
-        let since = (chrono::Local::now() - chrono::Duration::days(46 * 30)).to_rfc3339();
-        let p = discord::model::UserProfile {
-            badges: vec![discord::model::ProfileBadge { id: "premium_tenure_36_month_v2".into(), icon: "abc".into(), ..Default::default() }],
-            premium_since: Some(since),
-            ..Default::default()
-        };
-        let tn = tenure_of(&p).expect("a tenure badge");
-        assert_eq!((tn.tier, tn.length.as_str()), ("Nitro Emerald", "3 Years"));
-        assert!(tn.progress > 0.5 && tn.progress < 1.0, "46 months is most of the way through year 4: {}", tn.progress);
-        assert_eq!(tn.badge, "https://cdn.discordapp.com/badge-icons/abc.png");
-        assert!(tenure_of(&discord::model::UserProfile::default()).is_none());
     }
 }

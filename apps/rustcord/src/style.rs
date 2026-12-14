@@ -92,18 +92,18 @@ impl Syntax {
     /// "ash" = Dark, "onyx" = Midnight).
     fn for_theme(name: &str) -> Self {
         let s = |v: [u32; 12]| Syntax {
-            code: hex(v[0]),
-            keyword: hex(v[1]),
-            r#type: hex(v[2]),
-            title: hex(v[3]),
-            attribute: hex(v[4]),
-            decorator: hex(v[5]),
-            number: hex(v[6]),
-            string: hex(v[7]),
-            builtin: hex(v[8]),
-            comment: hex(v[9]),
-            addition: hex(v[10]),
-            deletion: hex(v[11]),
+            code: rgb(v[0]),
+            keyword: rgb(v[1]),
+            r#type: rgb(v[2]),
+            title: rgb(v[3]),
+            attribute: rgb(v[4]),
+            decorator: rgb(v[5]),
+            number: rgb(v[6]),
+            string: rgb(v[7]),
+            builtin: rgb(v[8]),
+            comment: rgb(v[9]),
+            addition: rgb(v[10]),
+            deletion: rgb(v[11]),
         };
         match name {
             "ash" => s([0xfdfdff, 0xfecac9, 0xfec5f1, 0xc9d4ff, 0xbcd8ff, 0xfecf83, 0xfbcdb7, 0xade3bd, 0xfecf83, 0xc2c2c9, 0xb0e5c0, 0xfecac9]),
@@ -139,11 +139,21 @@ impl Gradient {
     /// the gradient line runs through the centre, long enough that the
     /// corners get the end colours; colours mix in sRGB).
     pub fn color_at(&self, p: egui::Pos2, area: egui::Rect) -> Color32 {
-        let Some(first) = self.stops.first() else { return Color32::BLACK };
+        let (dir, len) = self.axis(area);
+        self.color_along(0.5 + (p - area.center()).dot(dir) / len)
+    }
+
+    /// The gradient line's direction in `area`, and its length (CSS's: the
+    /// far corners land on its ends). Worked out once for many points.
+    pub fn axis(&self, area: egui::Rect) -> (egui::Vec2, f32) {
         let a = self.angle.to_radians();
-        let dir = egui::vec2(a.sin(), -a.cos());
         let len = (area.width() * a.sin()).abs() + (area.height() * a.cos()).abs();
-        let t = 0.5 + (p - area.center()).dot(dir) / len.max(1.0);
+        (egui::vec2(a.sin(), -a.cos()), len.max(1.0))
+    }
+
+    /// The colour `t` of the way along the gradient line (0–1).
+    pub fn color_along(&self, t: f32) -> Color32 {
+        let Some(first) = self.stops.first() else { return Color32::BLACK };
         if t <= first.1 {
             return first.0;
         }
@@ -212,7 +222,7 @@ pub struct GradientPreset {
 
 impl GradientPreset {
     pub fn gradient(&self) -> Gradient {
-        Gradient { stops: self.stops.iter().map(|&(c, p)| (hex(c), p / 100.0)).collect(), angle: self.angle }
+        Gradient { stops: self.stops.iter().map(|&(c, p)| (rgb(c), p / 100.0)).collect(), angle: self.angle }
     }
 }
 
@@ -250,7 +260,7 @@ pub fn gradient_preset(id: u32) -> Option<&'static GradientPreset> {
 }
 
 /// Hue (degrees), saturation and lightness of a colour (0–1).
-fn hsl_of(c: Color32) -> (f32, f32, f32) {
+pub(crate) fn hsl_of(c: Color32) -> (f32, f32, f32) {
     let (r, g, b) = (c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let l = (max + min) / 2.0;
@@ -263,7 +273,7 @@ fn hsl_of(c: Color32) -> (f32, f32, f32) {
 }
 
 /// Relative luminance (chroma.js `luminance()`).
-fn luminance(c: Color32) -> f32 {
+pub fn luminance(c: Color32) -> f32 {
     let lin = |v: u8| {
         let v = v as f32 / 255.0;
         if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
@@ -289,7 +299,8 @@ fn hue_of(c: Color32) -> f32 {
     h * 60.0
 }
 
-fn hsl(h: f32, s: f32, l: f32) -> Color32 {
+/// The colour of a hue (degrees), saturation and lightness (0–1).
+pub(crate) fn hsl(h: f32, s: f32, l: f32) -> Color32 {
     let f = |n: f32| {
         let k = (n + h / 30.0) % 12.0;
         let a = s * l.min(1.0 - l);
@@ -302,16 +313,21 @@ fn hsl(h: f32, s: f32, l: f32) -> Color32 {
 /// "#0016ff" → colour.
 pub fn parse_hex(s: &str) -> Option<Color32> {
     let v = u32::from_str_radix(s.trim_start_matches('#'), 16).ok()?;
-    Some(hex(v))
+    Some(rgb(v))
 }
 
-const fn hex(rgb: u32) -> Color32 {
-    Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+/// A colour written as 0xRRGGBB.
+pub const fn rgb(c: u32) -> Color32 {
+    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
+
+/// The shadow under popouts, menus and dialogs: 8 px down, 24 px blur, 55 %
+/// black.
+pub const POPOUT_SHADOW: egui::epaint::Shadow = egui::epaint::Shadow { offset: egui::vec2(0.0, 8.0), blur: 24.0, spread: 0.0, color: Color32::from_black_alpha(140) };
 
 /// Discord's brand colour (--brand-500): the accent of the built-in themes,
 /// and the colour Discord's other brand shades were made for.
-const BRAND: Color32 = hex(0x5865f2);
+const BRAND: Color32 = rgb(0x5865f2);
 
 /// A colour's straight channels (the inverse of [`rgba`]).
 fn unmultiplied(c: Color32) -> [u8; 4] {
@@ -427,31 +443,31 @@ impl Theme {
     pub fn preset(name: &str) -> Self {
         let k = tokens(name);
         Self {
-            bg_primary: hex(k.lower),
-            bg_secondary: hex(k.lowest),
-            bg_secondary_alt: hex(k.low),
-            bg_tertiary: hex(k.lowest),
-            bg_floating: hex(k.surface_higher),
+            bg_primary: rgb(k.lower),
+            bg_secondary: rgb(k.lowest),
+            bg_secondary_alt: rgb(k.low),
+            bg_tertiary: rgb(k.lowest),
+            bg_floating: rgb(k.surface_higher),
             bg_hover: modc(0.12),
             bg_selected: modc(k.mod_normal),
             bg_message_hover: modc(0.06),
             bg_mentioned: rgba(240, 177, 50, 26),
-            input_bg: hex(k.chat_input),
-            text_normal: hex(k.text_default),
-            text_muted: hex(k.text_muted),
-            header_primary: hex(k.text_strong),
-            header_secondary: hex(k.interactive),
-            interactive_normal: hex(k.interactive),
-            interactive_hover: hex(k.text_strong),
-            interactive_active: hex(k.text_strong),
+            input_bg: rgb(k.chat_input),
+            text_normal: rgb(k.text_default),
+            text_muted: rgb(k.text_muted),
+            header_primary: rgb(k.text_strong),
+            header_secondary: rgb(k.interactive),
+            interactive_normal: rgb(k.interactive),
+            interactive_hover: rgb(k.text_strong),
+            interactive_active: rgb(k.text_strong),
             interactive_muted: modc(k.mod_strong + 0.15),
-            text_link: hex(k.link),
+            text_link: rgb(k.link),
             accent: BRAND,
-            danger: hex(0xf23f43),
-            channel_default: hex(k.channels),
+            danger: rgb(0xf23f43),
+            channel_default: rgb(k.channels),
             border_subtle: modc(0.12),
-            surface_high: hex(k.surface_high),
-            notice_positive: (hex(k.notice_bg), hex(k.notice_text)),
+            surface_high: rgb(k.surface_high),
+            notice_positive: (rgb(k.notice_bg), rgb(k.notice_text)),
             gradient: None,
             text_mix: None,
             overlays: Overlays::default(),
@@ -459,14 +475,14 @@ impl Theme {
             glass: false,
             glass_clear: crate::ui::ui_theme::TRANSPARENCY / 100.0,
             syntax: Syntax::for_theme(name),
-            controls: Controls { hover: modc(k.mod_normal), active: modc(k.mod_strong), border: modc(k.control_border), critical_text: hex(k.critical_text) },
+            controls: Controls { hover: modc(k.mod_normal), active: modc(k.mod_strong), border: modc(k.control_border), critical_text: rgb(k.critical_text) },
         }
     }
 
     /// Discord's scrollbar thumb (--scrollbar-auto-thumb: hsl(234 4.7% 42%),
     /// mixed toward a client theme's base like the surfaces are).
     pub fn scrollbar_thumb(&self) -> Color32 {
-        let thumb = hex(0x66676f);
+        let thumb = rgb(0x66676f);
         match self.gradient {
             Some(_) => thumb.lerp_to_gamma(self.bg_tertiary, 0.4),
             None => thumb,
@@ -488,23 +504,23 @@ impl Theme {
 
     /// A brand button while hovered (Discord's --brand-560).
     pub fn accent_hover(&self) -> Color32 {
-        self.brand_shade(hex(0x4752c4))
+        self.brand_shade(rgb(0x4752c4))
     }
 
     /// Discord's solid brand buttons in its newer screens (--control-brand-*):
     /// at rest, hovered and pressed.
     pub fn accent_fills(&self) -> [Color32; 3] {
-        [self.accent, self.brand_shade(hex(0x4452bb)), self.brand_shade(hex(0x3a48a3))]
+        [self.accent, self.brand_shade(rgb(0x4452bb)), self.brand_shade(rgb(0x3a48a3))]
     }
 
     /// The lighter brand of selection and focus edges (--brand-400).
     pub fn accent_light(&self) -> Color32 {
-        self.brand_shade(hex(0x7487f8))
+        self.brand_shade(rgb(0x7487f8))
     }
 
     /// Brand-coloured text (--brand-360).
     pub fn accent_text(&self) -> Color32 {
-        self.brand_shade(hex(0x949cf7))
+        self.brand_shade(rgb(0x949cf7))
     }
 
     /// The accent at alpha `a`, blended like CSS `rgba()` (Discord's tinted
@@ -560,13 +576,7 @@ impl Theme {
     /// grey (`amount` 1 = as they are, 0 = no colour). Pictures, role colours
     /// and other people's content are left alone, as in Discord.
     pub fn saturated(mut self, amount: f32) -> Self {
-        let k = amount.clamp(0.0, 1.0);
-        let f = |c: &mut Color32| {
-            let [r, g, b, a] = c.to_srgba_unmultiplied();
-            let grey = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
-            let mix = |v: u8| (grey + (v as f32 - grey) * k).round() as u8;
-            *c = Color32::from_rgba_unmultiplied(mix(r), mix(g), mix(b), a);
-        };
+        let f = |c: &mut Color32| *c = desaturate(*c, amount);
         for c in [
             &mut self.bg_primary,
             &mut self.bg_secondary,
@@ -628,6 +638,21 @@ impl Theme {
         }
         let darkest = *colors.iter().min_by(|a, b| luminance(**a).total_cmp(&luminance(**b))).unwrap_or(&colors[0]);
         let lightest = *colors.iter().max_by(|a, b| luminance(**a).total_cmp(&luminance(**b))).unwrap_or(&colors[0]);
+        self.client_theme_toward(colors, darkest, lightest, angle, base_mix)
+    }
+
+    /// The RGB colour choice (`rgb.rs`): a client theme whose colours go
+    /// round the wheel, its surfaces and text tinted by `lead` (the accent
+    /// of the moment). The darkest of turning colours would hand the tint
+    /// from one hue to another in a jump.
+    pub fn with_turning_theme(self, colors: &[Color32], lead: Color32, angle: f32, base_mix: f32) -> Self {
+        if colors.is_empty() {
+            return self;
+        }
+        self.client_theme_toward(colors, lead, lead, angle, base_mix)
+    }
+
+    fn client_theme_toward(self, colors: &[Color32], darkest: Color32, lightest: Color32, angle: f32, base_mix: f32) -> Self {
         let h = 100.0 - base_mix;
         let light = self.light;
         let mut t = if light {
@@ -648,8 +673,8 @@ impl Theme {
     /// preset), text 38 % toward the other end, very light (dark) and a
     /// little softer for blues. Discord's preset maths.
     pub fn with_preset(self, p: &GradientPreset) -> Self {
-        let first = hex(p.stops.first().map_or(0, |s| s.0));
-        let last = hex(p.stops.last().map_or(0, |s| s.0));
+        let first = rgb(p.stops.first().map_or(0, |s| s.0));
+        let last = rgb(p.stops.last().map_or(0, |s| s.0));
         let (lighter, mut darker) = if luminance(first) > luminance(last) { (first, last) } else { (last, first) };
         // (Discord: a darker end with hue 0 — grey, black or pure red — gives
         // way to the lighter one.)
@@ -705,7 +730,7 @@ impl Theme {
         v.faint_bg_color = self.bg_secondary_alt;
         v.code_bg_color = self.bg_secondary_alt;
         v.hyperlink_color = self.text_link;
-        v.selection.bg_fill = self.accent.gamma_multiply(0.7);
+        accent_visuals(&mut v, self.accent);
         v.selection.stroke = Stroke::new(1.0_f32,self.header_primary);
 
         v.widgets.noninteractive.bg_fill = self.bg_secondary;
@@ -722,8 +747,6 @@ impl Theme {
         v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32,self.interactive_hover);
         v.widgets.hovered.bg_stroke = Stroke::NONE;
 
-        v.widgets.active.bg_fill = self.accent;
-        v.widgets.active.weak_bg_fill = self.accent;
         v.widgets.active.fg_stroke = Stroke::new(1.5_f32,self.header_primary);
 
         v.widgets.open.weak_bg_fill = self.bg_secondary_alt;
@@ -735,6 +758,30 @@ impl Theme {
         // For widgets drawn without a theme at hand (the dropdowns' rows).
         ctx.data_mut(|d| d.insert_temp(crate::ui::select::theme_id(), self.clone()));
     }
+
+    /// Only the accent's share of [`Theme::apply`], for an accent that
+    /// changes by itself (the RGB colour choice): the rest stays as it is.
+    pub fn apply_accent(&self, ctx: &egui::Context) {
+        ctx.style_mut(|s| accent_visuals(&mut s.visuals, self.accent));
+        ctx.data_mut(|d| d.get_temp_mut_or_insert_with(crate::ui::select::theme_id(), || self.clone()).accent = self.accent);
+    }
+}
+
+/// `c` pulled toward grey for Accessibility → Saturation (`amount` 1 = as it
+/// is, 0 = grey).
+pub fn desaturate(c: Color32, amount: f32) -> Color32 {
+    let k = amount.clamp(0.0, 1.0);
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let grey = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
+    let mix = |v: u8| (grey + (v as f32 - grey) * k).round() as u8;
+    Color32::from_rgba_unmultiplied(mix(r), mix(g), mix(b), a)
+}
+
+/// The accent's share of egui's visuals (selected text, pressed widgets).
+fn accent_visuals(v: &mut Visuals, accent: Color32) {
+    v.selection.bg_fill = accent.gamma_multiply(0.7);
+    v.widgets.active.bg_fill = accent;
+    v.widgets.active.weak_bg_fill = accent;
 }
 
 /// A system font file, memory-mapped: the ~20 MB of fonts (Yu Gothic alone
@@ -1465,6 +1512,16 @@ fn font_definitions(theme: &ThemeFont, language: Option<Cjk>) -> FontDefinitions
             fonts.families.entry(family).or_default().push("stix-two-math".into());
         }
     }
+    // Whatever the fonts above lack (another script's letters in a server
+    // tag, a symbol) from the fonts fontconfig falls back on, in its order:
+    // what GTK apps and browsers draw it with, wherever the distribution
+    // keeps them. Debian's desktop, for one, installs Symbola for this, and
+    // no Noto Sans Math or CJK (#330).
+    #[cfg(target_os = "linux")]
+    {
+        let added = add_last_resort_fonts(&mut fonts, fontconfig_fallbacks());
+        log::info!("fonts: {added} fallback fonts from fontconfig");
+    }
 
     // A real bold face for **bold**, names and headings. Always defined (it
     // falls back to the regular fonts) because egui panics on unknown families.
@@ -1566,6 +1623,109 @@ fn font_definitions(theme: &ThemeFont, language: Option<Cjk>) -> FontDefinitions
         install_ui_font(&mut fonts, &family);
     }
     fonts
+}
+
+/// The fonts fontconfig falls back on for sans-serif text, best first, each
+/// with characters the ones before it lack (without `--all`, `fc-match
+/// --sort` leaves out the fonts that add none). Asked once a run, and given
+/// up on after 2 seconds (fontconfig rebuilding its cache, say) so the
+/// window isn't held up; none where fontconfig's tools aren't installed.
+#[cfg(target_os = "linux")]
+fn fontconfig_fallbacks() -> &'static [(std::path::PathBuf, u32)] {
+    static FILES: std::sync::OnceLock<Vec<(std::path::PathBuf, u32)>> = std::sync::OnceLock::new();
+    FILES.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("fc-match".into()).spawn(move || {
+            let _ = tx.send(std::process::Command::new("fc-match").args(["--sort", "--format", "%{file}\t%{index}\n", "sans-serif"]).output());
+        });
+        if let Err(e) = spawned {
+            log::warn!("fonts: no fallback fonts from fontconfig ({e})");
+            return Vec::new();
+        }
+        match rx.recv_timeout(std::time::Duration::from_secs(2)) {
+            Ok(Ok(out)) if out.status.success() => fc_match_files(&String::from_utf8_lossy(&out.stdout)),
+            Ok(Ok(out)) => {
+                log::warn!("fonts: fc-match failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+                Vec::new()
+            }
+            Ok(Err(e)) => {
+                log::info!("fonts: no fallback fonts from fontconfig (fc-match: {e})");
+                Vec::new()
+            }
+            Err(_) => {
+                log::warn!("fonts: fc-match took over 2 s; no fallback fonts from fontconfig this run");
+                Vec::new()
+            }
+        }
+    })
+}
+
+/// The font files in `fc-match --format '%{file}\t%{index}\n'` lines that
+/// egui can draw (TrueType and OpenType, collections too), each with its
+/// face's index, once each. (fontconfig numbers a variable font's named
+/// instances face + 65536 × instance; egui draws the face's default.)
+#[cfg(any(target_os = "linux", test))]
+fn fc_match_files(listing: &str) -> Vec<(std::path::PathBuf, u32)> {
+    let mut files: Vec<(std::path::PathBuf, u32)> = Vec::new();
+    for line in listing.lines() {
+        let Some((file, index)) = line.split_once('\t') else { continue };
+        let Ok(index) = index.trim().parse::<u32>() else { continue };
+        let lower = file.to_ascii_lowercase();
+        if ![".ttf", ".otf", ".ttc", ".otc"].iter().any(|ext| lower.ends_with(ext)) {
+            continue;
+        }
+        let entry = (std::path::PathBuf::from(file), index & 0xFFFF);
+        if !files.contains(&entry) {
+            files.push(entry);
+        }
+    }
+    files
+}
+
+/// The most fontconfig fallback fonts used. egui keeps every font of a
+/// family for each text size it draws and asks them in order for a letter
+/// the ones before lack (once per letter and size: the answer, a box too, is
+/// kept), so each one more costs a little at every size. A desktop with all
+/// of Noto lists 100 and more; the first ones cover nearly everything.
+#[cfg(any(target_os = "linux", test))]
+const MAX_LAST_RESORT_FONTS: usize = 32;
+
+/// Fonts asked after all of Altair's own, in this order, for characters
+/// those lack. Faces already in the list, ones egui can't read (it would
+/// panic) and colour-only ones are left out: Noto Color Emoji's emoji have
+/// no outlines, so egui would draw nothing where a box at least shows
+/// something is there. At most [`MAX_LAST_RESORT_FONTS`] are added. Returns
+/// how many were.
+#[cfg(any(target_os = "linux", test))]
+fn add_last_resort_fonts(fonts: &mut FontDefinitions, files: &[(std::path::PathBuf, u32)]) -> usize {
+    // (`font_file` maps a file once, so a face already in the list has the
+    // same bytes. One used for some characters alone, as Noto Sans Math is
+    // for math letters, still has the rest to give.)
+    let mut loaded: Vec<(*const u8, u32)> = fonts.font_data.values().filter(|d| d.only.is_none()).map(|d| (d.font.as_ptr(), d.index)).collect();
+    let mut added = 0;
+    for (path, index) in files {
+        if added == MAX_LAST_RESORT_FONTS {
+            log::info!("fonts: fontconfig lists {} fallback fonts, the first {MAX_LAST_RESORT_FONTS} used", files.len());
+            break;
+        }
+        let Some(mut data) = font_file(path) else { continue };
+        if loaded.contains(&(data.font.as_ptr(), *index)) {
+            continue;
+        }
+        let Ok(face) = ttf_parser::Face::parse(&data.font, *index) else { continue };
+        if ![b"glyf", b"CFF ", b"CFF2"].iter().any(|tag| face.raw_face().table(ttf_parser::Tag::from_bytes(tag)).is_some()) {
+            continue;
+        }
+        loaded.push((data.font.as_ptr(), *index));
+        data.index = *index;
+        let key = format!("fallback:{}#{index}", path.display());
+        fonts.font_data.insert(key.clone(), data);
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(key.clone());
+        }
+        added += 1;
+    }
+    added
 }
 
 /// The theme's font in front of Altair's, in each weight and style
@@ -1720,6 +1880,24 @@ pub fn medium(size: f32) -> egui::FontId {
     egui::FontId::new(size, FontFamily::Name(MEDIUM.into()))
 }
 
+/// The dimmed app behind a dialog, in an area of its own at `order`. It takes
+/// the pointer, so a click off the dialog stops here; the response says
+/// whether there was one.
+pub fn backdrop(ctx: &egui::Context, id: impl std::hash::Hash, order: egui::Order, alpha: u8) -> egui::Response {
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new(id)).order(order).fixed_pos(screen.min).show(ctx, |ui| {
+        let (rect, response) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(alpha));
+        response
+    })
+    .inner
+}
+
+/// gg sans Semibold at `size` (Discord's font-weight 600).
+pub fn bold_font(size: f32) -> egui::FontId {
+    egui::FontId::new(size, FontFamily::Name(BOLD.into()))
+}
+
 /// Discord's icons (its 24×24 SVGs, as a font).
 pub(crate) const DISCORD_ICONS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/discord-icons.ttf"));
 /// Off Windows: Discord's icons at the Segoe code points that Windows' own
@@ -1857,12 +2035,12 @@ pub fn bold(text: impl Into<String>) -> egui::RichText {
 /// Discord's default-avatar palette, picked from the name.
 pub fn color_for(name: &str) -> Color32 {
     const COLORS: [Color32; 6] = [
-        hex(0x5865f2),
-        hex(0x757e8a),
-        hex(0x3ba55c),
-        hex(0xfaa61a),
-        hex(0xed4245),
-        hex(0xeb459f),
+        rgb(0x5865f2),
+        rgb(0x757e8a),
+        rgb(0x3ba55c),
+        rgb(0xfaa61a),
+        rgb(0xed4245),
+        rgb(0xeb459f),
     ];
     let h = name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
     COLORS[(h % 6) as usize]
@@ -1878,14 +2056,14 @@ mod tests {
     /// to have written in, so it doesn't change by a pixel.
     #[test]
     fn default_accent_shades_are_discords() {
-        use super::hex;
+        use super::rgb;
         let t = super::Theme::default();
-        assert_eq!(t.accent, hex(0x5865f2));
-        assert_eq!(t.accent_hover(), hex(0x4752c4));
-        assert_eq!(t.accent_fills(), [hex(0x5865f2), hex(0x4452bb), hex(0x3a48a3)]);
-        assert_eq!(t.accent_light(), hex(0x7487f8));
-        assert_eq!(t.accent_text(), hex(0x949cf7));
-        assert_eq!(t.brand_shade(hex(0xb9c8ff)), hex(0xb9c8ff));
+        assert_eq!(t.accent, rgb(0x5865f2));
+        assert_eq!(t.accent_hover(), rgb(0x4752c4));
+        assert_eq!(t.accent_fills(), [rgb(0x5865f2), rgb(0x4452bb), rgb(0x3a48a3)]);
+        assert_eq!(t.accent_light(), rgb(0x7487f8));
+        assert_eq!(t.accent_text(), rgb(0x949cf7));
+        assert_eq!(t.brand_shade(rgb(0xb9c8ff)), rgb(0xb9c8ff));
         for a in [26, 40, 61, 255] {
             assert_eq!(t.accent_alpha(a), super::rgba(88, 101, 242, a));
         }
@@ -1895,7 +2073,7 @@ mod tests {
     /// darker red and its brand text is a lighter red.
     #[test]
     fn brand_shades_follow_the_accent() {
-        let t = super::Theme { accent: super::hex(0xe0403c), ..Default::default() };
+        let t = super::Theme { accent: super::rgb(0xe0403c), ..Default::default() };
         let hover = t.accent_hover();
         assert!(hover.r() < t.accent.r() && hover.r() > hover.g() && hover.r() > hover.b(), "{hover:?}");
         let text = t.accent_text();
@@ -2214,6 +2392,86 @@ mod tests {
         let face = ttf_parser::Face::parse(&math.font, 0).unwrap();
         for c in "𝐑𝐮𝐥𝐞𝐬𝒲ℯ𝓁𝒸ℴ𝓂𝕎𝕖𝕝𝕔𝕠𝕞𝔚𝔢𝙒𝙚𝚆𝚎".chars() {
             assert!(face.glyph_index(c).is_some(), "{c}");
+        }
+    }
+
+    /// fontconfig's fallback list, read: the files egui can draw, each face
+    /// once (a variable font's named instances are its one face), in order.
+    #[test]
+    fn fontconfig_lists_the_fonts_egui_can_draw() {
+        let listing = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf\t0\n\
+            /usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf\t0\n\
+            /usr/share/fonts/X11/misc/6x13-ISO8859-1.pcf.gz\t0\n\
+            /usr/share/fonts/X11/Type1/c0648bt_.pfb\t0\n\
+            /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc\t2\n\
+            /usr/share/fonts/google-noto-vf/NotoSans[wght].ttf\t65536\n\
+            /usr/share/fonts/google-noto-vf/NotoSans[wght].ttf\t131072\n\
+            /usr/share/fonts/truetype/droid/DroidSansFallbackFull.TTF\t0\n\
+            \n\
+            not a line fc-match writes\n";
+        let files: Vec<(String, u32)> = super::fc_match_files(listing).into_iter().map(|(path, index)| (path.display().to_string(), index)).collect();
+        let expected = [
+            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0),
+            ("/usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf", 0),
+            ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2),
+            ("/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf", 0),
+            ("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.TTF", 0),
+        ];
+        assert_eq!(files, expected.map(|(path, index)| (path.to_string(), index)));
+    }
+
+    /// The last-resort fonts come after all of RustCord's own: a face already
+    /// there (Segoe UI Symbol) isn't added twice, one used for a script alone
+    /// (Arial, for Hebrew and Arabic) is, and files egui can't read are left out.
+    #[cfg(windows)]
+    #[test]
+    fn last_resort_fonts_come_after_the_others() {
+        let mut fonts = super::font_definitions(&Default::default(), None);
+        let proportional = fonts.families[&FontFamily::Proportional].clone();
+        let monospace = fonts.families[&FontFamily::Monospace].clone();
+        let dir = super::windows_fonts();
+        let not_a_font = std::env::current_exe().unwrap();
+        let files = [(dir.join("seguisym.ttf"), 0), (dir.join("cambria.ttc"), 1), (dir.join("no-such-font.ttf"), 0), (not_a_font, 0), (dir.join("cambria.ttc"), 1), (dir.join("arial.ttf"), 0)];
+        assert_eq!(super::add_last_resort_fonts(&mut fonts, &files), 2);
+        let added = [format!("fallback:{}#1", dir.join("cambria.ttc").display()), format!("fallback:{}#0", dir.join("arial.ttf").display())];
+        for (family, before) in [(FontFamily::Proportional, proportional), (FontFamily::Monospace, monospace)] {
+            let after = &fonts.families[&family];
+            assert_eq!(after[..before.len()], before[..], "{family:?}");
+            assert_eq!(after[before.len()..], added, "{family:?}");
+        }
+        assert_eq!(fonts.font_data[&added[0]].index, 1);
+        // egui loads every face in the list as it lays text out, and panics
+        // on one it can't read.
+        let ctx = eframe::egui::Context::default();
+        ctx.set_fonts(fonts);
+        assert_eq!(fonts_drawing(&ctx, "abc"), 1);
+    }
+
+    /// However many fallback fonts fontconfig lists, at most
+    /// `MAX_LAST_RESORT_FONTS` are added (each costs a little at every size).
+    #[cfg(windows)]
+    #[test]
+    fn last_resort_fonts_are_capped() {
+        let mut files: Vec<(std::path::PathBuf, u32)> = std::fs::read_dir(super::windows_fonts())
+            .unwrap()
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf")))
+            .map(|p| (p, 0))
+            .collect();
+        files.sort();
+        assert!(files.len() > 2 * super::MAX_LAST_RESORT_FONTS, "{} fonts", files.len());
+        let mut fonts = super::font_definitions(&Default::default(), None);
+        let before = fonts.families[&FontFamily::Proportional].len();
+        assert_eq!(super::add_last_resort_fonts(&mut fonts, &files), super::MAX_LAST_RESORT_FONTS);
+        assert_eq!(fonts.families[&FontFamily::Proportional].len(), before + super::MAX_LAST_RESORT_FONTS);
+    }
+
+    /// fontconfig's fallback fonts are files on this PC.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fontconfig_fallbacks_are_installed_fonts() {
+        for (path, _) in super::fontconfig_fallbacks() {
+            assert!(path.is_file(), "{}", path.display());
         }
     }
 
