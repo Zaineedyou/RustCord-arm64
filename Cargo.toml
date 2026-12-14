@@ -41,3 +41,6 @@ egui-winit = { path = "crates/vendor/egui-winit" }
 # rounded to whole pixels, GPOS kerning, and shaped, right-to-left Arabic and
 # Hebrew (see crates/vendor/epaint/src/text).
 epaint = { path = "crates/vendor/epaint" }
+# egui-wgpu 0.29.1 with the vertex stride the fork's epaint Vertex needs
+# (see array_stride in crates/vendor/egui-wgpu/src/renderer.rs).
+egui-wgpu = { path = "crates/vendor/egui-wgpu" }
