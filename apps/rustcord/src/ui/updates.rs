@@ -3,8 +3,8 @@
 //! "Briefly leave voice?" when you're in a call.
 
 use crate::app::Altair;
-use crate::style::{icon, icon_font, medium, overlay, rgba};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Key, Rect, Sense, Stroke};
+use super::button::{Alert, Button};
+use eframe::egui::{self, Color32};
 
 /// Discord's `GREEN_360`, the button's colour (Discord web, 2026-12-03).
 pub const GREEN: Color32 = Color32::from_rgb(0x3d, 0x9e, 0x60);

@@ -3962,9 +3962,6 @@ impl Altair {
                 if resp.clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                 }
-                if !COMMUNITY_INVITE.is_empty() && primary_button(ui, t, "Join the RustCord community").clicked() {
-                    self.follow_invite(COMMUNITY_INVITE.to_string(), None);
-                }
             });
             ui.add_space(2.0);
         }
