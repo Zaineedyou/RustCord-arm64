@@ -652,6 +652,12 @@ fn opus_encoder() -> Result<Encoder, &'static str> {
     encoder
         .set_dtx(false)
         .map_err(|_| "Opus DTX configuration failed")?;
+    encoder
+        .set_inband_fec(true)
+        .map_err(|_| "Opus FEC configuration failed")?;
+    encoder
+        .set_packet_loss_perc(10)
+        .map_err(|_| "Opus packet loss configuration failed")?;
     Ok(encoder)
 }
 
@@ -1153,7 +1159,12 @@ pub(crate) async fn run(
                 let latest = if waiting {
                     capture_pacer.preview(&capture)
                 } else {
-                    capture_pacer.next(&capture, enabled && !control.muted && !control.deafened, stalled)
+                    capture_pacer.next(
+                        &capture,
+                        enabled && !control.muted && !control.deafened,
+                        stalled,
+                        speaking_now,
+                    )
                 };
                 local_activity = if (enabled || waiting) && !control.muted && !control.deafened && !stalled {
                     let energy = latest.as_ref().map_or(0.0, |frame| frame.iter().filter(|s| s.is_finite()).map(|s| s * s).sum());

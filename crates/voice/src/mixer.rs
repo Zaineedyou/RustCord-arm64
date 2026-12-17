@@ -3,7 +3,11 @@
 // Copyright (c) 2026 Serein contributors. Licensed under MIT OR Apache-2.0; Altair's
 // modifications are under the same terms. See crates/voice/NOTICE.md.
 //! One bounded decoder and reorder window per authenticated remote speaker.
-use crate::{Frame, crypto::MAX_PARTICIPANTS, jitter::Jitter};
+use crate::{
+    Frame,
+    crypto::MAX_PARTICIPANTS,
+    jitter::{Jitter, Popped},
+};
 use opus2::{Channels, Decoder};
 
 struct Speaker {
@@ -119,30 +123,59 @@ impl Mixer {
                     if decoded == 8 {
                         break;
                     }
-                    let Some(opus) = speaker.jitter.pop() else {
+                    let Some(popped) = speaker.jitter.pop_frame() else {
                         break;
                     };
                     decoded += 1;
-                    let limit = if opus.is_empty() {
-                        // Preserve the lost packet duration; long concealment drains over 20ms ticks.
-                        speaker
-                            .decoder
-                            .get_last_packet_duration()
-                            .unwrap_or(960)
-                            .clamp(120, 5760) as usize
-                    } else {
-                        speaker.pcm.len()
-                    };
-                    let Ok(length) =
-                        speaker
-                            .decoder
-                            .decode_float(&opus, &mut speaker.pcm[..limit], false)
-                    else {
-                        continue;
+                    let limit = speaker
+                        .decoder
+                        .get_last_packet_duration()
+                        .unwrap_or(960)
+                        .clamp(120, 5760) as usize;
+                    let (length, is_silence) = match popped {
+                        Popped::Packet(opus) => {
+                            let Ok(length) = speaker
+                                .decoder
+                                .decode_float(&opus, speaker.pcm.as_mut(), false)
+                            else {
+                                continue;
+                            };
+                            (length, opus.is_empty() || opus == davey::OPUS_SILENCE_PACKET)
+                        }
+                        Popped::Fec(next_opus) => {
+                            let decoded_len = if limit <= 2880 {
+                                speaker
+                                    .decoder
+                                    .decode_float(&next_opus, &mut speaker.pcm[..limit], true)
+                                    .or_else(|_| {
+                                        speaker.decoder.decode_float(
+                                            &[],
+                                            &mut speaker.pcm[..limit],
+                                            false,
+                                        )
+                                    })
+                            } else {
+                                speaker.decoder.decode_float(&[], &mut speaker.pcm[..limit], false)
+                            };
+                            let Ok(length) = decoded_len else {
+                                continue;
+                            };
+                            (length, true)
+                        }
+                        Popped::Conceal => {
+                            let Ok(length) = speaker.decoder.decode_float(
+                                &[],
+                                &mut speaker.pcm[..limit],
+                                false,
+                            ) else {
+                                continue;
+                            };
+                            (length, true)
+                        }
                     };
                     speaker.offset = 0;
                     speaker.length = length;
-                    heard |= !opus.is_empty() && opus != davey::OPUS_SILENCE_PACKET;
+                    heard |= !is_silence;
                 }
                 let count = (output.len() - filled).min(speaker.length - speaker.offset);
                 for (mixed, sample) in output[filled..filled + count]
