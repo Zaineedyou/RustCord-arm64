@@ -26,16 +26,18 @@ use std::time::{Duration, Instant};
 /// This is the default; `settings::send_threshold_db` is the level in effect.
 pub(crate) const SEND_THRESHOLD_DB: i16 = -55;
 
-/// Frames (20 ms each) every queue between the devices and the media loop holds: 320 ms,
+/// Frames (20 ms each) every queue between the devices and the media loop holds: 960 ms,
 /// so a thread that wakes late under load catches up instead of losing speech.
-pub(crate) const QUEUE: usize = 16;
-/// Speech starts playing once this many frames wait, so the next late frame (up to 20 ms)
-/// does not become a gap.
-const CUSHION: usize = 2;
-/// Above this many waiting frames, quiet frames are skipped to shed the delay a catch-up
-/// left behind; above `TRIM_ALWAYS` any frame is.
-const TRIM_QUIET: usize = 4;
-const TRIM_ALWAYS: usize = 12;
+pub(crate) const QUEUE: usize = 48;
+/// Speech starts playing once this many frames wait (80 ms): that standing depth absorbs
+/// scheduling jitter of the media and audio worker threads without audible gaps.
+const CUSHION: usize = 4;
+/// A short burst shorter than the cushion still starts after this long.
+const CUSHION_TIMEOUT: Duration = Duration::from_millis(80);
+/// Above this many waiting frames (240 ms), quiet frames are skipped to shed the delay a
+/// catch-up left behind; above `TRIM_ALWAYS` (480 ms) any frame is.
+const TRIM_QUIET: usize = 12;
+const TRIM_ALWAYS: usize = 24;
 
 /// The running call's processed microphone level (dBFS as f32 bits), for the in-call
 /// "Input Level" meter. -100 while no call captures (muted, closed or not in a call).
@@ -1058,8 +1060,8 @@ struct Playback {
     step: f64,
     /// Speech is playing (the queue has not run dry since it started).
     playing: bool,
-    /// One frame time was already spent waiting for the cushion.
-    waited: bool,
+    /// When the current wait for the startup cushion began.
+    wait_since: Option<Instant>,
     /// Silent frames since speech last played, to tell a gap from the end of speech.
     silent: u8,
 }
@@ -1104,7 +1106,7 @@ impl Playback {
             phase: 1.0,
             step: 48_000.0 / f64::from(rate),
             playing: false,
-            waited: false,
+            wait_since: None,
             silent: u8::MAX,
         }
     }
@@ -1115,7 +1117,7 @@ impl Playback {
             }
         }
         self.playing = false;
-        self.waited = false;
+        self.wait_since = None;
         self.silent = u8::MAX;
         while self.monitor.pop().is_ok() {}
         self.monitor_frame.fill(0.0);
@@ -1127,23 +1129,30 @@ impl Playback {
         self.next = 0.0;
         self.phase = 1.0;
     }
-    /// The next 20 ms to play. An empty queue plays silence; speech then (re)starts with
-    /// a two-frame cushion, and a queue left long by a catch-up is shortened in the pauses
-    /// between words rather than by cutting speech.
+    /// The next 20 ms to play. An empty queue plays silence; speech waits until a four-frame
+    /// cushion (80 ms, or 80 ms of waiting for a short burst) is queued so late media/audio
+    /// ticks do not become gaps, and a queue left long by a catch-up sheds one frame at a
+    /// time instead of cutting a run of speech.
     fn next_frame(&mut self) -> Frame {
         let queued = self.input.slots();
         if queued == 0 {
+            if self.playing {
+                crate::health::count(&crate::health::PLAYBACK_UNDERRUNS);
+            }
             self.playing = false;
-            self.waited = false;
+            self.wait_since = None;
             self.silent = self.silent.saturating_add(1);
             return [0.0; 960];
         }
         if !self.playing {
-            if queued < CUSHION && !self.waited {
-                self.waited = true;
-                self.silent = self.silent.saturating_add(1);
-                return [0.0; 960];
+            if queued < CUSHION {
+                let since = *self.wait_since.get_or_insert_with(Instant::now);
+                if since.elapsed() < CUSHION_TIMEOUT {
+                    self.silent = self.silent.saturating_add(1);
+                    return [0.0; 960];
+                }
             }
+            self.wait_since = None;
             // Speech that stopped for at most 100 ms and came back was interrupted.
             if self.silent <= 5 {
                 crate::health::count(&crate::health::PLAYBACK_GAPS);
@@ -1152,15 +1161,13 @@ impl Playback {
         }
         self.silent = 0;
         let mut frame = self.input.pop().unwrap_or([0.0; 960]);
-        loop {
-            let waiting = self.input.slots();
-            let quiet = frame.iter().all(|sample| sample.abs() < 0.004);
-            if waiting < TRIM_QUIET || (waiting < TRIM_ALWAYS && !quiet) {
-                break;
-            }
-            let Ok(next) = self.input.pop() else { break };
+        let waiting = self.input.slots();
+        let quiet = frame.iter().all(|sample| sample.abs() < 0.004);
+        if (waiting >= TRIM_ALWAYS || (waiting >= TRIM_QUIET && quiet))
+            && let Ok(next) = self.input.pop()
+        {
             crate::health::count(&crate::health::PLAYBACK_TRIMMED);
-            frame = next;
+            return next;
         }
         frame
     }
@@ -1216,12 +1223,14 @@ mod tests {
     #[test]
     fn listened_microphone_is_mixed_into_playback_and_silenced_when_deafened() {
         let gate = ready_gate();
-        let (mut send, receive) = rtrb::RingBuffer::new(8);
+        let (mut send, receive) = rtrb::RingBuffer::new(QUEUE);
         let (mut own, monitor) = rtrb::RingBuffer::new(3);
         let mut playback = Playback::new(48_000, receive);
         playback.monitor = monitor;
         send.push([0.25; 960]).unwrap();
-        send.push([0.0; 960]).unwrap();
+        for _ in 1..CUSHION {
+            send.push([0.0; 960]).unwrap();
+        }
         own.push([0.5; 960]).unwrap();
         let mut rendered = [0.0_f32; 960];
         playback.render(&mut rendered, 1, &gate);
@@ -1241,7 +1250,7 @@ mod tests {
     #[test]
     fn playback_tells_the_echo_canceller_what_it_played() {
         let gate = ready_gate();
-        let (mut send, receive) = rtrb::RingBuffer::new(8);
+        let (mut send, receive) = rtrb::RingBuffer::new(QUEUE);
         let (mut own, monitor) = rtrb::RingBuffer::new(3);
         let (played, mut reference) = rtrb::RingBuffer::new(QUEUE);
         // A 44.1 kHz device: the reference stays at 48 kHz, in whole 20 ms frames.
@@ -1250,6 +1259,9 @@ mod tests {
         playback.played = played;
         send.push([0.25; 960]).unwrap();
         send.push([0.125; 960]).unwrap();
+        for _ in 2..CUSHION {
+            send.push([0.0; 960]).unwrap();
+        }
         own.push([0.5; 960]).unwrap();
         let mut rendered = [0.0_f32; 1_000];
         playback.render(&mut rendered, 1, &gate);
@@ -1259,8 +1271,9 @@ mod tests {
         gate.deafened.store(true, Ordering::Release);
         playback.render(&mut rendered, 1, &gate);
         gate.deafened.store(false, Ordering::Release);
-        send.push([0.25; 960]).unwrap();
-        send.push([0.25; 960]).unwrap();
+        for _ in 0..CUSHION {
+            send.push([0.25; 960]).unwrap();
+        }
         playback.render(&mut rendered, 1, &gate);
         assert_eq!(reference.pop().unwrap(), [0.25; 960]);
     }
@@ -1368,8 +1381,9 @@ mod tests {
                 .acknowledge(audio.gate.revision.load(Ordering::Acquire))
         );
         playback.reset();
-        playback_send.push([0.25; 960]).unwrap();
-        playback_send.push([0.25; 960]).unwrap();
+        for _ in 0..CUSHION {
+            playback_send.push([0.25; 960]).unwrap();
+        }
         playback.render(&mut rendered, 1, &audio.gate);
         assert_eq!(rendered, [0.0, 0.25]);
         capture.process(&[0.25_f32; 961], 1, &audio.gate);
@@ -1407,8 +1421,9 @@ mod tests {
             capture.process(&[invalid; 961], 1, &gate);
             assert_eq!(receive.pop().unwrap(), [0.0; 960]);
             let (mut send, receive) = rtrb::RingBuffer::new(8);
-            send.push([invalid; 960]).unwrap();
-            send.push([invalid; 960]).unwrap();
+            for _ in 0..CUSHION {
+                send.push([invalid; 960]).unwrap();
+            }
             let mut playback = Playback::new(48_000, receive);
             let mut rendered = [1.0_f32; 960];
             playback.render(&mut rendered, 1, &gate);
@@ -1430,9 +1445,10 @@ mod tests {
                 .all(|s| (*s - 0.5).abs() < 0.001)
         );
         // Playback fills every output channel with the same sample.
-        let (mut send, receive) = rtrb::RingBuffer::new(8);
-        send.push([0.5; 960]).unwrap();
-        send.push([0.5; 960]).unwrap();
+        let (mut send, receive) = rtrb::RingBuffer::new(QUEUE);
+        for _ in 0..CUSHION {
+            send.push([0.5; 960]).unwrap();
+        }
         let mut playback = Playback::new(48_000, receive);
         let mut rendered = [0i16; 12];
         playback.render(&mut rendered, 6, &gate);
@@ -1552,31 +1568,34 @@ mod cushion_tests {
     fn speech_waits_for_a_cushion_and_a_long_queue_is_trimmed_in_pauses() {
         let (mut send, receive) = rtrb::RingBuffer::new(QUEUE);
         let mut playback = Playback::new(48_000, receive);
-        // One frame alone waits one frame time, then plays (the tail of speech is kept).
+        // Fewer than a cushion of frames waits (the tail of speech is kept).
+        for _ in 1..CUSHION {
+            send.push([0.5; 960]).unwrap();
+        }
+        assert_eq!(playback.next_frame(), [0.0; 960]);
+        // Reaching the cushion starts playout with that standing depth.
         send.push([0.5; 960]).unwrap();
+        for _ in 0..CUSHION {
+            assert_eq!(playback.next_frame(), [0.5; 960]);
+        }
         assert_eq!(playback.next_frame(), [0.0; 960]);
-        assert_eq!(playback.next_frame(), [0.5; 960]);
-        assert_eq!(playback.next_frame(), [0.0; 960]);
-        // Two frames start at once.
-        send.push([0.25; 960]).unwrap();
-        send.push([0.25; 960]).unwrap();
-        assert_eq!(playback.next_frame(), [0.25; 960]);
-        assert_eq!(playback.next_frame(), [0.25; 960]);
-        // A catch-up burst: loud frames all play; quiet ones are skipped while the queue
-        // is long, so the delay goes away between words.
+        // A catch-up burst within the trim depth all plays, in order.
         for value in [0.5, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5] {
             send.push([value; 960]).unwrap();
         }
         let mut played = Vec::new();
-        while playback.input.slots() > 0 {
+        for _ in 0..CUSHION {
             played.push(playback.next_frame()[0]);
         }
-        assert_eq!(played, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
-        // Far too long a queue is shortened even without a pause.
+        assert_eq!(played, [0.5, 0.5, 0.0, 0.0]);
+        // Far too long a queue drops one frame at a time, not a run of speech.
+        for _ in CUSHION..10 {
+            playback.next_frame();
+        }
         for _ in 0..QUEUE {
             send.push([0.5; 960]).unwrap();
         }
         playback.next_frame();
-        assert!(playback.input.slots() < TRIM_ALWAYS);
+        assert_eq!(playback.input.slots(), QUEUE - 2);
     }
 }

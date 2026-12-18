@@ -36,6 +36,7 @@ counters! {
     STALLS: "stalls (audio flushed)",
     // Speakers: speech interrupted at the device, latency shed, queue overflow.
     PLAYBACK_GAPS: "playback gaps",
+    PLAYBACK_UNDERRUNS: "playback underruns",
     PLAYBACK_TRIMMED: "playback frames trimmed",
     PLAYBACK_DROPPED: "playback frames dropped",
     // Microphone: frames lost before they could be sent.
