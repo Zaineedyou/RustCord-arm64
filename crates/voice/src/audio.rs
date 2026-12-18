@@ -26,19 +26,16 @@ use std::time::{Duration, Instant};
 /// This is the default; `settings::send_threshold_db` is the level in effect.
 pub(crate) const SEND_THRESHOLD_DB: i16 = -55;
 
-/// Frames (20 ms each) every queue between the devices and the media loop holds: 480 ms,
-/// so a thread that wakes late or a large audio driver buffer catches up instead of losing speech.
-pub(crate) const QUEUE: usize = 24;
+/// Frames (20 ms each) every queue between the devices and the media loop holds: 320 ms,
+/// so a thread that wakes late under load catches up instead of losing speech.
+pub(crate) const QUEUE: usize = 16;
 /// Speech starts playing once this many frames wait, so the next late frame (up to 20 ms)
 /// does not become a gap.
 const CUSHION: usize = 2;
-/// Sustained standing depth above which quiet frames are shed (160 ms), and extreme depth
-/// (360 ms) shed even during continuous speech. Waiting for a streak avoids cannibalizing
-/// normal 80–160 ms PulseAudio/ALSA driver bursts into playback underruns.
-const TRIM_QUIET: usize = 8;
-const TRIM_QUIET_STREAK: u8 = 20;
-const TRIM_ALWAYS: usize = 18;
-const TRIM_ALWAYS_STREAK: u8 = 10;
+/// Above this many waiting frames, quiet frames are skipped to shed the delay a catch-up
+/// left behind; above `TRIM_ALWAYS` any frame is.
+const TRIM_QUIET: usize = 4;
+const TRIM_ALWAYS: usize = 12;
 
 /// The running call's processed microphone level (dBFS as f32 bits), for the in-call
 /// "Input Level" meter. -100 while no call captures (muted, closed or not in a call).
@@ -674,22 +671,6 @@ struct Speakers {
     played: rtrb::Consumer<Frame>,
     id: Option<String>,
 }
-/// Linux ALSA (`pcm_pulse`) defaults to a ~150 ms buffer that wakes in large bursts;
-/// request a 40 ms buffer (~20 ms periods) when supported, falling back to `Default` if rejected.
-fn linux_low_latency_config(config: &cpal::SupportedStreamConfig) -> Option<cpal::StreamConfig> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let desired = (config.sample_rate() / 25).max(512);
-    let frames = match config.buffer_size() {
-        cpal::SupportedBufferSize::Range { min, max } => desired.clamp(*min, *max),
-        cpal::SupportedBufferSize::Unknown => desired,
-    };
-    let mut stream_config = config.config();
-    stream_config.buffer_size = cpal::BufferSize::Fixed(frames);
-    Some(stream_config)
-}
-
 /// Build (not start) a speaker stream fed from fresh rings.
 fn build_output(
     output: &cpal::Device,
@@ -698,36 +679,29 @@ fn build_output(
 ) -> Result<Speakers, &'static str> {
     let output_id = output.id().ok().map(|id| id.to_string());
     let output_config = output_config(output)?;
-    let open = |stream_config: cpal::StreamConfig| -> Result<(cpal::Stream, rtrb::Producer<Frame>, rtrb::Producer<Frame>, rtrb::Consumer<Frame>), &'static str> {
-        let (output_write, output_read) = rtrb::RingBuffer::new(QUEUE);
-        // Three frames: at most 60 ms of your own voice waits to be played.
-        let (monitor_write, monitor_read) = rtrb::RingBuffer::new(3);
-        let (played_write, played_read) = rtrb::RingBuffer::new(QUEUE);
-        let mut render = Playback::new(output_config.sample_rate(), output_read);
-        render.monitor = monitor_read;
-        render.played = played_write;
-        let stream = match output_config.sample_format() {
-            cpal::SampleFormat::F32 => {
-                output_stream::<f32>(output, stream_config, render, gate.clone(), revision)
-            }
-            cpal::SampleFormat::I16 => {
-                output_stream::<i16>(output, stream_config, render, gate.clone(), revision)
-            }
-            cpal::SampleFormat::I32 => {
-                output_stream::<i32>(output, stream_config, render, gate.clone(), revision)
-            }
-            cpal::SampleFormat::U16 => {
-                output_stream::<u16>(output, stream_config, render, gate.clone(), revision)
-            }
-            _ => Err("Speaker sample format is not supported"),
-        }?;
-        Ok((stream, output_write, monitor_write, played_read))
-    };
-    let (output_stream, output_write, monitor_write, played_read) =
-        match linux_low_latency_config(&output_config) {
-            Some(low_latency) => open(low_latency).or_else(|_| open(output_config.config()))?,
-            None => open(output_config.config())?,
-        };
+    let stream_config = output_config.config();
+    let (output_write, output_read) = rtrb::RingBuffer::new(QUEUE);
+    // Three frames: at most 60 ms of your own voice waits to be played.
+    let (monitor_write, monitor_read) = rtrb::RingBuffer::new(3);
+    let (played_write, played_read) = rtrb::RingBuffer::new(QUEUE);
+    let mut render = Playback::new(output_config.sample_rate(), output_read);
+    render.monitor = monitor_read;
+    render.played = played_write;
+    let output_stream = match output_config.sample_format() {
+        cpal::SampleFormat::F32 => {
+            output_stream::<f32>(output, stream_config, render, gate.clone(), revision)
+        }
+        cpal::SampleFormat::I16 => {
+            output_stream::<i16>(output, stream_config, render, gate.clone(), revision)
+        }
+        cpal::SampleFormat::I32 => {
+            output_stream::<i32>(output, stream_config, render, gate.clone(), revision)
+        }
+        cpal::SampleFormat::U16 => {
+            output_stream::<u16>(output, stream_config, render, gate.clone(), revision)
+        }
+        _ => Err("Speaker sample format is not supported"),
+    }?;
     log::info!(
         "voice audio: speaker opened: {} ({} Hz, {} ch)",
         label(output),
@@ -775,34 +749,28 @@ fn open_input_on(
 ) -> Result<(cpal::Stream, rtrb::Consumer<Frame>, Option<String>), &'static str> {
     let input_id = input.id().ok().map(|id| id.to_string());
     let input_config = input_config(&input)?;
-    let open = |stream_config: cpal::StreamConfig| -> Result<(cpal::Stream, rtrb::Consumer<Frame>), &'static str> {
-        let (input_write, input_read) = rtrb::RingBuffer::new(QUEUE);
-        let capture = Capture::with_channels(
-            input_config.sample_rate(),
-            usize::from(input_config.channels()),
-            input_write,
-        );
-        let stream = match input_config.sample_format() {
-            cpal::SampleFormat::F32 => {
-                input_stream::<f32>(&input, stream_config, capture, gate.clone(), revision)
-            }
-            cpal::SampleFormat::I16 => {
-                input_stream::<i16>(&input, stream_config, capture, gate.clone(), revision)
-            }
-            cpal::SampleFormat::I32 => {
-                input_stream::<i32>(&input, stream_config, capture, gate.clone(), revision)
-            }
-            cpal::SampleFormat::U16 => {
-                input_stream::<u16>(&input, stream_config, capture, gate.clone(), revision)
-            }
-            _ => Err("Microphone sample format is not supported"),
-        }?;
-        Ok((stream, input_read))
-    };
-    let (stream, input_read) = match linux_low_latency_config(&input_config) {
-        Some(low_latency) => open(low_latency).or_else(|_| open(input_config.config()))?,
-        None => open(input_config.config())?,
-    };
+    let stream_config = input_config.config();
+    let (input_write, input_read) = rtrb::RingBuffer::new(QUEUE);
+    let capture = Capture::with_channels(
+        input_config.sample_rate(),
+        usize::from(input_config.channels()),
+        input_write,
+    );
+    let stream = match input_config.sample_format() {
+        cpal::SampleFormat::F32 => {
+            input_stream::<f32>(&input, stream_config, capture, gate.clone(), revision)
+        }
+        cpal::SampleFormat::I16 => {
+            input_stream::<i16>(&input, stream_config, capture, gate.clone(), revision)
+        }
+        cpal::SampleFormat::I32 => {
+            input_stream::<i32>(&input, stream_config, capture, gate.clone(), revision)
+        }
+        cpal::SampleFormat::U16 => {
+            input_stream::<u16>(&input, stream_config, capture, gate.clone(), revision)
+        }
+        _ => Err("Microphone sample format is not supported"),
+    }?;
     stream
         .play()
         .map_err(|_| "Could not start microphone; check system microphone permission")?;
@@ -1094,9 +1062,6 @@ struct Playback {
     waited: bool,
     /// Silent frames since speech last played, to tell a gap from the end of speech.
     silent: u8,
-    /// Consecutive frames the queue has stayed above `TRIM_QUIET` / `TRIM_ALWAYS`.
-    deep_quiet: u8,
-    deep_always: u8,
 }
 impl Playback {
     fn render<T: cpal::SizedSample + cpal::FromSample<f32>>(
@@ -1141,8 +1106,6 @@ impl Playback {
             playing: false,
             waited: false,
             silent: u8::MAX,
-            deep_quiet: 0,
-            deep_always: 0,
         }
     }
     fn reset(&mut self) {
@@ -1154,8 +1117,6 @@ impl Playback {
         self.playing = false;
         self.waited = false;
         self.silent = u8::MAX;
-        self.deep_quiet = 0;
-        self.deep_always = 0;
         while self.monitor.pop().is_ok() {}
         self.monitor_frame.fill(0.0);
         self.monitor_index = 960;
@@ -1167,15 +1128,13 @@ impl Playback {
         self.phase = 1.0;
     }
     /// The next 20 ms to play. An empty queue plays silence; speech then (re)starts with
-    /// a two-frame cushion, and a queue left persistently long by a catch-up is shortened
-    /// gently rather than starving device bursts.
+    /// a two-frame cushion, and a queue left long by a catch-up is shortened in the pauses
+    /// between words rather than by cutting speech.
     fn next_frame(&mut self) -> Frame {
         let queued = self.input.slots();
         if queued == 0 {
             self.playing = false;
             self.waited = false;
-            self.deep_quiet = 0;
-            self.deep_always = 0;
             self.silent = self.silent.saturating_add(1);
             return [0.0; 960];
         }
@@ -1193,32 +1152,15 @@ impl Playback {
         }
         self.silent = 0;
         let mut frame = self.input.pop().unwrap_or([0.0; 960]);
-        let waiting = self.input.slots();
-        if waiting >= TRIM_ALWAYS {
-            self.deep_always = self.deep_always.saturating_add(1);
-            if self.deep_always >= TRIM_ALWAYS_STREAK || waiting >= QUEUE - 2 {
-                if let Ok(next) = self.input.pop() {
-                    crate::health::count(&crate::health::PLAYBACK_TRIMMED);
-                    frame = next;
-                }
-                self.deep_always = 0;
-                self.deep_quiet = 0;
+        loop {
+            let waiting = self.input.slots();
+            let quiet = frame.iter().all(|sample| sample.abs() < 0.004);
+            if waiting < TRIM_QUIET || (waiting < TRIM_ALWAYS && !quiet) {
+                break;
             }
-        } else {
-            self.deep_always = 0;
-            if waiting >= TRIM_QUIET {
-                self.deep_quiet = self.deep_quiet.saturating_add(1);
-                let quiet = frame.iter().all(|sample| sample.abs() < 0.004);
-                if quiet && self.deep_quiet >= TRIM_QUIET_STREAK {
-                    if let Ok(next) = self.input.pop() {
-                        crate::health::count(&crate::health::PLAYBACK_TRIMMED);
-                        frame = next;
-                    }
-                    self.deep_quiet = 0;
-                }
-            } else {
-                self.deep_quiet = 0;
-            }
+            let Ok(next) = self.input.pop() else { break };
+            crate::health::count(&crate::health::PLAYBACK_TRIMMED);
+            frame = next;
         }
         frame
     }
@@ -1620,33 +1562,21 @@ mod cushion_tests {
         send.push([0.25; 960]).unwrap();
         assert_eq!(playback.next_frame(), [0.25; 960]);
         assert_eq!(playback.next_frame(), [0.25; 960]);
-        // A transient 6-frame driver burst is never trimmed into an underrun.
-        for _ in 0..6 {
-            send.push([0.0; 960]).unwrap();
+        // A catch-up burst: loud frames all play; quiet ones are skipped while the queue
+        // is long, so the delay goes away between words.
+        for value in [0.5, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5, 0.5] {
+            send.push([value; 960]).unwrap();
         }
-        let mut burst = Vec::new();
-        for _ in 0..6 {
-            burst.push(playback.next_frame()[0]);
+        let mut played = Vec::new();
+        while playback.input.slots() > 0 {
+            played.push(playback.next_frame()[0]);
         }
-        assert_eq!(burst.len(), 6);
-        assert_eq!(playback.input.slots(), 0);
-        assert_eq!(playback.next_frame(), [0.0; 960]);
-        // Sustained excess depth sheds one quiet frame after the streak expires.
-        for _ in 0..TRIM_QUIET_STREAK {
-            while playback.input.slots() < TRIM_QUIET + 2 {
-                send.push([0.0; 960]).unwrap();
-            }
-            let _ = playback.next_frame();
-        }
-        assert_eq!(playback.input.slots(), TRIM_QUIET);
-        playback.reset();
+        assert_eq!(played, [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
         // Far too long a queue is shortened even without a pause.
         for _ in 0..QUEUE {
             send.push([0.5; 960]).unwrap();
         }
-        for _ in 0..TRIM_ALWAYS_STREAK {
-            playback.next_frame();
-        }
-        assert!(playback.input.slots() < QUEUE - 1);
+        playback.next_frame();
+        assert!(playback.input.slots() < TRIM_ALWAYS);
     }
 }

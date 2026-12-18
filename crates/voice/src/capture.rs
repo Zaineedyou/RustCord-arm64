@@ -27,13 +27,7 @@ impl CapturePacer {
         latest
     }
 
-    pub fn next(
-        &mut self,
-        input: &Receiver<Frame>,
-        enabled: bool,
-        stalled: bool,
-        speaking: bool,
-    ) -> Option<Frame> {
+    pub fn next(&mut self, input: &Receiver<Frame>, enabled: bool, stalled: bool) -> Option<Frame> {
         if !enabled || stalled {
             self.pending = None;
             for _ in 0..crate::audio::QUEUE {
@@ -43,32 +37,8 @@ impl CapturePacer {
             }
             return None;
         }
-        if let Some(frame) = self.pending.take() {
-            self.pending = input.try_recv().ok();
-            return Some(frame);
-        }
-        // Mid-speech, emit a newly arrived frame at once rather than injecting silence.
-        if speaking {
-            return input.try_recv().ok();
-        }
+        let frame = self.pending.take();
         self.pending = input.try_recv().ok();
-        None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::mpsc::sync_channel;
-
-    #[test]
-    fn holds_lookahead_from_silence_and_avoids_mid_speech_gaps() {
-        let (send, receive) = sync_channel(4);
-        let mut pacer = CapturePacer::default();
-        send.send([0.5; 960]).unwrap();
-        assert!(pacer.next(&receive, true, false, false).is_none());
-        assert_eq!(pacer.next(&receive, true, false, false), Some([0.5; 960]));
-        send.send([0.25; 960]).unwrap();
-        assert_eq!(pacer.next(&receive, true, false, true), Some([0.25; 960]));
+        frame
     }
 }
